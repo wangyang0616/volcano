@@ -222,13 +222,17 @@ spec:
   topologyAffinity:
     subGroupAffinity:
       required:
-      - subGroups: [prefill, decode]
+      - subGroups:
+          - prefill
+          - decode
         topologyTierName: supernode
     subGroupAntiAffinity:
       required:
-      - subGroups: [prefill]
+      - subGroups:
+          - prefill
         topologyTierName: rack
-      - subGroups: [decode]
+      - subGroups:
+          - decode
         topologyTierName: rack
 ```
 
@@ -239,11 +243,15 @@ Cross-policy rack isolation can be added with a separate term:
 ```yaml
 subGroupAntiAffinity:
   required:
-  - subGroups: [prefill]
+  - subGroups:
+      - prefill
     topologyTierName: rack
-  - subGroups: [decode]
+  - subGroups:
+      - decode
     topologyTierName: rack
-  - subGroups: [prefill, decode]
+  - subGroups:
+      - prefill
+      - decode
     topologyTierName: rack
 ```
 
@@ -270,23 +278,27 @@ spec:
     labelSelector:
       matchLabels:
         volcano.sh/role: prefill
-    matchLabelKeys: [volcano.sh/shard-id]
+    matchLabelKeys:
+      - volcano.sh/shard-id
     subGroupSize: 8
     minSubGroups: 4
   - name: decode
     labelSelector:
       matchLabels:
         volcano.sh/role: decode
-    matchLabelKeys: [volcano.sh/shard-id]
+    matchLabelKeys:
+      - volcano.sh/shard-id
     subGroupSize: 6
     minSubGroups: 2
   topologyAffinity:
     subGroupAntiAffinity:
       preferred:
-      - subGroups: [prefill]
+      - subGroups:
+          - prefill
         weight: 100
         topologyTierName: rack
-      - subGroups: [decode]
+      - subGroups:
+          - decode
         weight: 100
         topologyTierName: rack
 ```
@@ -309,13 +321,17 @@ spec:
         topologyTierName: supernode
     subGroupAffinity:
       required:
-      - subGroups: [prefill, decode]
+      - subGroups:
+          - prefill
+          - decode
         topologyTierName: supernode
     subGroupAntiAffinity:
       required:
-      - subGroups: [prefill]
+      - subGroups:
+          - prefill
         topologyTierName: rack
-      - subGroups: [decode]
+      - subGroups:
+          - decode
         topologyTierName: rack
 ```
 

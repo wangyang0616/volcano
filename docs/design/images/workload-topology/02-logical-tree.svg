@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 750" width="1440" height="750" role="img" aria-label="万卡训练：逻辑树与副本算式">
+<defs><marker id="arrow" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 Z" fill="#64748B"/></marker><marker id="arrow-orange" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 Z" fill="#F15A24"/></marker><marker id="arrow-blue" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 Z" fill="#326CE5"/></marker><marker id="arrow-green" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 Z" fill="#15803D"/></marker></defs>
+<rect x="0" y="0" width="1440" height="750" fill="#FFFFFF"/>
+<rect x="0" y="0" width="1440" height="8" fill="#F15A24"/>
+<text x="54" y="55" fill="#1F2937" font-size="27" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">万卡训练：逻辑树与副本算式</text>
+<text x="54" y="84" fill="#64748B" font-size="15" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">三层逻辑单元由平铺的 workloadTopology[] + members 引用组成；四层只增加 TP 定义</text>
+<text x="1386" y="55" text-anchor="end" fill="#B93812" font-size="14" font-weight="700" font-family="Arial, sans-serif">VOLCANO / K8S  ·  02</text>
+<line x1="54" y1="101" x2="1386" y2="101" stroke="#CBD5E1"/>
+<rect x="55" y="135" width="275" height="95" rx="12" fill="#FFF1E9" stroke="#F15A24" stroke-width="1.5"/>
+<text x="73" y="166" text-anchor="start" fill="#B93812" font-size="18" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">training · 根</text>
+<text x="73" y="192" text-anchor="start" fill="#64748B" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">10,240 GPU · 1,280 Pod</text>
+<rect x="150" y="275" width="275" height="95" rx="12" fill="#FFF1E9" stroke="#F15A24" stroke-width="1.5"/>
+<text x="168" y="306" text-anchor="start" fill="#B93812" font-size="18" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">FSDP · 10 实例</text>
+<text x="168" y="332" text-anchor="start" fill="#64748B" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">每实例 1,024 GPU · 128 Pod</text>
+<rect x="245" y="415" width="275" height="95" rx="12" fill="#FFF1E9" stroke="#F15A24" stroke-width="1.5"/>
+<text x="263" y="446" text-anchor="start" fill="#B93812" font-size="18" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">EP · 每 FSDP 16 实例</text>
+<text x="263" y="472" text-anchor="start" fill="#64748B" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">每实例 64 GPU · 8 Pod</text>
+<rect x="340" y="555" width="275" height="95" rx="12" fill="#EEF5FF" stroke="#326CE5" stroke-width="1.5"/>
+<text x="358" y="586" text-anchor="start" fill="#1E429F" font-size="18" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">worker · 每 EP 8 Pod</text>
+<text x="358" y="612" text-anchor="start" fill="#64748B" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">每 Pod 请求 8 GPU</text>
+<path d="M190 230 L287 267" fill="none" stroke="#F15A24" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-orange)"/>
+<text x="272" y="242" text-anchor="start" fill="#B93812" font-size="15" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">× 10</text>
+<path d="M288 370 L382 407" fill="none" stroke="#F15A24" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-orange)"/>
+<text x="370" y="382" text-anchor="start" fill="#B93812" font-size="15" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">× 16</text>
+<path d="M382 510 L478 547" fill="none" stroke="#F15A24" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-orange)"/>
+<text x="464" y="522" text-anchor="start" fill="#B93812" font-size="15" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">× 8</text>
+<rect x="685" y="135" width="690" height="255" rx="12" fill="#EEF5FF" stroke="#326CE5" stroke-width="1.5"/>
+<text x="715" y="178" text-anchor="start" fill="#1E429F" font-size="21" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">数量核算</text>
+<text x="715" y="219" text-anchor="start" fill="#1F2937" font-size="19" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">FSDP 实例：10</text>
+<text x="715" y="259" text-anchor="start" fill="#1F2937" font-size="19" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">EP 实例：10 × 16 = 160</text>
+<text x="715" y="299" text-anchor="start" fill="#1F2937" font-size="19" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">worker Pod：10 × 16 × 8 = 1,280</text>
+<text x="715" y="339" text-anchor="start" fill="#1F2937" font-size="19" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">GPU：1,280 × 8 = 10,240</text>
+<rect x="685" y="420" width="690" height="230" rx="12" fill="#FFF1E9" stroke="#F15A24" stroke-width="1.5"/>
+<text x="715" y="462" text-anchor="start" fill="#B93812" font-size="21" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">扩展为四层：在 EP 下插入 TP</text>
+<text x="715" y="506" text-anchor="start" fill="#1F2937" font-size="17" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">EP → TP：replicas = 4</text>
+<text x="715" y="540" text-anchor="start" fill="#1F2937" font-size="17" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">TP → worker：replicas = 2</text>
+<text x="715" y="574" text-anchor="start" fill="#1F2937" font-size="17" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">TP 实例：10 × 16 × 4 = 640</text>
+<text x="715" y="608" text-anchor="start" fill="#1F2937" font-size="17" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">worker Pod 仍为 10 × 16 × 4 × 2 = 1,280</text>
+<rect x="54" y="707" width="1332" height="27" rx="0" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="0"/>
+<text x="54" y="726" text-anchor="start" fill="#64748B" font-size="12" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">设计目标 · 当前多级能力尚未实现</text>
+<text x="1386" y="726" text-anchor="end" fill="#64748B" font-size="12" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">volcano.sh / workloadTopology</text>
+</svg>

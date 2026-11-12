@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 720" width="1440" height="720" role="img" aria-label="部分 Gang：目标规模与启动门槛分离">
+<defs><marker id="arrow" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 Z" fill="#64748B"/></marker><marker id="arrow-orange" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 Z" fill="#F15A24"/></marker><marker id="arrow-blue" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 Z" fill="#326CE5"/></marker><marker id="arrow-green" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 Z" fill="#15803D"/></marker></defs>
+<rect x="0" y="0" width="1440" height="720" fill="#FFFFFF"/>
+<rect x="0" y="0" width="1440" height="8" fill="#F15A24"/>
+<text x="54" y="55" fill="#1F2937" font-size="27" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">部分 Gang：目标规模与启动门槛分离</text>
+<text x="54" y="84" fill="#64748B" font-size="15" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">10 个目标 FSDP，每个 128 Pod；示意本轮选中的 8 个，任意 8 个完整实例均可</text>
+<text x="1386" y="55" text-anchor="end" fill="#B93812" font-size="14" font-weight="700" font-family="Arial, sans-serif">VOLCANO / K8S  ·  08</text>
+<line x1="54" y1="101" x2="1386" y2="101" stroke="#CBD5E1"/>
+<rect x="55" y="130" width="310" height="29" rx="14" fill="#FFF1E9" stroke="#FFF1E9" stroke-width="0"/>
+<text x="210.0" y="150" text-anchor="middle" fill="#B93812" font-size="13" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">目标：10 × 128 = 1,280 Pod</text>
+<rect x="390" y="130" width="320" height="29" rx="14" fill="#EEF5FF" stroke="#EEF5FF" stroke-width="0"/>
+<text x="550.0" y="150" text-anchor="middle" fill="#1E429F" font-size="13" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">门槛：8 × 128 = 1,024 Pod</text>
+<rect x="55" y="205" width="250" height="105" rx="12" fill="#FFF1E9" stroke="#F15A24" stroke-width="1.5"/>
+<text x="73" y="236" text-anchor="start" fill="#B93812" font-size="17" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">FSDP 00</text>
+<text x="73" y="262" text-anchor="start" fill="#64748B" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">16 个完整 EP</text>
+<text x="73" y="283" text-anchor="start" fill="#64748B" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">128 worker Pod</text>
+<rect x="206" y="275" width="75" height="29" rx="14" fill="#FFF1E9" stroke="#FFF1E9" stroke-width="0"/>
+<text x="243.5" y="295" text-anchor="middle" fill="#B93812" font-size="13" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">已选</text>
+<rect x="330" y="205" width="250" height="105" rx="12" fill="#FFF1E9" stroke="#F15A24" stroke-width="1.5"/>
+<text x="348" y="236" text-anchor="start" fill="#B93812" font-size="17" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">FSDP 01</text>
+<text x="348" y="262" text-anchor="start" fill="#64748B" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">16 个完整 EP</text>
+<text x="348" y="283" text-anchor="start" fill="#64748B" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">128 worker Pod</text>
+<rect x="481" y="275" width="75" height="29" rx="14" fill="#FFF1E9" stroke="#FFF1E9" stroke-width="0"/>
+<text x="518.5" y="295" text-anchor="middle" fill="#B93812" font-size="13" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">已选</text>
+<rect x="605" y="205" width="250" height="105" rx="12" fill="#FFF1E9" stroke="#F15A24" stroke-width="1.5"/>
+<text x="623" y="236" text-anchor="start" fill="#B93812" font-size="17" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">FSDP 02</text>
+<text x="623" y="262" text-anchor="start" fill="#64748B" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">16 个完整 EP</text>
+<text x="623" y="283" text-anchor="start" fill="#64748B" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">128 worker Pod</text>
+<rect x="756" y="275" width="75" height="29" rx="14" fill="#FFF1E9" stroke="#FFF1E9" stroke-width="0"/>
+<text x="793.5" y="295" text-anchor="middle" fill="#B93812" font-size="13" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">已选</text>
+<rect x="880" y="205" width="250" height="105" rx="12" fill="#FFF1E9" stroke="#F15A24" stroke-width="1.5"/>
+<text x="898" y="236" text-anchor="start" fill="#B93812" font-size="17" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">FSDP 03</text>
+<text x="898" y="262" text-anchor="start" fill="#64748B" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">16 个完整 EP</text>
+<text x="898" y="283" text-anchor="start" fill="#64748B" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">128 worker Pod</text>
+<rect x="1031" y="275" width="75" height="29" rx="14" fill="#FFF1E9" stroke="#FFF1E9" stroke-width="0"/>
+<text x="1068.5" y="295" text-anchor="middle" fill="#B93812" font-size="13" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">已选</text>
+<rect x="1155" y="205" width="250" height="105" rx="12" fill="#FFF1E9" stroke="#F15A24" stroke-width="1.5"/>
+<text x="1173" y="236" text-anchor="start" fill="#B93812" font-size="17" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">FSDP 04</text>
+<text x="1173" y="262" text-anchor="start" fill="#64748B" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">16 个完整 EP</text>
+<text x="1173" y="283" text-anchor="start" fill="#64748B" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">128 worker Pod</text>
+<rect x="1306" y="275" width="75" height="29" rx="14" fill="#FFF1E9" stroke="#FFF1E9" stroke-width="0"/>
+<text x="1343.5" y="295" text-anchor="middle" fill="#B93812" font-size="13" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">已选</text>
+<rect x="55" y="355" width="250" height="105" rx="12" fill="#FFF1E9" stroke="#F15A24" stroke-width="1.5"/>
+<text x="73" y="386" text-anchor="start" fill="#B93812" font-size="17" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">FSDP 05</text>
+<text x="73" y="412" text-anchor="start" fill="#64748B" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">16 个完整 EP</text>
+<text x="73" y="433" text-anchor="start" fill="#64748B" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">128 worker Pod</text>
+<rect x="206" y="425" width="75" height="29" rx="14" fill="#FFF1E9" stroke="#FFF1E9" stroke-width="0"/>
+<text x="243.5" y="445" text-anchor="middle" fill="#B93812" font-size="13" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">已选</text>
+<rect x="330" y="355" width="250" height="105" rx="12" fill="#FFF1E9" stroke="#F15A24" stroke-width="1.5"/>
+<text x="348" y="386" text-anchor="start" fill="#B93812" font-size="17" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">FSDP 06</text>
+<text x="348" y="412" text-anchor="start" fill="#64748B" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">16 个完整 EP</text>
+<text x="348" y="433" text-anchor="start" fill="#64748B" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">128 worker Pod</text>
+<rect x="481" y="425" width="75" height="29" rx="14" fill="#FFF1E9" stroke="#FFF1E9" stroke-width="0"/>
+<text x="518.5" y="445" text-anchor="middle" fill="#B93812" font-size="13" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">已选</text>
+<rect x="605" y="355" width="250" height="105" rx="12" fill="#FFF1E9" stroke="#F15A24" stroke-width="1.5"/>
+<text x="623" y="386" text-anchor="start" fill="#B93812" font-size="17" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">FSDP 07</text>
+<text x="623" y="412" text-anchor="start" fill="#64748B" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">16 个完整 EP</text>
+<text x="623" y="433" text-anchor="start" fill="#64748B" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">128 worker Pod</text>
+<rect x="756" y="425" width="75" height="29" rx="14" fill="#FFF1E9" stroke="#FFF1E9" stroke-width="0"/>
+<text x="793.5" y="445" text-anchor="middle" fill="#B93812" font-size="13" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">已选</text>
+<rect x="880" y="355" width="250" height="105" rx="12" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+<text x="898" y="386" text-anchor="start" fill="#1F2937" font-size="17" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">FSDP 08</text>
+<text x="898" y="412" text-anchor="start" fill="#64748B" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">16 个完整 EP</text>
+<text x="898" y="433" text-anchor="start" fill="#64748B" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">128 worker Pod</text>
+<rect x="1031" y="425" width="75" height="29" rx="14" fill="#EEF5FF" stroke="#EEF5FF" stroke-width="0"/>
+<text x="1068.5" y="445" text-anchor="middle" fill="#1E429F" font-size="13" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">待补</text>
+<rect x="1155" y="355" width="250" height="105" rx="12" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+<text x="1173" y="386" text-anchor="start" fill="#1F2937" font-size="17" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">FSDP 09</text>
+<text x="1173" y="412" text-anchor="start" fill="#64748B" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">16 个完整 EP</text>
+<text x="1173" y="433" text-anchor="start" fill="#64748B" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">128 worker Pod</text>
+<rect x="1306" y="425" width="75" height="29" rx="14" fill="#EEF5FF" stroke="#EEF5FF" stroke-width="0"/>
+<text x="1343.5" y="445" text-anchor="middle" fill="#1E429F" font-size="13" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">待补</text>
+<rect x="55" y="540" width="1330" height="102" rx="12" fill="#EEF5FF" stroke="#326CE5" stroke-width="1.5"/>
+<text x="80" y="576" text-anchor="start" fill="#1E429F" font-size="19" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">PodGroup.minMember = 1024  且  u.fsdp.minSubGroups = 8</text>
+<text x="80" y="611" text-anchor="start" fill="#1F2937" font-size="16" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">两项约束必须同时满足；9 个只有 120 Pod 的 FSDP 即使总数超过 1,024，也不能算 8 个完整实例。</text>
+<rect x="54" y="677" width="1332" height="27" rx="0" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="0"/>
+<text x="54" y="696" text-anchor="start" fill="#64748B" font-size="12" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">设计目标 · 当前多级能力尚未实现</text>
+<text x="1386" y="696" text-anchor="end" fill="#64748B" font-size="12" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">volcano.sh / workloadTopology</text>
+</svg>

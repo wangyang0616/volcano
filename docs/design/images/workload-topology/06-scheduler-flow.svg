@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 830" width="1440" height="830" role="img" aria-label="统一组树调度：递归选域与事务回滚">
+<defs><marker id="arrow" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 Z" fill="#64748B"/></marker><marker id="arrow-orange" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 Z" fill="#F15A24"/></marker><marker id="arrow-blue" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 Z" fill="#326CE5"/></marker><marker id="arrow-green" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 Z" fill="#15803D"/></marker></defs>
+<rect x="0" y="0" width="1440" height="830" fill="#FFFFFF"/>
+<rect x="0" y="0" width="1440" height="8" fill="#F15A24"/>
+<text x="54" y="55" fill="#1F2937" font-size="27" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">统一组树调度：递归选域与事务回滚</text>
+<text x="54" y="84" fill="#64748B" font-size="15" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">旧 PodGroup 与带 parent 的新 PodGroup 只在归组时区别处理；后续使用同一 PlaceTree 内核</text>
+<text x="1386" y="55" text-anchor="end" fill="#B93812" font-size="14" font-weight="700" font-family="Arial, sans-serif">VOLCANO / K8S  ·  06</text>
+<line x1="54" y1="101" x2="1386" y2="101" stroke="#CBD5E1"/>
+<rect x="55" y="145" width="310" height="82" rx="12" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+<text x="73" y="176" text-anchor="start" fill="#1F2937" font-size="17" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">旧输入</text>
+<text x="73" y="202" text-anchor="start" fill="#64748B" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">首匹配 · 单层策略</text>
+<rect x="55" y="250" width="310" height="82" rx="12" fill="#FFF1E9" stroke="#F15A24" stroke-width="1.5"/>
+<text x="73" y="281" text-anchor="start" fill="#B93812" font-size="17" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">新输入</text>
+<text x="73" y="307" text-anchor="start" fill="#64748B" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">parent 链 · 完整键前缀</text>
+<rect x="455" y="190" width="340" height="105" rx="12" fill="#FFF1E9" stroke="#F15A24" stroke-width="1.5"/>
+<text x="473" y="221" text-anchor="start" fill="#B93812" font-size="17" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">Normalize → GroupTree</text>
+<text x="473" y="247" text-anchor="start" fill="#64748B" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">根 / 子实例 / 直属 Pod</text>
+<text x="473" y="268" text-anchor="start" fill="#64748B" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">祖先路径与局部门槛</text>
+<path d="M365 186 H430 V233 H440" fill="none" stroke="#94A3B8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M365 291 H430 V253 H440" fill="none" stroke="#F15A24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-orange)"/>
+<rect x="895" y="190" width="425" height="105" rx="12" fill="#EEF5FF" stroke="#326CE5" stroke-width="1.5"/>
+<text x="913" y="221" text-anchor="start" fill="#1E429F" font-size="17" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">PlaceTree(root, HyperNode)</text>
+<text x="913" y="247" text-anchor="start" fill="#64748B" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">统一候选域索引与搜索预算</text>
+<text x="913" y="268" text-anchor="start" fill="#64748B" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">savepoint 记录本轮试放状态</text>
+<path d="M795 243 H880" fill="none" stroke="#326CE5" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-blue)"/>
+<rect x="115" y="405" width="300" height="120" rx="12" fill="#EEF5FF" stroke="#326CE5" stroke-width="1.5"/>
+<text x="133" y="436" text-anchor="start" fill="#1E429F" font-size="18" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">① 父域筛选</text>
+<text x="133" y="462" text-anchor="start" fill="#64748B" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">容量下界</text>
+<text x="133" y="483" text-anchor="start" fill="#64748B" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">已运行 Pod 锁定范围</text>
+<rect x="565" y="405" width="300" height="120" rx="12" fill="#FFF1E9" stroke="#F15A24" stroke-width="1.5"/>
+<text x="583" y="436" text-anchor="start" fill="#B93812" font-size="18" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">② 递归放置子实例</text>
+<text x="583" y="462" text-anchor="start" fill="#64748B" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">FSDP → EP → Task 叶</text>
+<text x="583" y="483" text-anchor="start" fill="#64748B" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">匹配真实 HyperNode 子域</text>
+<rect x="1015" y="405" width="300" height="120" rx="12" fill="#FFF1E9" stroke="#F15A24" stroke-width="1.5"/>
+<text x="1033" y="436" text-anchor="start" fill="#B93812" font-size="18" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">③ Gang 与 Pod 检查</text>
+<text x="1033" y="462" text-anchor="start" fill="#64748B" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">minMember / minSubGroups</text>
+<text x="1033" y="483" text-anchor="start" fill="#64748B" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">Predicate · 硬过滤 · 软评分</text>
+<path d="M1100 295 V363 H265 V390" fill="none" stroke="#326CE5" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-blue)"/>
+<path d="M415 465 H550" fill="none" stroke="#F15A24" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-orange)"/>
+<path d="M865 465 H1000" fill="none" stroke="#F15A24" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-orange)"/>
+<rect x="400" y="625" width="640" height="78" rx="12" fill="#ECFDF3" stroke="#15803D" stroke-width="1.5"/>
+<text x="428" y="657" text-anchor="start" fill="#15803D" font-size="19" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">全部满足 → Commit</text>
+<text x="428" y="682" text-anchor="start" fill="#1F2937" font-size="15" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">任一步失败 → Rollback 到 savepoint，尝试下一候选域</text>
+<path d="M1165 525 V665 H1055" fill="none" stroke="#15803D" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-green)"/>
+<rect x="54" y="787" width="1332" height="27" rx="0" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="0"/>
+<text x="54" y="806" text-anchor="start" fill="#64748B" font-size="12" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">设计目标 · 当前多级能力尚未实现</text>
+<text x="1386" y="806" text-anchor="end" fill="#64748B" font-size="12" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">volcano.sh / workloadTopology</text>
+</svg>

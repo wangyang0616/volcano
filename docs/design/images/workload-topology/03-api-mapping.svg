@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 820" width="1440" height="820" role="img" aria-label="VCJob → PodGroup：同一棵树的两种视图">
+<defs><marker id="arrow" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 Z" fill="#64748B"/></marker><marker id="arrow-orange" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 Z" fill="#F15A24"/></marker><marker id="arrow-blue" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 Z" fill="#326CE5"/></marker><marker id="arrow-green" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 Z" fill="#15803D"/></marker></defs>
+<rect x="0" y="0" width="1440" height="820" fill="#FFFFFF"/>
+<rect x="0" y="0" width="1440" height="8" fill="#F15A24"/>
+<text x="54" y="55" fill="#1F2937" font-size="27" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">VCJob → PodGroup：同一棵树的两种视图</text>
+<text x="54" y="84" fill="#64748B" font-size="15" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">用户 API 记录目标数量；调度 API 记录最低可行门槛；Pod 标签连接策略定义与实际实例</text>
+<text x="1386" y="55" text-anchor="end" fill="#B93812" font-size="14" font-weight="700" font-family="Arial, sans-serif">VOLCANO / K8S  ·  03</text>
+<line x1="54" y1="101" x2="1386" y2="101" stroke="#CBD5E1"/>
+<rect x="55" y="126" width="360" height="29" rx="14" fill="#FFF1E9" stroke="#FFF1E9" stroke-width="0"/>
+<text x="235.0" y="146" text-anchor="middle" fill="#B93812" font-size="13" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">VCJob · 用户语义</text>
+<rect x="545" y="126" width="355" height="29" rx="14" fill="#FFF1E9" stroke="#FFF1E9" stroke-width="0"/>
+<text x="722.5" y="146" text-anchor="middle" fill="#B93812" font-size="13" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">PodGroup · 调度约束</text>
+<rect x="1030" y="126" width="355" height="29" rx="14" fill="#EEF5FF" stroke="#EEF5FF" stroke-width="0"/>
+<text x="1207.5" y="146" text-anchor="middle" fill="#1E429F" font-size="13" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">Pod · 实例身份</text>
+<rect x="55" y="175" width="360" height="92" rx="12" fill="#FFF1E9" stroke="#F15A24" stroke-width="1.5"/>
+<text x="73" y="206" text-anchor="start" fill="#B93812" font-size="17" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">training</text>
+<text x="73" y="232" text-anchor="start" fill="#64748B" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">gang = 1280 Pod</text>
+<rect x="545" y="175" width="355" height="92" rx="12" fill="#FFF1E9" stroke="#F15A24" stroke-width="1.5"/>
+<text x="563" y="206" text-anchor="start" fill="#B93812" font-size="17" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">PodGroup 根</text>
+<text x="563" y="232" text-anchor="start" fill="#64748B" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">minMember = 1280</text>
+<rect x="1030" y="175" width="355" height="92" rx="12" fill="#EEF5FF" stroke="#326CE5" stroke-width="1.5"/>
+<text x="1048" y="206" text-anchor="start" fill="#1E429F" font-size="17" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">所有训练 Pod</text>
+<text x="1048" y="232" text-anchor="start" fill="#64748B" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">同一 PodGroup</text>
+<path d="M415 221 H531" fill="none" stroke="#F15A24" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-orange)"/>
+<path d="M900 221 H1016" fill="none" stroke="#326CE5" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-blue)"/>
+<rect x="55" y="300" width="360" height="92" rx="12" fill="#FFF1E9" stroke="#F15A24" stroke-width="1.5"/>
+<text x="73" y="331" text-anchor="start" fill="#B93812" font-size="17" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">fsdp</text>
+<text x="73" y="357" text-anchor="start" fill="#64748B" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">replicas = 10 · min = 10</text>
+<rect x="545" y="300" width="355" height="92" rx="12" fill="#FFF1E9" stroke="#F15A24" stroke-width="1.5"/>
+<text x="563" y="331" text-anchor="start" fill="#B93812" font-size="17" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">u.fsdp</text>
+<text x="563" y="357" text-anchor="start" fill="#64748B" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">size = 128 · minGroups = 10</text>
+<rect x="1030" y="300" width="355" height="92" rx="12" fill="#EEF5FF" stroke="#326CE5" stroke-width="1.5"/>
+<text x="1048" y="331" text-anchor="start" fill="#1E429F" font-size="17" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">fsdp-id</text>
+<text x="1048" y="357" text-anchor="start" fill="#64748B" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">10 个标签值</text>
+<path d="M415 346 H531" fill="none" stroke="#F15A24" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-orange)"/>
+<path d="M900 346 H1016" fill="none" stroke="#326CE5" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-blue)"/>
+<rect x="55" y="425" width="360" height="92" rx="12" fill="#FFF1E9" stroke="#F15A24" stroke-width="1.5"/>
+<text x="73" y="456" text-anchor="start" fill="#B93812" font-size="17" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">ep</text>
+<text x="73" y="482" text-anchor="start" fill="#64748B" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">每 FSDP 16 · min = 16</text>
+<rect x="545" y="425" width="355" height="92" rx="12" fill="#FFF1E9" stroke="#F15A24" stroke-width="1.5"/>
+<text x="563" y="456" text-anchor="start" fill="#B93812" font-size="17" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">u.ep · parent=u.fsdp</text>
+<text x="563" y="482" text-anchor="start" fill="#64748B" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">size = 8 · minGroups = 16</text>
+<rect x="1030" y="425" width="355" height="92" rx="12" fill="#EEF5FF" stroke="#326CE5" stroke-width="1.5"/>
+<text x="1048" y="456" text-anchor="start" fill="#1E429F" font-size="17" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">fsdp-id + ep-id</text>
+<text x="1048" y="482" text-anchor="start" fill="#64748B" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">160 条实例路径</text>
+<path d="M415 471 H531" fill="none" stroke="#F15A24" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-orange)"/>
+<path d="M900 471 H1016" fill="none" stroke="#326CE5" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-blue)"/>
+<rect x="55" y="550" width="360" height="92" rx="12" fill="#FFF1E9" stroke="#F15A24" stroke-width="1.5"/>
+<text x="73" y="581" text-anchor="start" fill="#B93812" font-size="17" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">worker</text>
+<text x="73" y="607" text-anchor="start" fill="#64748B" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">每 EP 8 · min = 8</text>
+<rect x="545" y="550" width="355" height="92" rx="12" fill="#FFF1E9" stroke="#F15A24" stroke-width="1.5"/>
+<text x="563" y="581" text-anchor="start" fill="#B93812" font-size="17" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">t.worker · parent=u.ep</text>
+<text x="563" y="607" text-anchor="start" fill="#64748B" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">size = 8 · minGroups = 1</text>
+<rect x="1030" y="550" width="355" height="92" rx="12" fill="#EEF5FF" stroke="#326CE5" stroke-width="1.5"/>
+<text x="1048" y="581" text-anchor="start" fill="#1E429F" font-size="17" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">task-spec=worker</text>
+<text x="1048" y="607" text-anchor="start" fill="#64748B" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">1,280 个 Pod</text>
+<path d="M415 596 H531" fill="none" stroke="#F15A24" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-orange)"/>
+<path d="M900 596 H1016" fill="none" stroke="#326CE5" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-blue)"/>
+<rect x="55" y="685" width="1330" height="78" rx="12" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+<text x="76" y="716" text-anchor="start" fill="#1F2937" font-size="16" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">策略条目：1 个 FSDP 定义 + 1 个 EP 定义 + 1 个 Task 叶定义</text>
+<text x="76" y="744" text-anchor="start" fill="#64748B" font-size="15" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">实际实例：10 FSDP + 160 EP + 160 Task 叶；不会生成 330 条 PodGroup CRD 策略</text>
+<rect x="54" y="777" width="1332" height="27" rx="0" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="0"/>
+<text x="54" y="796" text-anchor="start" fill="#64748B" font-size="12" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">设计目标 · 当前多级能力尚未实现</text>
+<text x="1386" y="796" text-anchor="end" fill="#64748B" font-size="12" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">volcano.sh / workloadTopology</text>
+</svg>

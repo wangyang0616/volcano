@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1500 820" width="1500" height="820" role="img" aria-label="10,240 GPU：三种方案的声明和展开规模">
+<defs><marker id="arrow" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 Z" fill="#64748B"/></marker><marker id="arrow-orange" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 Z" fill="#F15A24"/></marker><marker id="arrow-blue" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 Z" fill="#326CE5"/></marker><marker id="arrow-green" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 Z" fill="#15803D"/></marker></defs>
+<rect x="0" y="0" width="1500" height="820" fill="#FFFFFF"/>
+<rect x="0" y="0" width="1500" height="8" fill="#F15A24"/>
+<text x="54" y="55" fill="#1F2937" font-size="27" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">10,240 GPU：三种方案的声明和展开规模</text>
+<text x="54" y="84" fill="#64748B" font-size="15" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">每 Pod 8 GPU；10 个 FSDP × 每组 16 个 EP × 每组 8 Pod = 1,280 Pod</text>
+<text x="1446" y="55" text-anchor="end" fill="#B93812" font-size="14" font-weight="700" font-family="Arial, sans-serif">VOLCANO / K8S  ·  12</text>
+<line x1="54" y1="101" x2="1446" y2="101" stroke="#CBD5E1"/>
+<rect x="55" y="135" width="430" height="505" rx="17" fill="#FFFFFF" stroke="#326CE5" stroke-width="2"/>
+<rect x="55" y="135" width="430" height="62" rx="17" fill="#EEF5FF" stroke="#EEF5FF" stroke-width="0"/>
+<text x="76" y="175" text-anchor="start" fill="#1E429F" font-size="19" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">kube-scheduler v1.37</text>
+<rect x="77" y="225" width="386" height="100" rx="11" fill="#EEF5FF" stroke="#326CE5" stroke-width="1.5"/>
+<text x="94" y="260" text-anchor="start" fill="#1E429F" font-size="17" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">静态声明</text>
+<text x="94" y="295" text-anchor="start" fill="#1F2937" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">1 根 + 1 FSDP + 1 EP 模板</text>
+<rect x="77" y="353" width="386" height="100" rx="11" fill="#EEF5FF" stroke="#326CE5" stroke-width="1.5"/>
+<text x="94" y="388" text-anchor="start" fill="#1E429F" font-size="17" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">运行时实例</text>
+<text x="94" y="423" text-anchor="start" fill="#1F2937" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">1 根 CPG + 10 CPG + 160 PG</text>
+<rect x="77" y="481" width="386" height="100" rx="11" fill="#EEF5FF" stroke="#326CE5" stroke-width="1.5"/>
+<text x="94" y="516" text-anchor="start" fill="#1E429F" font-size="17" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">Pod</text>
+<text x="94" y="551" text-anchor="start" fill="#1F2937" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">1,280；需业务控制器生成</text>
+<rect x="535" y="135" width="430" height="505" rx="17" fill="#FFFFFF" stroke="#15803D" stroke-width="2"/>
+<rect x="535" y="135" width="430" height="62" rx="17" fill="#ECFDF3" stroke="#ECFDF3" stroke-width="0"/>
+<text x="556" y="175" text-anchor="start" fill="#15803D" font-size="19" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">KAI-Scheduler 显式树</text>
+<rect x="557" y="225" width="386" height="100" rx="11" fill="#ECFDF3" stroke="#15803D" stroke-width="1.5"/>
+<text x="574" y="260" text-anchor="start" fill="#15803D" font-size="17" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">静态/运行时 PG</text>
+<text x="574" y="295" text-anchor="start" fill="#1F2937" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">一个 PG 内写 170 条 SubGroup</text>
+<rect x="557" y="353" width="386" height="100" rx="11" fill="#ECFDF3" stroke="#15803D" stroke-width="1.5"/>
+<text x="574" y="388" text-anchor="start" fill="#15803D" font-size="17" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">实例父引用</text>
+<text x="574" y="423" text-anchor="start" fill="#1F2937" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">10 条 FSDP + 160 条 EP</text>
+<rect x="557" y="481" width="386" height="100" rx="11" fill="#ECFDF3" stroke="#15803D" stroke-width="1.5"/>
+<text x="574" y="516" text-anchor="start" fill="#15803D" font-size="17" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">Pod</text>
+<text x="574" y="551" text-anchor="start" fill="#1F2937" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">1,280；各 Pod 指向叶 SubGroup</text>
+<rect x="1015" y="135" width="430" height="505" rx="17" fill="#FFFFFF" stroke="#F15A24" stroke-width="2"/>
+<rect x="1015" y="135" width="430" height="62" rx="17" fill="#FFF1E9" stroke="#FFF1E9" stroke-width="0"/>
+<text x="1036" y="175" text-anchor="start" fill="#B93812" font-size="19" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">Volcano 目标方案</text>
+<rect x="1037" y="225" width="386" height="100" rx="11" fill="#FFF1E9" stroke="#F15A24" stroke-width="1.5"/>
+<text x="1054" y="260" text-anchor="start" fill="#B93812" font-size="17" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">用户 VCJob</text>
+<text x="1054" y="295" text-anchor="start" fill="#1F2937" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">3 个单元定义 + 1 个 Task 模板</text>
+<rect x="1037" y="353" width="386" height="100" rx="11" fill="#FFF1E9" stroke="#F15A24" stroke-width="1.5"/>
+<text x="1054" y="388" text-anchor="start" fill="#B93812" font-size="17" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">调度 PG</text>
+<text x="1054" y="423" text-anchor="start" fill="#1F2937" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">2 个单元策略 + 1 个 Task 叶策略</text>
+<rect x="1037" y="481" width="386" height="100" rx="11" fill="#FFF1E9" stroke="#F15A24" stroke-width="1.5"/>
+<text x="1054" y="516" text-anchor="start" fill="#B93812" font-size="17" font-weight="700" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">Pod</text>
+<text x="1054" y="551" text-anchor="start" fill="#1F2937" font-size="14" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">1,280；稳定标签携带实例路径</text>
+<rect x="55" y="677" width="1390" height="77" rx="12" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+<text x="82" y="710" text-anchor="start" fill="#1F2937" font-size="16" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">数量少不等于调度更快。三者都要处理 1,280 个 Pod，并受候选域数量、资源紧张程度与回溯策略影响。</text>
+<text x="82" y="739" text-anchor="start" fill="#64748B" font-size="15" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">Kubernetes CPG / 多级 TAS 为 Alpha；Volcano 是未实现方案；公开资料无可直接套用的万卡性能结论。</text>
+<rect x="54" y="777" width="1392" height="27" rx="0" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="0"/>
+<text x="54" y="796" text-anchor="start" fill="#64748B" font-size="12" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">竞品现状以 Kubernetes v1.37 与 KAI 官方文档为准；Volcano 为设计草案</text>
+<text x="1446" y="796" text-anchor="end" fill="#64748B" font-size="12" font-weight="400" font-family="Helvetica Neue, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">volcano.sh / 竞品对比</text>
+</svg>
