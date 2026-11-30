@@ -497,20 +497,17 @@ UC1 是性能主场景；UC2–UC8 用于证明“计算减少”没有改变调
 
 `T` 是分数桶维护与同分抽取成本；桶内全为历史成功候选时，抽取可做到 `O(1)`。上式按主场景 `C=1` 个同构类估算；多个类别时，每次放置还需为各类别标记已初始化的变化域，额外成本与 `C×D` 同阶，故要限制活动类别数。若重叠域使 `A` 接近 `H`，收益会下降；极端情况下仍是全域工作。若实际每组访问 750 域，原路径 1250 组最多约 93.75 万次域试放；假定首组访问 750 域、后续每组仅真试放一个胜出域，则约 1999 次。**这是理想工作量示意，不是时间预测或实测结果；显式 TopologySpread 作业不走这条缓存路径。**
 
-至少增加以下观测，Prometheus 标签不得包含 Job、Pod 或 HyperNode 名称：
+首版拟新增五组聚合指标，统一由 `pkg/scheduler/metrics` 暴露；当前 v1.16.0 尚无这些指标。名称中的 `volcano_` 沿用现有 Subsystem。统计单位是**一次 Job × 候选根域 × SubJob 的试算**，同一 SubJob 试算多个根域会分别计数。`result`、`reason`、`source` 等标签只使用代码定义的有限枚举，不能写入 Job、Pod、Queue、HyperNode 名称、插件错误文本或同构类键。
 
-| 指标/事件 | 用途 |
+| 建议指标（类型） | 统计口径与诊断价值 |
 | --- | --- |
-| 类别准入与拒绝原因、域状态三态数量 | 判断商用配置覆盖率、历史成功候选命中率及安全排除效果 |
-| 完整域试放数：冷启动、未知域、胜出复验与回退 | 判断主要重复计算是否下降，并量化失败后原路径成本 |
-| Queue 拒绝造成的胜出域真试放失败数、Job/根域级 Session 降级数、降级后走原路径的组数与有效加速组数 | 区分历史成功候选命中与 Queue 许可不足造成的实际收益下降，并量化提前降级对尾部耗时的影响；无需 Job/Pod/域名标签 |
-| `ReusableFit`/`ReusableNoFit`/`Unknown` 域数和 `Unknown` 原因 | 验证 1/2/4 卡场景的复用覆盖率及设备插件契约缺口 |
-| 梯度构建数、资源过滤节点访问数、单域评分数 | 判断是否仍有每组全域工作 |
-| 每次完整域试放的 PrePredicate、Predicate 节点访问、NodeOrder 调用数 | 归因剩余域内试放成本，不改变这些插件的执行路径 |
-| NTA 回调访问域数与缓存失效原因 | 判断反向索引与事务边界是否生效 |
-| SubJob 选择、根域试算、Session 耗时及 CPU/内存 | 区分调度器内部收益与 Pod 创建、绑定时延 |
-| 活动类别数、域记录数、分数桶引用数、容量回退数 | 验证缓存条目不随 SubJob 数线性累积 |
-| 稳态 HeapAlloc/HeapInuse、每周期分配字节和次数、GC CPU/暂停、RSS | 区分存活内存、重复建表分配与进程保留内存 |
+| `volcano_subjob_placement_cache_attempts_total{result,reason}`（Counter） | 每次根域试算结束只加一；`result` 为 `build`、`hit`、`bypass`、`fallback` 或 `disabled`。`hit` 表示经过缓存搜索并成功完成本组放置，不等于一定节省了域试放；`fallback` 表示丢弃当前根域缓存并重走原路径，随后重访该根域的组计入 `disabled`。`reason` 对正常路径固定为 `none`，其他路径使用固定的负载准入、插件契约、容量、评分、Queue 拒绝、胜出域试放失败、状态失效或清理失败枚举。 |
+| `volcano_subjob_placement_cache_winner_total{source,outcome}`（Counter） | 每次选出最高分候选时计一次；`source` 为 `reusable_fit` 或 `unknown`，`outcome` 为当前 Pod 真试放 `success` 或 `failure`。用它区分历史候选被选中的次数与真正通过复验的次数；没有选出候选时不加。 |
+| `volcano_subjob_placement_cache_domain_work_total{operation,path}`（Counter） | 累计实际执行的工作；`operation` 限定为 `gradient_build`、`resource_filter`、`domain_trial`、`domain_score`、`dirty_refresh`、`nta_domain_visit`，`path` 限定为 `original`、`build`、`hit`、`fallback`。`domain_trial` 只统计调用完整域试放的次数，包含未知域、胜出复验和回退；反向索引收益看 `nta_domain_visit`。原路径也在相同调用点计数，才能做 A/B。 |
+| `volcano_subjob_placement_cache_duration_seconds{phase}`（Histogram） | `phase` 限定为 `subjob_original`、`subjob_build`、`subjob_hit`、`subjob_fallback`、`refresh`、`search`、`winner_trial`。SubJob 总时长每次试算只观察一次；阶段耗时可重叠计入总时长，用来识别缓存维护反而更贵的情况。桶须覆盖毫秒级到分钟级。 |
+| `volcano_subjob_placement_cache_entries{kind}`（Gauge） | `kind` 为 `class`、`domain`、`score_bucket`；表示当前所有活动 Session 的存活条目，建表及组结束时更新，Session 关闭后扣除/清零。与进程 heap/alloc/GC 指标对照，检查是否随 SubJob 数增长。 |
+
+热点循环先在 SubJob 局部累加计数，离开该组时一次性更新 Counter；不得对每个节点或每个候选域调用 `WithLabelValues`。`winner_trial` 的计时只包围本组真实试放，回退计时并入 `subjob_fallback`；清理失败须记录为错误原因，不能静默归入普通无解。根据 `attempts_total` 计算准入率和完成缓存路径比例，根据 `winner_total` 计算历史候选复验成功率，再用 `domain_work_total{operation="domain_trial"}` 和耗时判断**实际收益**；单看候选命中率不能证明加速。常态不增设逐 Job 指标；调试个案用已有事件/日志关联 Job，并用 CPU profile、HeapAlloc/HeapInuse、每周期分配与 GC/RSS 分析剩余热点。端到端“最后一个 Pod 创建完成至全部绑定”由压测工具计时，不能用 scheduler 内部直方图代替。
 
 正确性以**同一代码版本、开关关闭**的原路径为 oracle。对确定性场景对照梯度、域评分、最终放置、资源账和失败诊断；对随机节点/域并列场景，核对每次最终选中的域确实在当前 Pod 真试放中成功、位于本次最高分候选梯度，及失败后完整回滚并重走原路径。乐观成功观测允许改变同分域的单次抽签与选择分布，不要求它与逐域真试放路径逐次一致；但不允许因索引遗漏而跳过严格更高分、尚未验证的候选，或把未经证明的失败用于排除候选。NTA 固定浮点累加顺序是双方共用的前置改动，须单独记录它相对未修改 v1.16.0 的评分差异；正式 v1.16.0 仍保留为性能基线。覆盖第 8 节所有 use case，并对首组成功观测的等价/失效边界，以及 `U<M`、`U=M`、容量维度未知三类边界做性质测试；覆盖 1/2/4/8 卡、CPU/内存先耗尽、设备资源被忽略、碎片/故障卡、插件分配失败及不同节点顺序。
 

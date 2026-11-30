@@ -266,7 +266,11 @@ capacity 的 `Allocatable` 可在 `Statement` 外写入预留缓存，
 至少三次不带 pprof 的计时，另做 CPU profile。
 报告 Pod 创建完成到全部绑定耗时、完整试放次数、
 独立的 HyperNode 评分次数、缓存适用率、回退率
-及调度器 CPU/内存。KWOK 的标量 NPU 结果须再由
+及调度器 CPU/内存。新增低基数 `attempts_total`、
+`winner_total`、`domain_work_total`、阶段耗时 Histogram
+及活动条目 Gauge，区分缓存路径完成、历史候选复验成功
+与真实减少的域试放；完整名称及统计口径见补充设计文档。
+KWOK 的标量 NPU 结果须再由
 商用设备插件路径验证。
 
 若完整试放显著减少但仍超过 60 秒，应根据新的
