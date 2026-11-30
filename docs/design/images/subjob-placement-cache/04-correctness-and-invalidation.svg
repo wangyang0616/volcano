@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080" role="img" aria-label="命中路径：乐观复用历史成功，胜出域必须真试放">
+<title>命中路径：乐观复用历史成功，胜出域必须真试放</title><desc>展示 ReusableFit、Unknown、ReusableNoFit 的不同可信边界及失败回退。</desc>
+<defs><marker id="arr" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto" markerUnits="strokeWidth"><path d="M0 0 L9 4.5 L0 9" fill="none" stroke="#53616B" stroke-width="1.4"/></marker></defs>
+<rect width="1920" height="1080" fill="#FFFFFF"/>
+<rect x="68" y="48" width="7" height="68" rx="0" fill="#E95420"/>
+<text x="98" y="91" fill="#1F2933" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="43" font-weight="700">命中路径：乐观复用历史成功，胜出域必须真试放</text>
+<text x="98" y="134" fill="#53616B" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="21" font-weight="400">保留梯度顺序与最高分选择；历史成功只是候选，不能替代本组最终试放</text>
+<line x1="68" y1="158" x2="1852" y2="158" stroke="#C5CDD2" stroke-width="1.5"/>
+<line x1="68" y1="1016" x2="1852" y2="1016" stroke="#C5CDD2" stroke-width="1.5"/>
+<text x="68" y="1048" fill="#53616B" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="17" font-weight="400">Volcano v1.16.0  /  SubJob Placement Cache  /  Phase 1 设计</text>
+<text x="1852" y="1048" fill="#53616B" text-anchor="end" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="18" font-weight="400">04 / 05</text>
+<rect x="80" y="195" width="5" height="30" rx="0" fill="#E95420"/>
+<text x="97" y="218" fill="#1F2933" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="24" font-weight="700">控制条件</text>
+<rect x="80" y="246" width="490" height="574" rx="0" fill="white" stroke="#C5CDD2" stroke-width="1.4"/>
+<rect x="103" y="260" width="42" height="42" rx="0" fill="#F0F5F8" stroke="#245F86" stroke-width="1.4"/>
+<text x="124" y="288" fill="#245F86" text-anchor="middle" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="20" font-weight="700">1</text>
+<text x="166" y="285" fill="#1F2933" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="23" font-weight="700">同构类键相同</text>
+<text x="166" y="315" fill="#53616B" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="18" font-weight="400">Pod 约束、插件输入可复用</text>
+<rect x="103" y="368" width="42" height="42" rx="0" fill="#F0F5F8" stroke="#245F86" stroke-width="1.4"/>
+<text x="124" y="396" fill="#245F86" text-anchor="middle" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="20" font-weight="700">2</text>
+<text x="166" y="393" fill="#1F2933" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="23" font-weight="700">刷新 dirty 域</text>
+<text x="166" y="423" fill="#53616B" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="18" font-weight="400">Status/Score 版本与域版本相等</text>
+<rect x="103" y="476" width="42" height="42" rx="0" fill="#F0F5F8" stroke="#245F86" stroke-width="1.4"/>
+<text x="124" y="504" fill="#245F86" text-anchor="middle" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="20" font-weight="700">3</text>
+<text x="166" y="501" fill="#1F2933" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="23" font-weight="700">按原顺序访问梯度</text>
+<text x="166" y="531" fill="#53616B" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="18" font-weight="400">G1 无解才看 G2</text>
+<rect x="103" y="584" width="42" height="42" rx="0" fill="#F0F5F8" stroke="#245F86" stroke-width="1.4"/>
+<text x="124" y="612" fill="#245F86" text-anchor="middle" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="20" font-weight="700">4</text>
+<text x="166" y="609" fill="#1F2933" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="23" font-weight="700">按分数降序访问桶</text>
+<text x="166" y="639" fill="#53616B" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="18" font-weight="400">历史成功域可跳过非胜出试放</text>
+<rect x="103" y="692" width="42" height="42" rx="0" fill="#F0F5F8" stroke="#245F86" stroke-width="1.4"/>
+<text x="124" y="720" fill="#245F86" text-anchor="middle" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="20" font-weight="700">5</text>
+<text x="166" y="717" fill="#1F2933" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="23" font-weight="700">当前 Pod 真试放</text>
+<text x="166" y="747" fill="#53616B" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="18" font-weight="400">胜出域仍走 Statement</text>
+<rect x="628" y="195" width="5" height="30" rx="0" fill="#226D4D"/>
+<text x="645" y="218" fill="#1F2933" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="24" font-weight="700">示例：已进入首个有解梯度 G1</text>
+<rect x="628" y="246" width="1207" height="574" rx="0" fill="white" stroke="#C5CDD2" stroke-width="1.4"/>
+<rect x="655" y="276" width="1153" height="58" rx="0" fill="#F5F7F8"/>
+<text x="679" y="313" fill="#53616B" text-anchor="start" font-family="Menlo, Consolas, SFMono-Regular, monospace" font-size="20" font-weight="700">score</text>
+<text x="820" y="313" fill="#53616B" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="20" font-weight="700">当前域状态</text>
+<text x="1395" y="313" fill="#53616B" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="20" font-weight="700">本组需要做什么</text>
+<rect x="655" y="334" width="1153" height="80" rx="0" fill="#F0F7F3" stroke="#C5CDD2" stroke-width="1"/>
+<text x="679" y="385" fill="#226D4D" text-anchor="start" font-family="Menlo, Consolas, SFMono-Regular, monospace" font-size="28" font-weight="700">98</text>
+<text x="820" y="383" fill="#226D4D" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="23" font-weight="700">HN-A  ReusableFit</text>
+<text x="1395" y="383" fill="#1F2933" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="19" font-weight="400">历史成功候选；若选中仍真试放</text>
+<rect x="655" y="426" width="1153" height="80" rx="0" fill="#FFF3ED" stroke="#C5CDD2" stroke-width="1"/>
+<text x="679" y="477" fill="#E95420" text-anchor="start" font-family="Menlo, Consolas, SFMono-Regular, monospace" font-size="28" font-weight="700">98</text>
+<text x="820" y="475" fill="#E95420" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="23" font-weight="700">HN-B  Unknown</text>
+<text x="1395" y="475" fill="#1F2933" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="19" font-weight="400">当前 Pod 完整试放，纳入同分集合</text>
+<rect x="655" y="518" width="1153" height="80" rx="0" fill="#F5F7F8" stroke="#C5CDD2" stroke-width="1"/>
+<text x="679" y="569" fill="#53616B" text-anchor="start" font-family="Menlo, Consolas, SFMono-Regular, monospace" font-size="28" font-weight="700">97</text>
+<text x="820" y="567" fill="#53616B" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="23" font-weight="700">HN-C  ReusableFit</text>
+<text x="1395" y="567" fill="#1F2933" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="19" font-weight="400">若 98 分有解，本桶不访问</text>
+<rect x="655" y="610" width="1153" height="80" rx="0" fill="#F5F7F8" stroke="#C5CDD2" stroke-width="1"/>
+<text x="679" y="661" fill="#53616B" text-anchor="start" font-family="Menlo, Consolas, SFMono-Regular, monospace" font-size="28" font-weight="700">96</text>
+<text x="820" y="659" fill="#53616B" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="23" font-weight="700">HN-D  ReusableNoFit</text>
+<text x="1395" y="659" fill="#1F2933" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="19" font-weight="400">严格证明不可行，才可排除</text>
+<line x1="779" y1="276" x2="779" y2="690" stroke="#C5CDD2" stroke-width="1.2"/>
+<line x1="1368" y1="276" x2="1368" y2="690" stroke="#C5CDD2" stroke-width="1.2"/>
+<text x="657" y="746" fill="#1F2933" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="22" font-weight="700">HN-B 成功后与 HN-A 同分抽签；选中 HN-A 时仍须对本组真试放。</text>
+<text x="657" y="786" fill="#53616B" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="20" font-weight="400">若 98 分无成功域，才访问 97 分桶；分数不量化，也不设置只看前 N 域的预算。</text>
+<rect x="80" y="856" width="1755" height="135" rx="0" fill="#F0F7F3" stroke="#226D4D" stroke-width="1.4"/>
+<text x="104" y="901" fill="#226D4D" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="25" font-weight="700">正确性边界与回退</text>
+<text x="104" y="941" fill="#1F2933" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="23" font-weight="700">首个有解梯度  →  最高分候选域  →  当前 Pod 真试放；失败后当前 Job / 根域缓存失效。</text>
+<text x="104" y="974" fill="#53616B" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="19" font-weight="400">本组重走原 allocateForSubJob；其他根域缓存可用；同分随机分布可能与原路径不同。</text>
+</svg>

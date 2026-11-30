@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080" role="img" aria-label="架构：按同构类保存候选域索引，按资源变化增量维护">
+<title>架构：按同构类保存候选域索引，按资源变化增量维护</title><desc>subJobPlacementCache 保存同构类、梯度、域记录和分数桶；资源变化通过节点到全部所属域反向索引传播。</desc>
+<defs><marker id="arr" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto" markerUnits="strokeWidth"><path d="M0 0 L9 4.5 L0 9" fill="none" stroke="#53616B" stroke-width="1.4"/></marker></defs>
+<rect width="1920" height="1080" fill="#FFFFFF"/>
+<rect x="68" y="48" width="7" height="68" rx="0" fill="#E95420"/>
+<text x="98" y="91" fill="#1F2933" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="43" font-weight="700">架构：按同构类保存候选域索引，按资源变化增量维护</text>
+<text x="98" y="134" fill="#53616B" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="21" font-weight="400">作用域限定为一个 Job × 候选根域 × Session；缓存不是可重放的 Pod→Node 放置结果</text>
+<line x1="68" y1="158" x2="1852" y2="158" stroke="#C5CDD2" stroke-width="1.5"/>
+<line x1="68" y1="1016" x2="1852" y2="1016" stroke="#C5CDD2" stroke-width="1.5"/>
+<text x="68" y="1048" fill="#53616B" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="17" font-weight="400">Volcano v1.16.0  /  SubJob Placement Cache  /  Phase 1 设计</text>
+<text x="1852" y="1048" fill="#53616B" text-anchor="end" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="18" font-weight="400">03 / 05</text>
+<rect x="80" y="195" width="5" height="30" rx="0" fill="#E95420"/>
+<text x="97" y="218" fill="#1F2933" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="24" font-weight="700">所有权与准入</text>
+<rect x="660" y="195" width="5" height="30" rx="0" fill="#226D4D"/>
+<text x="677" y="218" fill="#1F2933" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="24" font-weight="700">缓存内部结构</text>
+<rect x="1355" y="195" width="5" height="30" rx="0" fill="#245F86"/>
+<text x="1372" y="218" fill="#1F2933" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="24" font-weight="700">真实执行</text>
+<rect x="80" y="246" width="510" height="578" rx="0" fill="white" stroke="#C5CDD2" stroke-width="1.4"/>
+<text x="105" y="291" fill="#E95420" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="28" font-weight="700">allocateForJob</text>
+<text x="105" y="333" fill="#1F2933" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="22" font-weight="400">当前候选根域：L3</text>
+<line x1="105" y1="357" x2="565" y2="357" stroke="#C5CDD2" stroke-width="1.3"/>
+<text x="105" y="404" fill="#1F2933" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="27" font-weight="700">subJobPlacementKey</text>
+<text x="105" y="445" fill="#53616B" text-anchor="start" font-family="Menlo, Consolas, SFMono-Regular, monospace" font-size="21" font-weight="400">K / M / 拓扑策略</text>
+<text x="105" y="480" fill="#1F2933" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="20" font-weight="400">拓扑策略、Pod 约束与资源模板</text>
+<text x="105" y="515" fill="#1F2933" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="20" font-weight="400">TaskOrder 输入；插件按 Session 准入</text>
+<line x1="105" y1="545" x2="565" y2="545" stroke="#C5CDD2" stroke-width="1.3"/>
+<text x="105" y="591" fill="#1F2933" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="25" font-weight="700">本组先检查</text>
+<text x="105" y="632" fill="#1F2933" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="21" font-weight="400">Queue / Gang / JobReady</text>
+<text x="105" y="668" fill="#1F2933" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="21" font-weight="400">nomination 由当前组优先处理</text>
+<text x="105" y="704" fill="#A64338" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="21" font-weight="400">插件契约不满足 → 原路径</text>
+<rect x="105" y="749" width="458" height="54" rx="0" fill="#FFF3ED"/>
+<text x="123" y="785" fill="#E95420" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="19" font-weight="700">根域间隔离；Session 结束即丢弃</text>
+<rect x="660" y="246" width="625" height="578" rx="0" fill="#F0F7F3" stroke="#226D4D" stroke-width="1.4"/>
+<rect x="681" y="267" width="583" height="80" rx="0" fill="white" stroke="#226D4D" stroke-width="1.4"/>
+<text x="699" y="307" fill="#226D4D" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="25" font-weight="700">subJobPlacementCache</text>
+<text x="699" y="343" fill="#53616B" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="19" font-weight="400">classes[key]；hyperNodeVersions[HN]</text>
+<line x1="973" y1="349" x2="973" y2="374" stroke="#53616B" stroke-width="1.8" marker-end="url(#arr)"/>
+<rect x="681" y="384" width="583" height="80" rx="0" fill="white" stroke="#226D4D" stroke-width="1.4"/>
+<text x="699" y="424" fill="#226D4D" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="25" font-weight="700">subJobPlacementClassCache</text>
+<text x="699" y="460" fill="#53616B" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="19" font-weight="400">原顺序 gradients[]；只建已访问梯度</text>
+<line x1="973" y1="466" x2="973" y2="491" stroke="#53616B" stroke-width="1.8" marker-end="url(#arr)"/>
+<rect x="681" y="501" width="583" height="80" rx="0" fill="white" stroke="#226D4D" stroke-width="1.4"/>
+<text x="699" y="541" fill="#226D4D" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="25" font-weight="700">subJobGradientCache</text>
+<text x="699" y="577" fill="#53616B" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="19" font-weight="400">hyperNodeNames[] + hyperNodeScoreBuckets</text>
+<line x1="973" y1="583" x2="973" y2="608" stroke="#53616B" stroke-width="1.8" marker-end="url(#arr)"/>
+<rect x="681" y="618" width="583" height="174" rx="0" fill="white" stroke="#226D4D" stroke-width="1.4"/>
+<text x="701" y="661" fill="#226D4D" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="25" font-weight="700">hyperNodePlacementCacheEntry[HN]</text>
+<text x="701" y="703" fill="#1F2933" text-anchor="start" font-family="Menlo, Consolas, SFMono-Regular, monospace" font-size="19" font-weight="400">resourceFit / status / baseScore</text>
+<text x="701" y="741" fill="#1F2933" text-anchor="start" font-family="Menlo, Consolas, SFMono-Regular, monospace" font-size="19" font-weight="400">version：过滤 / 状态 / 分数同一快照</text>
+<text x="701" y="773" fill="#53616B" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="18" font-weight="700">版本不一致：先重算，再读取</text>
+<rect x="1355" y="246" width="480" height="578" rx="0" fill="white" stroke="#C5CDD2" stroke-width="1.4"/>
+<text x="1380" y="291" fill="#245F86" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="28" font-weight="700">allocateForSubJob</text>
+<text x="1380" y="335" fill="#1F2933" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="21" font-weight="400">只验证高分 Unknown 域</text>
+<text x="1380" y="373" fill="#1F2933" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="21" font-weight="400">胜出域对当前 Pod 真试放</text>
+<line x1="1380" y1="405" x2="1810" y2="405" stroke="#C5CDD2" stroke-width="1.3"/>
+<text x="1380" y="453" fill="#1F2933" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="26" font-weight="700">Statement</text>
+<text x="1380" y="492" fill="#53616B" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="20" font-weight="400">Save / Discard / Recover</text>
+<text x="1380" y="529" fill="#53616B" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="20" font-weight="400">外层 JobReady 后 Commit</text>
+<line x1="1380" y1="560" x2="1810" y2="560" stroke="#C5CDD2" stroke-width="1.3"/>
+<text x="1380" y="610" fill="#A64338" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="22" font-weight="700">历史候选真试放失败</text>
+<text x="1380" y="648" fill="#A64338" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="21" font-weight="400">→ 当前根域禁用缓存并回退</text>
+<text x="1380" y="710" fill="#1F2933" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="20" font-weight="400">不复用 Pod→Node 绑定</text>
+<text x="1380" y="747" fill="#1F2933" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="20" font-weight="400">不复用设备 Reserve 结果</text>
+<text x="1380" y="784" fill="#1F2933" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="20" font-weight="400">NTA BaseScore 按域精确更新</text>
+<line x1="591" y1="535" x2="647" y2="535" stroke="#53616B" stroke-width="2" marker-end="url(#arr)"/>
+<line x1="1286" y1="535" x2="1342" y2="535" stroke="#53616B" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="80" y="847" width="5" height="30" rx="0" fill="#226D4D"/>
+<text x="97" y="870" fill="#1F2933" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="24" font-weight="700">状态失效路径</text>
+<rect x="80" y="895" width="1755" height="96" rx="0" fill="#F5F7F8"/>
+<text x="103" y="950" fill="#1F2933" text-anchor="start" font-family="Menlo, Consolas, SFMono-Regular, monospace" font-size="20" font-weight="700">RecoverOperations</text>
+<text x="480" y="950" fill="#1F2933" text-anchor="start" font-family="Menlo, Consolas, SFMono-Regular, monospace" font-size="20" font-weight="700">changed nodes</text>
+<text x="836" y="950" fill="#1F2933" text-anchor="start" font-family="Menlo, Consolas, SFMono-Regular, monospace" font-size="20" font-weight="700">node → 全部所属 HN</text>
+<text x="1287" y="950" fill="#1F2933" text-anchor="start" font-family="Menlo, Consolas, SFMono-Regular, monospace" font-size="20" font-weight="700">dirty / version++</text>
+<text x="1614" y="950" fill="#1F2933" text-anchor="start" font-family="Menlo, Consolas, SFMono-Regular, monospace" font-size="20" font-weight="700">下组重算</text>
+<line x1="314" y1="944" x2="460" y2="944" stroke="#53616B" stroke-width="1.7" marker-end="url(#arr)"/>
+<line x1="673" y1="944" x2="815" y2="944" stroke="#53616B" stroke-width="1.7" marker-end="url(#arr)"/>
+<line x1="1134" y1="944" x2="1267" y2="944" stroke="#53616B" stroke-width="1.7" marker-end="url(#arr)"/>
+<line x1="1510" y1="944" x2="1595" y2="944" stroke="#53616B" stroke-width="1.7" marker-end="url(#arr)"/>
+</svg>

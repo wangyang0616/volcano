@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080" role="img" aria-label="性能价值取决于增量规模；60 秒目标需要实测">
+<title>性能价值取决于增量规模；60 秒目标需要实测</title><desc>给出原路径和缓存路径的工作量模型、命中条件、观测指标及商用配置验收边界。</desc>
+<defs><marker id="arr" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto" markerUnits="strokeWidth"><path d="M0 0 L9 4.5 L0 9" fill="none" stroke="#53616B" stroke-width="1.4"/></marker></defs>
+<rect width="1920" height="1080" fill="#FFFFFF"/>
+<rect x="68" y="48" width="7" height="68" rx="0" fill="#E95420"/>
+<text x="98" y="91" fill="#1F2933" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="43" font-weight="700">性能价值取决于增量规模；60 秒目标需要实测</text>
+<text x="98" y="134" fill="#53616B" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="21" font-weight="400">第一阶段不限制候选数量，也不牺牲最高分选择；收益来自避免未变化域的重复计算</text>
+<line x1="68" y1="158" x2="1852" y2="158" stroke="#C5CDD2" stroke-width="1.5"/>
+<line x1="68" y1="1016" x2="1852" y2="1016" stroke="#C5CDD2" stroke-width="1.5"/>
+<text x="68" y="1048" fill="#53616B" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="17" font-weight="400">Volcano v1.16.0  /  SubJob Placement Cache  /  Phase 1 设计</text>
+<text x="1852" y="1048" fill="#53616B" text-anchor="end" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="18" font-weight="400">05 / 05</text>
+<rect x="82" y="196" width="5" height="30" rx="0" fill="#E95420"/>
+<text x="99" y="219" fill="#1F2933" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="24" font-weight="700">工作量模型</text>
+<rect x="82" y="250" width="1754" height="260" rx="0" fill="white" stroke="#C5CDD2" stroke-width="1.4"/>
+<rect x="103" y="276" width="801" height="103" rx="0" fill="#FCF2F0"/>
+<text x="128" y="319" fill="#A64338" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="23" font-weight="700">原路径</text>
+<text x="128" y="359" fill="#1F2933" text-anchor="start" font-family="Menlo, Consolas, SFMono-Regular, monospace" font-size="21" font-weight="400">S × [梯度(H) + 过滤(H) + 试放(D,K) + 评分(F)]</text>
+<rect x="927" y="276" width="887" height="103" rx="0" fill="#F0F7F3"/>
+<text x="952" y="319" fill="#226D4D" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="23" font-weight="700">缓存路径</text>
+<text x="952" y="359" fill="#1F2933" text-anchor="start" font-family="Menlo, Consolas, SFMono-Regular, monospace" font-size="20" font-weight="400">建索引(H,D) + Σ [刷新(A) + 验证(U,K) + 胜出试放(K)]</text>
+<text x="106" y="423" fill="#1F2933" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="19" font-weight="400">S：同构组数；H：根域内全部 HyperNode；D：当前梯度候选域；F：试放成功域。</text>
+<text x="106" y="454" fill="#1F2933" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="19" font-weight="400">A：资源变化后需刷新的域；U：可能胜出的 Unknown 域；K：组内 Pod 数。</text>
+<text x="106" y="489" fill="#1F2933" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="20" font-weight="700">预期有效条件：A ≪ D 且 U ≪ D；高碎片化或插件状态频繁变化时可退化为原路径。</text>
+<rect x="82" y="541" width="5" height="30" rx="0" fill="#245F86"/>
+<text x="99" y="564" fill="#1F2933" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="24" font-weight="700">机制边界</text>
+<rect x="82" y="592" width="838" height="252" rx="0" fill="white" stroke="#C5CDD2" stroke-width="1.4"/>
+<text x="108" y="639" fill="#245F86" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="25" font-weight="700">减少可安全复用的工作</text>
+<text x="108" y="685" fill="#1F2933" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="20" font-weight="400">· 根域/Session/同构类内复用；域状态按版本刷新</text>
+<text x="108" y="726" fill="#1F2933" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="20" font-weight="400">· nomination 仅当前组优先走指定位置</text>
+<text x="108" y="767" fill="#1F2933" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="20" font-weight="400">· 胜出域仍调用当前 Pod 的插件与 Statement</text>
+<text x="108" y="808" fill="#1F2933" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="20" font-weight="400">· 缺乏插件契约或状态恢复失败即回退</text>
+<rect x="974" y="541" width="5" height="30" rx="0" fill="#226D4D"/>
+<text x="991" y="564" fill="#1F2933" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="24" font-weight="700">验证指标</text>
+<rect x="974" y="592" width="862" height="252" rx="0" fill="white" stroke="#C5CDD2" stroke-width="1.4"/>
+<text x="1000" y="639" fill="#226D4D" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="25" font-weight="700">A/B：相同负载与商用插件配置</text>
+<text x="1000" y="685" fill="#1F2933" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="20" font-weight="400">域试放数 / 全域评分数 / dirty 域数 / 回退率</text>
+<text x="1000" y="726" fill="#1F2933" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="20" font-weight="400">Session 内缓存命中组数 / CPU profile / 内存峰值</text>
+<text x="1000" y="767" fill="#1F2933" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="20" font-weight="400">调度器内部阶段耗时与端到端绑定耗时</text>
+<text x="1000" y="808" fill="#1F2933" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="20" font-weight="400">2100、6000 节点各重复多轮并对照原路径</text>
+<rect x="82" y="884" width="1754" height="108" rx="0" fill="#FFF3ED" stroke="#E95420" stroke-width="1.4"/>
+<text x="108" y="930" fill="#E95420" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="26" font-weight="700">验收问题：6000 节点、5000 Pod，从 Pod 创建完成到全部绑定能否 &lt; 60 秒？</text>
+<text x="108" y="970" fill="#1F2933" text-anchor="start" font-family="Arial, PingFang SC, Noto Sans CJK SC, Helvetica Neue, sans-serif" font-size="19" font-weight="400">本图是设计假设与验证计划；SubJob 缓存尚未实现，不能把成本模型或既有反向索引数据当成缓存实测收益。</text>
+</svg>
