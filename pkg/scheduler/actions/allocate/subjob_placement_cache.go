@@ -21,8 +21,6 @@ import (
 	"fmt"
 	"math"
 	"math/rand"
-	"sort"
-	"time"
 
 	"github.com/google/btree"
 	corev1 "k8s.io/api/core/v1"
@@ -32,7 +30,6 @@ import (
 	schedulingv1 "volcano.sh/apis/pkg/apis/scheduling/v1beta1"
 	"volcano.sh/volcano/pkg/scheduler/api"
 	"volcano.sh/volcano/pkg/scheduler/framework"
-	"volcano.sh/volcano/pkg/scheduler/metrics"
 	tasktopology "volcano.sh/volcano/pkg/scheduler/plugins/task-topology"
 	"volcano.sh/volcano/pkg/scheduler/util"
 )
@@ -61,13 +58,14 @@ type hyperNodePlacementCacheEntry struct {
 // A score bucket keeps historical successes separately so a large same-score
 // set does not need to be enumerated on every subsequent SubJob.
 type placementScoreBucket struct {
-	fit      []string
-	fitIndex map[string]int
-	unknown  sets.Set[string]
+	fit          []string
+	fitIndex     map[string]int
+	unknown      []string
+	unknownIndex map[string]int
 }
 
 func newPlacementScoreBucket() *placementScoreBucket {
-	return &placementScoreBucket{fitIndex: make(map[string]int), unknown: sets.New[string]()}
+	return &placementScoreBucket{fitIndex: make(map[string]int), unknownIndex: make(map[string]int)}
 }
 
 func (bucket *placementScoreBucket) addFit(name string) {
@@ -85,6 +83,23 @@ func (bucket *placementScoreBucket) removeFit(name string) {
 	bucket.fitIndex[bucket.fit[index]] = index
 	bucket.fit = bucket.fit[:last]
 	delete(bucket.fitIndex, name)
+}
+
+func (bucket *placementScoreBucket) addUnknown(name string) {
+	bucket.unknownIndex[name] = len(bucket.unknown)
+	bucket.unknown = append(bucket.unknown, name)
+}
+
+func (bucket *placementScoreBucket) removeUnknown(name string) {
+	index, found := bucket.unknownIndex[name]
+	if !found {
+		return
+	}
+	last := len(bucket.unknown) - 1
+	bucket.unknown[index] = bucket.unknown[last]
+	bucket.unknownIndex[bucket.unknown[index]] = index
+	bucket.unknown = bucket.unknown[:last]
+	delete(bucket.unknownIndex, name)
 }
 
 type subJobGradientCache struct {
@@ -109,9 +124,9 @@ func (gradient *subJobGradientCache) removeScore(name string, score float64) {
 	if gradient.entries[name].status == placementReusableFit {
 		bucket.removeFit(name)
 	} else {
-		bucket.unknown.Delete(name)
+		bucket.removeUnknown(name)
 	}
-	if len(bucket.fit) == 0 && bucket.unknown.Len() == 0 {
+	if len(bucket.fit) == 0 && len(bucket.unknown) == 0 {
 		delete(gradient.scoreBuckets, score)
 		gradient.scores.Delete(score)
 	}
@@ -127,7 +142,7 @@ func (gradient *subJobGradientCache) insertScore(name string, score float64) {
 	if gradient.entries[name].status == placementReusableFit {
 		bucket.addFit(name)
 	} else {
-		bucket.unknown.Insert(name)
+		bucket.addUnknown(name)
 	}
 }
 
@@ -279,13 +294,13 @@ func (alloc *Action) placementKey(subJob *api.SubJobInfo, worksheet *SubJobWorks
 	return subJobPlacementKey(encoded), true
 }
 
-func (class *subJobPlacementClassCache) initialize(ssn *framework.Session, subJob *api.SubJobInfo, gradients [][]*api.HyperNodeInfo) error {
+func (class *subJobPlacementClassCache) initialize(ssn *framework.Session, subJob *api.SubJobInfo, gradients [][]*api.HyperNodeInfo, placementMetrics *placementMetricBuffer) error {
 	class.minRes = subJob.GetMinResources()
 	class.dirty = sets.New[string]()
 	class.gradients = make([]*subJobGradientCache, 0, len(gradients))
 	domainCount := 0
 	scoredDomains := 0
-	defer func() { metrics.RecordSubJobPlacementDomainWork("domain_score", "cache", scoredDomains) }()
+	defer func() { placementMetrics.recordDomainWork("domain_score", "cache", scoredDomains) }()
 	for _, hyperNodes := range gradients {
 		domainCount += len(hyperNodes)
 		if domainCount > maxSubJobPlacementDomains {
@@ -327,7 +342,7 @@ func (class *subJobPlacementClassCache) markFit(gradientIndex int, name string) 
 		gradient := class.gradients[gradientIndex]
 		if entry := gradient.entries[name]; entry != nil && entry.resourceFit && entry.status == placementUnknown {
 			bucket := gradient.scoreBuckets[entry.baseScore]
-			bucket.unknown.Delete(name)
+			bucket.removeUnknown(name)
 			bucket.addFit(name)
 			entry.status = placementReusableFit
 		}
@@ -344,11 +359,11 @@ func (cache *subJobPlacementCache) markDirty(ssn *framework.Session, stmt *frame
 	}
 }
 
-func (class *subJobPlacementClassCache) refresh(ssn *framework.Session, subJob *api.SubJobInfo) error {
+func (class *subJobPlacementClassCache) refresh(ssn *framework.Session, subJob *api.SubJobInfo, placementMetrics *placementMetricBuffer) error {
 	refreshedDomains, scoredDomains := 0, 0
 	defer func() {
-		metrics.RecordSubJobPlacementDomainWork("domain_refresh", "cache", refreshedDomains)
-		metrics.RecordSubJobPlacementDomainWork("domain_score", "cache", scoredDomains)
+		placementMetrics.recordDomainWork("domain_refresh", "cache", refreshedDomains)
+		placementMetrics.recordDomainWork("domain_score", "cache", scoredDomains)
 	}()
 	for name := range class.dirty {
 		for _, gradient := range class.gradients {
@@ -386,30 +401,20 @@ func (class *subJobPlacementClassCache) refresh(ssn *framework.Session, subJob *
 	return nil
 }
 
-// sortedPlacementCandidates stabilizes only the enumeration within a score
-// bucket. Selection among equal-score candidates remains the original random choice.
-func sortedPlacementCandidates(names sets.Set[string]) []string {
-	result := sets.List(names)
-	sort.Strings(result)
-	return result
-}
-
 func (alloc *Action) allocateForSubJob(subJob *api.SubJobInfo, worksheet *SubJobWorksheet, root *api.HyperNodeInfo, fitErrorBaseline string) (*framework.Statement, float64) {
-	started := time.Now()
-	defer func() { metrics.ObserveSubJobPlacementDuration("subjob_cache_dispatch", time.Since(started)) }()
 	cache := alloc.placementCache
 	if cache == nil || root == nil || cache.rootHyperNodeName != root.Name {
 		return alloc.allocateForSubJobOriginal(subJob, worksheet, root, fitErrorBaseline)
 	}
 	key, eligible := alloc.placementKey(subJob, worksheet)
 	if !eligible {
-		metrics.RecordSubJobPlacementCacheDecision("bypass", "subjob_state_or_key")
+		alloc.recordSubJobCacheDecision("bypass", "subjob_state_or_key")
 		return alloc.allocateForSubJobOriginal(subJob, worksheet, root, fitErrorBaseline)
 	}
 	class := cache.classes[key]
 	if class == nil {
 		if len(cache.classes) >= maxSubJobPlacementClasses {
-			metrics.RecordSubJobPlacementCacheDecision("bypass", "class_limit")
+			alloc.recordSubJobCacheDecision("bypass", "class_limit")
 			return alloc.allocateForSubJobOriginal(subJob, worksheet, root, fitErrorBaseline)
 		}
 		class = &subJobPlacementClassCache{}
@@ -418,17 +423,17 @@ func (alloc *Action) allocateForSubJob(subJob *api.SubJobInfo, worksheet *SubJob
 		alloc.buildingPlacementClass = nil
 		if stmt != nil && class.valid && alloc.fatalErr == nil {
 			cache.classes[key] = class
-			metrics.RecordSubJobPlacementDomainWork("class_build", "cache", 1)
-			metrics.RecordSubJobPlacementCacheDecision("build", "class")
+			alloc.recordSubJobDomainWork("class_build", "cache", 1)
+			alloc.recordSubJobCacheDecision("build", "class")
 		}
 		return stmt, score
 	}
-	if err := class.refresh(alloc.session, subJob); err != nil {
-		metrics.RecordSubJobPlacementCacheDecision("fallback", "refresh_error")
+	if err := class.refresh(alloc.session, subJob, alloc.placementMetrics); err != nil {
+		alloc.recordSubJobCacheDecision("fallback", "refresh_error")
 		alloc.disablePlacementCacheRoot(cache)
 		return alloc.allocateForSubJobOriginal(subJob, worksheet, root, fitErrorBaseline)
 	}
-	metrics.RecordSubJobPlacementDomainWork("class_lookup", "cache", 1)
+	alloc.recordSubJobDomainWork("class_lookup", "cache", 1)
 	stmt, score, handled := alloc.placeSubJobFromCache(cache, class, subJob, worksheet, root)
 	if handled {
 		return stmt, score
@@ -445,22 +450,17 @@ func (alloc *Action) disablePlacementCacheRoot(cache *subJobPlacementCache) {
 	}
 	alloc.cacheDisabledRoots[cache.jobID].Insert(cache.rootHyperNodeName)
 	alloc.placementCache = nil
-	metrics.RecordSubJobPlacementDomainWork("cache_disable", "cache", 1)
+	alloc.recordSubJobDomainWork("cache_disable", "cache", 1)
 }
 
-type placementTrial struct {
-	statement *framework.Statement
-	worksheet *SubJobWorksheet
-}
-
-// placeSubJobFromCache only skips trials for historical successful candidates.
-// All unknown candidates at a score level are tried before a winner is picked.
-// A historical winner is tried with the current Pods before it is returned.
+// placeSubJobFromCache preserves gradient and score order, but stops at the
+// first successful candidate within a score bucket. A historical fit is only
+// a hint: the current Pods must still pass a real trial before it can win.
 func (alloc *Action) placeSubJobFromCache(cache *subJobPlacementCache, class *subJobPlacementClassCache, subJob *api.SubJobInfo, worksheet *SubJobWorksheet, root *api.HyperNodeInfo) (*framework.Statement, float64, bool) {
 	historicalFits, domainTrials := 0, 0
 	defer func() {
-		metrics.RecordSubJobPlacementDomainWork("historical_fit", "cache", historicalFits)
-		metrics.RecordSubJobPlacementDomainWork("domain_trial", "cache", domainTrials)
+		alloc.recordSubJobDomainWork("historical_fit", "cache", historicalFits)
+		alloc.recordSubJobDomainWork("domain_trial", "cache", domainTrials)
 	}()
 	ssn := alloc.session
 	job := ssn.Jobs[subJob.Job]
@@ -476,85 +476,77 @@ func (alloc *Action) placeSubJobFromCache(cache *subJobPlacementCache, class *su
 	}()
 
 	for _, gradient := range class.gradients {
-		var winner *placementTrial
+		var winnerStmt *framework.Statement
+		var winnerWorksheet *SubJobWorksheet
 		var winnerName string
 		var winnerScore float64
+		fallback := false
 		gradient.scores.Descend(func(score float64) bool {
 			bucket := gradient.scoreBuckets[score]
 			historicalFits += len(bucket.fit)
-			var successfulUnknown []string
-			trials := make(map[string]*placementTrial)
-			for _, name := range sortedPlacementCandidates(bucket.unknown) {
+			if len(bucket.fit) > 0 {
+				name := bucket.fit[rand.Intn(len(bucket.fit))]
+				trialWorksheet := worksheet.Clone()
+				alloc.recordSubJobDomainWork("winner_trial", "cache", 1)
+				stmt := alloc.allocateResourcesForTasks(subJob, trialWorksheet.tasks, name)
+				if alloc.fatalErr != nil {
+					return false
+				}
+				if stmt == nil || len(stmt.Operations()) == 0 {
+					alloc.recordSubJobDomainWork("winner_retry", "cache", 1)
+					alloc.recordSubJobCacheDecision("fallback", "winner_retry_failed")
+					alloc.disablePlacementCacheRoot(cache)
+					fallback = true
+					return false
+				}
+				winnerName, winnerScore = name, score
+				winnerStmt, winnerWorksheet = stmt, trialWorksheet
+				return false
+			}
+			// Unknown candidates have no reusable fit observation. Search from a
+			// random start to retain some tie diversity without testing the
+			// entire equal-score bucket after a successful trial.
+			start := 0
+			if len(bucket.unknown) > 1 {
+				start = rand.Intn(len(bucket.unknown))
+			}
+			for i := 0; i < len(bucket.unknown); i++ {
+				name := bucket.unknown[(start+i)%len(bucket.unknown)]
 				trialWorksheet := worksheet.Clone()
 				placementBefore := captureHyperNodePlacement(job, subJob)
 				domainTrials++
 				stmt := alloc.allocateResourcesForTasks(subJob, trialWorksheet.tasks, name)
-				if stmt != nil && len(stmt.Operations()) > 0 {
-					trials[name] = &placementTrial{statement: framework.SaveOperations(stmt), worksheet: trialWorksheet}
-					if err := stmt.DiscardWithError(); err != nil {
-						alloc.stopAfterTrialError(err)
-					}
-					if alloc.fatalErr == nil {
-						successfulUnknown = append(successfulUnknown, name)
-					}
-				}
-				restoreHyperNodePlacement(job, subJob, placementBefore)
 				if alloc.fatalErr != nil {
 					return false
 				}
+				if stmt != nil && len(stmt.Operations()) > 0 {
+					winnerName, winnerScore = name, score
+					winnerStmt, winnerWorksheet = stmt, trialWorksheet
+					return false
+				}
+				restoreHyperNodePlacement(job, subJob, placementBefore)
 			}
-			candidateCount := len(bucket.fit) + len(successfulUnknown)
-			if candidateCount == 0 {
-				return true
-			}
-			selection := rand.Intn(candidateCount)
-			if selection < len(bucket.fit) {
-				winnerName = bucket.fit[selection]
-			} else {
-				winnerName = successfulUnknown[selection-len(bucket.fit)]
-			}
-			winnerScore = score
-			winner = trials[winnerName]
-			return false
+			return true
 		})
 		if alloc.fatalErr != nil {
 			return nil, 0, true
 		}
+		if fallback {
+			return nil, 0, false
+		}
 		if winnerName == "" {
 			continue
-		}
-		var stmt *framework.Statement
-		if winner == nil {
-			trialWorksheet := worksheet.Clone()
-			metrics.RecordSubJobPlacementDomainWork("winner_trial", "cache", 1)
-			stmt = alloc.allocateResourcesForTasks(subJob, trialWorksheet.tasks, winnerName)
-			if alloc.fatalErr != nil {
-				return nil, 0, true
-			}
-			if stmt == nil || len(stmt.Operations()) == 0 {
-				metrics.RecordSubJobPlacementDomainWork("winner_retry", "cache", 1)
-				metrics.RecordSubJobPlacementCacheDecision("fallback", "winner_retry_failed")
-				alloc.disablePlacementCacheRoot(cache)
-				return nil, 0, false
-			}
-			winner = &placementTrial{worksheet: trialWorksheet}
-		} else {
-			stmt = framework.NewStatement(ssn)
-			if err := stmt.RecoverOperations(winner.statement); err != nil {
-				alloc.stopAfterTrialError(err)
-				return nil, 0, true
-			}
 		}
 		newAllocatedHyperNode := ssn.HyperNodes.GetLCAHyperNode(subJob.AllocatedHyperNode, winnerName)
 		subJob.AllocatedHyperNode = newAllocatedHyperNode
 		updateJobAllocatedHyperNodeFromSubJob(ssn, job, subJob, newAllocatedHyperNode)
-		worksheet.ShallowCopyFrom(winner.worksheet)
+		worksheet.ShallowCopyFrom(winnerWorksheet)
 		alloc.recorder.SaveSubJobDecision(subJob.Job, root.Name, subJob.UID, newAllocatedHyperNode)
-		metrics.RecordSubJobPlacementDomainWork("cache_hit", "cache", 1)
-		metrics.RecordSubJobPlacementCacheDecision("hit", "winner_succeeded")
-		return stmt, winnerScore, true
+		alloc.recordSubJobDomainWork("cache_hit", "cache", 1)
+		alloc.recordSubJobCacheDecision("hit", "winner_succeeded")
+		return winnerStmt, winnerScore, true
 	}
 	// The original path owns complete failure diagnostics.
-	metrics.RecordSubJobPlacementCacheDecision("fallback", "no_candidate")
+	alloc.recordSubJobCacheDecision("fallback", "no_candidate")
 	return nil, 0, false
 }

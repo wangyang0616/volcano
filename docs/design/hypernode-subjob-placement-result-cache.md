@@ -172,7 +172,7 @@ Queue 的 `Overused` 在每次弹出 Queue 时检查，`Allocatable` 则在每�
 
 ### 3.3 正确性不变量
 
-每次缓存命中必须同时满足：类别输入等价；梯度顺序与成员未变；资源过滤、域状态和分数对应当前域版本；可能进入最高分集合的未知域已用本组 Pod 验证；胜出域通过原 `Statement` 流程完成真实试放与恢复。任一硬条件无法确认，即停止该组缓存路径并回退。
+每次缓存命中必须同时满足：类别输入等价；梯度顺序与成员未变；资源过滤、域状态和分数对应当前域版本；所选域已用本组 Pod 真试放，且不存在分数严格更高但未经验证的候选域。任一硬条件无法确认，即停止该组缓存路径并回退。
 
 历史一次试放成功只证明当时的一条试放路径可行；被缓存的梯度与基础分输入等价、相关域状态未变时，可将其记为 `ReusableFit` 候选提示，省去该域在非胜出情况下的本组试放。标签不同可能使提示失准；最终选中仍必须真试放，失败后完整回滚、禁用本 Job 当前根域本次 Session 的缓存并重走原路径。当前实现只有现有资源粗过滤用于**排除**候选；它必须有与标签无关的严格不可行语义。成功观测允许误报，绝不作为跳过胜出域试放的许可。
 
@@ -252,7 +252,7 @@ type subJobPlacementCache struct {
 
 `subJobPlacementKey` 使用完整、确定性编码的规范化字符串，直接按值比较，不设计额外摘要或碰撞校验。键包含 Pod 总数 `K`、SubJob 最小就绪数 `M`、生效拓扑、TaskOrder 可观察输入及各 Pod 的调度相关声明；Job、根域和本次 Session 配置由缓存所有权限定。**不把已计算的梯度列表放入键中**，否则每组为查缓存仍需先生成梯度。首组建立的梯度及各域分数存入类别；每次实际放置后，根据变更节点将全部包含域加入该类别的 `dirty` 集合；再次查询前刷新这些域的粗过滤、成功提示与分数，然后清空该类别的集合。串行的单根域试算不需要额外常驻版本号。`valid` 仅表示首组索引初始化成功；根域不再适用时直接丢弃缓存。
 
-`scoreBuckets` 以精确分数映射候选域集合，`scores` 使用仓库已有依赖 `google/btree` 管理非空分数桶。每个桶把历史成功域保存在可按下标抽取的 `fit` 数组，将 `Unknown` 域单独保留；其增删通过 `fitIndex` 完成。若同分桶有数百个历史成功域，后续组无需逐一枚举它们，只须逐个试放仍为 `Unknown` 的域，再从候选数中随机抽取一个。资源粗过滤未通过的域不进入可选索引；单域分数更新无需扫描全部 `H` 个域，每域仅一条有效记录，避免 1250 组后索引膨胀。
+`scoreBuckets` 以精确分数映射候选域集合，`scores` 使用仓库已有依赖 `google/btree` 管理非空分数桶。每个桶把历史成功域和 `Unknown` 域分别保存在可按下标访问的数组中，用各自的下标表完成常数时间的增删与抽取。同分桶有历史成功域时直接随机抽一个真试放；否则从随机起点遍历 `Unknown`，首个成功即结束。资源粗过滤未通过的域不进入可选索引；单域分数更新无需扫描全部 `H` 个域，每域仅一条有效记录，避免 1250 组后索引膨胀。
 
 **标签乐观复用：**VCJob 控制器为每个 partition 写入不同的 `volcano.sh/partition-id` Pod label，还为每个 Pod 写入不同的 `volcano.sh/task-index` label 与 annotation。完整 labels 入键会把目标负载的 1250 组拆成大量类别。首版不把 Pod labels 编入 `subJobPlacementKey`，不因 `task-index`、`partition-id` 或其他标签值不同禁用缓存；当前 Job 显式声明 Pod 间亲和/反亲和时仍按前述规则整体走原路径。其他 Pod 的反向亲和/反亲和和可配置设备标签规则可能改变当前组的节点过滤、排序或设备选择，但只影响 `ReusableFit` 这一乐观成功提示：胜出域真试放使用当前 Pod 的实际标签，失败后按原路径回退。当前实现不从首组的标签相关谓词失败推导不可行；只复用现有资源粗过滤。逐节点容量证书需先核对商用设备资源计量与超卖语义，作为后续扩展。
 
@@ -317,32 +317,31 @@ Session 中复用 `HyperNodeIndex` 的节点→最细域及祖先链；普通树
 
 ### 5.4 按分数选域与最终复验
 
-对当前梯度，从最高分桶开始检查。桶内全部 `Unknown` 域用**本组真实 Pod**完整试放；失败仅写本组临时结果，不更改跨组状态。桶内未知域全部验证后，若存在本组成功域或 `ReusableFit` 域，该集合是本梯度当前最高分**待确认候选集合**；同分随机选一个，若来自 `ReusableFit` 则必须真试放。真试放成功即得到最高分有效放置；失败则按第 5.5 节回退原路径，不能沿旧索引直接改选次优域。若当前梯度无候选，则按原梯度顺序继续。
+对当前梯度，从最高分桶开始检查。同分桶若有 `ReusableFit`，先随机抽一个，用**本组真实 Pod**真试放；成功立即返回，失败则按第 5.5 节回退原路径，不沿旧索引直接改选。若该桶没有历史成功候选，从随机起点依次试放 `Unknown` 域，首个成功立即返回；失败仅写本组临时结果，不更改跨组状态。全部失败才检查下一低分桶或下一梯度。这样仍选择首个有解梯度中的最高可行分数，但不保证同分域与原路径具有相同的随机分布。
 
-`ReusableFit` 最终被选中时仍需调用原 `allocateResourcesForTasks`，用**当前 SubJob 的 Pod**在胜出域完成一次真试放并保存操作；它会按原路径执行逐 Pod 的 `Allocatable`、`PrePredicateFn`、域内候选节点的 `PredicateNodes`、节点选优和 `Statement.Allocate`，不沿用首组的 Pod→Node 映射。这里不要求对全局所有节点重新过滤；没有胜出的 `ReusableFit` 域则省去本组的节点级试放。本组刚试放成功的 `Unknown` 可沿用本组 `SaveOperations`，无需再次运行 Predicate。若选中的 `ReusableFit` 域在本组真试放时因 Queue、Gang、Predicate 或其他原因失败，可能是本组条件变化或历史成功观测的乐观误报；不沿旧索引直接改选次优域。必须先确认试放按原路径丢弃并恢复本组入口状态，丢弃**当前候选根域的整份旧缓存**，为该 Job 的当前根域设置本次 Session 的缓存禁用标记，让本组至多一次重走原 `allocateForSubJob`。不根据本次原路径结果重建当前根域的索引；该 Job 在本次 Session 内再次试算此根域时仍走原路径，其他候选根域可独立建缓存并继续使用。普通 `Unknown` 域试放失败仅记为本组临时结果，继续检查其他候选，不触发这项 Job/根域级 Session 降级。确认胜出后统一经原 `RecoverOperations` 恢复操作；该恢复步骤重放的是当前组已验证的操作，不再次运行 Predicate。若无梯度可用或需要完整 FitErrors/拒绝原因，先丢弃本组所有临时试放并恢复本组入口状态，再执行原路径生成诊断。
+`ReusableFit` 最终被选中时仍需调用原 `allocateResourcesForTasks`，用**当前 SubJob 的 Pod**在胜出域完成一次真试放；它会按原路径执行逐 Pod 的 `Allocatable`、`PrePredicateFn`、域内候选节点的 `PredicateNodes`、节点选优和 `Statement.Allocate`，不沿用首组的 Pod→Node 映射。这里不要求对全局所有节点重新过滤。本组刚试放成功的 `Unknown` 直接保留本次成功的 `Statement`，无需先丢弃再恢复，也无需再次运行 Predicate。若选中的 `ReusableFit` 域在本组真试放时因 Queue、Gang、Predicate 或其他原因失败，可能是本组条件变化或历史成功观测的乐观误报；不沿旧索引直接改选次优域。必须先确认试放按原路径丢弃并恢复本组入口状态，丢弃**当前候选根域的整份旧缓存**，为该 Job 的当前根域设置本次 Session 的缓存禁用标记，让本组至多一次重走原 `allocateForSubJob`。不根据本次原路径结果重建当前根域的索引；该 Job 在本次 Session 内再次试算此根域时仍走原路径，其他候选根域可独立建缓存并继续使用。普通 `Unknown` 域试放失败仅记为本组临时结果，继续检查其他候选，不触发这项 Job/根域级 Session 降级。若无梯度可用或需要完整 FitErrors/拒绝原因，在本组失败试放都已回滚后执行原路径生成诊断。
 
 ```text
 for gradient in original_order:
     initialize_if_first_visit(gradient)
     refresh_dirty_domains(gradient)
     for bucket in descending_score_order:
-        candidates = reusable_fit_domains(bucket)
-        for domain in unknown_domains(bucket):
-            result = full_trial_with_current_pods(domain)
-            if result.success:
-                candidates.add(domain)
-            discard_trial_and_keep_this_group_saved_operations(result)
-        if candidates.non_empty():
-            winner = random_choice(candidates)
-            if winner.has_no_current_trial:
-                if not full_trial_with_current_pods(winner).success:
-                    restore_group_state_or_abort()
-                    disable_cache_for_current_job_root_this_session()
-                    discard_old_cache_for_current_root()
-                    return run_original_path_once()
-            recover_winning_statement_or_abort_on_partial_replay()
+        if reusable_fit_domains(bucket).non_empty():
+            winner = random_choice(reusable_fit_domains(bucket))
+            if not full_trial_with_current_pods(winner).success:
+                restore_group_state_or_abort()
+                disable_cache_for_current_job_root_this_session()
+                discard_old_cache_for_current_root()
+                return run_original_path_once()
+            keep_successful_statement()
             mark_changed_domains()
             return
+        for domain in unknown_domains_from_random_start(bucket):
+            result = full_trial_with_current_pods(domain)
+            if result.success:
+                keep_successful_statement()
+                mark_changed_domains()
+                return
 run_original_path_for_complete_failure_diagnostics()
 ```
 
@@ -350,15 +349,15 @@ run_original_path_for_complete_failure_diagnostics()
 
 ### 5.5 事务与回退
 
-现有 `allocateForSubJob` 对每个候选域复制 `SubJobWorksheet`，调用 `allocateResourcesForTasks`；失败时后者自行 `stmt.Discard()`，成功时调用方先 `SaveOperations(stmt)` 再 `stmt.Discard()`，并恢复试放前的 Job/SubJob HyperNode 放置字段。选定胜出域后，新的 `finalStmt` 通过 `RecoverOperations` 重放所保存的当前组操作；外层 `allocateForJob` 对各 Job 根域也采用“保存操作→丢弃试放→恢复胜出”的同一模式。首版缓存沿用这些边界，不保存跨组 `Statement`，也不新增通用事务层。首版正常试放只允许 `Allocate`，Pipeline/Evict 已由准入排除。
+原 `allocateForSubJob` 对每个候选域复制 `SubJobWorksheet`，调用 `allocateResourcesForTasks`；失败时后者自行 `stmt.Discard()`，成功时调用方先 `SaveOperations(stmt)` 再 `stmt.Discard()`，并恢复试放前的 Job/SubJob HyperNode 放置字段。选定胜出域后，新的 `finalStmt` 通过 `RecoverOperations` 重放所保存的当前组操作；外层 `allocateForJob` 对各 Job 根域也采用“保存操作→丢弃试放→恢复胜出”的模式。缓存路径无需比较同分桶内所有可行域，因此对首个成功域直接保留当前 `Statement`；不保存跨组 `Statement`，也不新增通用事务层。首版正常试放只允许 `Allocate`，Pipeline/Evict 已由准入排除。
 
 `Discard` 不是通用的内存快照恢复。前置实现已让 `Statement.Allocate` 记录原 `Pod.Spec.NodeName`，在分配失败、丢弃或提交失败时恢复该字段；`SaveOperations` 克隆 Task 时仍保留同一 Pod 指针，因此后续任何会修改 Pod 注解、设备状态等输入的试放回调仍须单独核对可逆性。缓存实现必须对比开启/关闭时后续候选的输入与结果，不能仅因调用了 `Discard()` 就假定全部插件私有状态已恢复。
 
 因此回退分三种情况，不能合并为一条“异常时重试”：
 
 1. **尚未试放就发现准入、键或索引失效。** 直接调用原 `allocateForSubJob`，无需事务恢复。
-2. **历史成功候选选中的域真试放失败。** `Unknown` 域试放失败是正常候选结果，恢复该次临时状态后继续搜索；只有 `ReusableFit` 胜出域的真试放失败才触发保守降级。复用 `allocateResourcesForTasks` 的失败 `Discard`，并恢复本组 Worksheet、Job/SubJob 放置字段及缓存路径额外改变的 Pod 输入；本组其他成功候选试放也须按既有路径 `SaveOperations` 后 `Discard`。缓存路径还须隔离候选试放对 `JobFitErrors`、`NodesFitErrors` 和拒绝跟踪的改动，回退前恢复本组入口的诊断状态，避免原路径读到缓存试放留下的错误或重复记录拒绝原因；不能只恢复资源和放置字段。确认这些操作完成后，丢弃当前根域的**所有类别旧缓存**，为该 Job 的**当前根域**设置本次 Session 禁用缓存标记，本组至多执行一次原 `allocateForSubJob`。不根据原路径成功与否或失败原因再次建当前根域的索引；该 Job 在本次 Session 内再次试算此根域时仍走原路径，其他候选根域的缓存不受影响，仍可独立建立和使用。其他 Job 也不受影响。下一 Session 使用新快照，当前根域重新检查准入并允许建缓存；若该 Job 已完成调度，则自然不再建表。原路径仍保留每个候选域的 Queue 检查与完整诊断。现有 `Discard()` 不返回清理错误，只记录日志；接入缓存回退前须提供可观测的清理结果或等效状态核对，不能把调用 `Discard()` 本身当作回滚成功。若回滚不能确认完成，不重试并停止当前 allocate 流程。Queue 拒绝可能触发这项保守降级，但它不证明历史成功观测本身错误；须单独统计，以评估性能代价。
-3. **`RecoverOperations` 在恢复胜出操作时失败。** 不能当成第二种情况直接重试：它可能已重放前几个 Pod。前置实现已让失败的 `Statement.Allocate` 上报自身回滚错误，`RecoverOperations` 自动丢弃本次恢复新增的操作，并提供可返回清理错误的 `DiscardWithError`；本次检视进一步保证接收方原有操作不被误丢弃。但 `allocateForSubJob`、`allocateForJob` 目前仍把恢复失败作为 `nil` 返回，`allocateResourcesForTasks` 及候选试放继续调用不返回错误的 `Discard()`，因此外层尚不能区分“正常无解”和“清理失败”。接入缓存前仍须把清理失败沿调用链上报到 `allocateResourcesForQueues` 并停止本次 allocate，不能继续试下一个根域或 Job；同时恢复放置字段与 Worksheet，确认 Node/Queue/NTA 账本一致。清理成功前不在当前组重试。回归测试须在第 2 个及以后 Pod 的重放中注入 Allocate 回调失败，核对后续候选隔离。
+2. **历史成功候选选中的域真试放失败。** `Unknown` 域试放失败是正常候选结果，恢复该次临时状态后继续搜索；只有 `ReusableFit` 胜出域的真试放失败才触发保守降级。复用 `allocateResourcesForTasks` 的失败 `DiscardWithError`，并恢复本组 Worksheet、Job/SubJob 放置字段及缓存路径额外改变的 Pod 输入；此前失败的 `Unknown` 试放已经各自回滚，缓存路径没有待恢复的成功候选列表。缓存路径还须隔离候选试放对 `JobFitErrors`、`NodesFitErrors` 和拒绝跟踪的改动，回退前恢复本组入口的诊断状态，避免原路径读到缓存试放留下的错误或重复记录拒绝原因；不能只恢复资源和放置字段。确认这些操作完成后，丢弃当前根域的**所有类别旧缓存**，为该 Job 的**当前根域**设置本次 Session 禁用缓存标记，本组至多执行一次原 `allocateForSubJob`。不根据原路径成功与否或失败原因再次建当前根域的索引；该 Job 在本次 Session 内再次试算此根域时仍走原路径，其他候选根域的缓存不受影响，仍可独立建立和使用。其他 Job 也不受影响。下一 Session 使用新快照，当前根域重新检查准入并允许建缓存；若该 Job 已完成调度，则自然不再建表。原路径仍保留每个候选域的 Queue 检查与完整诊断。若回滚不能确认完成，不重试并停止当前 allocate 流程。Queue 拒绝可能触发这项保守降级，但它不证明历史成功观测本身错误；须单独统计，以评估性能代价。
+3. **原路径的 `RecoverOperations` 在恢复胜出操作时失败。** 缓存命中路径直接保留当前成功的 `Statement`，不新增重放；但首组建表和缓存回退仍会进入原路径。重放失败可能已处理前几个 Pod，不能直接重试。`Statement.Allocate` 会上报自身回滚错误，`RecoverOperations` 自动丢弃本次恢复新增的操作，`DiscardWithError` 返回清理结果；外层调用链把清理失败记录为 `fatalErr` 并停止本次 allocate。回归测试须在第 2 个及以后 Pod 的重放中注入 Allocate 回调失败，核对后续候选隔离。
 
 禁用标记建议由本次 `allocate` 的 `allocateContext` 持有，按 `(JobID, rootHyperNodeName)` 查询，例如 `cacheDisabledRoots map[api.JobID]sets.Set[string]`；创建上下文时初始化，下一 Session 使用新上下文时自然清空。进入一个候选根域、创建同构类别前先检查该 Job 和根域的组合。不能只在根域局部缓存中记录，因为 `allocateResourcesForQueues` 在剩余任务未完成时可能将同一 Job 再次入队并重访该根域。这里的根域是 `allocateForJob` 正在试算的 Job 候选根域，不是 SubJob 最终选中的一层或二层域；其他根域可按自身的缓存生命周期独立建表和复用，并不读取失效根域的旧结果。一个根域的试放失败不清理或禁止其他根域的缓存；这要求失败试放和此前临时试放已完整回滚，且跨根域共享状态已由准入和失效契约排除。若发现插件全局契约失效或回滚不能确认完成，不能仅靠根域局部降级继续调度。
 
@@ -390,7 +389,7 @@ sequenceDiagram
     C->>I: 仅刷新脏域并查最高分桶
     I-->>C: 历史成功候选及可能胜出的未知域
     C->>P: 用本组 Pod 验证必要未知域和胜出域
-    P->>S: 恢复胜出操作
+    P->>S: 保留当前组成功试放的 Statement
     S-->>C: 推进变化域版本
     C-->>A: 返回经当前 Pod 验证的调度结果
 ```
@@ -413,7 +412,7 @@ sequenceDiagram
         C->>C: 恢复组局部状态、丢弃旧缓存、禁用本 Job 当前根域缓存
         C->>O: 当前组至多一次原路径重试
         O-->>A: 原路径结果
-    else RecoverOperations 重放失败
+    else 回退到原路径后重放失败
         P->>S: 清理已成功重放的操作
         C-->>A: 终止本组/根域，不在脏状态上重试
     end
@@ -502,8 +501,8 @@ spec:
 | UC1d：Soft 转换与有效拓扑等价 | Job Soft + SubJob Hard、Job Hard + SubJob Soft、两级均 Soft，分别构造有效上限及根域相同或不同的同构组 | 只在有效梯度、评分输入和根域等价时复用；与关闭缓存的原路径比较梯度、评分及最终放置约束；随机试放导致的单次集合差异单独分析；有效上限变化时重建或失效 |
 | UC1e：PodGroup 级反亲和 | 当前 Job 声明对其他 PodGroup 的 required、preferred 或两者兼有规则，匹配的对端 PodGroup 已占用部分域 | 当前 Job 可建缓存；required 与原路径得到相同的候选梯度，preferred 与原路径得到相同的域评分；本 Job 连续放置 SubJob 不因自身占用使对端约束变化；根域或 Session 变化时重新建索引 |
 | UC2：域资源逐步耗尽 | 某胜出域的空闲整卡节点从 4 降到 3 | 所有包含该节点的域版本推进；该域历史成功观测与分数刷新，不会凭旧 `ReusableFit` 越过版本检查 |
-| UC3：高分未知域 | 设备/谓词结果没有可复用的历史成功观测 | 该域若可能胜出必须真试放；成功后进入同分候选集合，失败仅记本组临时结果 |
-| UC4：同分域 | 多个域基础分完全相同 | 验证全部可能胜出的未知域，再从最高分候选集合随机选择；历史成功候选胜出时真试放 |
+| UC3：高分未知域 | 设备/谓词结果没有可复用的历史成功观测 | 该域若可能胜出必须真试放；首个成功即可返回，失败仅记本组临时结果 |
+| UC4：同分域 | 多个域基础分完全相同 | 历史成功候选先真试放；若没有，则从随机起点尝试未知域，首个成功即返回；同分选择分布可与原路径不同 |
 | UC5：碎片化与近似同构 | Pod 约束不同、节点可用性随顺序变化 | 类别不匹配或跨域副作用无法隔离时回退；组内贪心顺序差异由胜出域真试放与失败回退处理，不能把上组失败当永久失败 |
 | UC5a：节点可容纳多 Pod | 8 卡节点上请求 2/4 NPU，另含 CPU/内存限制；分别构造完整、残缺和拓扑受限卡组 | `U<M` 才能凭可靠容量上界判不可行；`U≥M` 不能判可行；首组真实成功可记乐观候选，胜出时仍需当前组真试放。不得仅凭节点数排除多 Pod/节点场景 |
 | UC5c：首组成功观测复用 | 首组在多个域真实试放成功，最终只占用域 A；随后分别测试未变域 B、已变域 A、域内最高分节点随机并列和跨域插件状态变化 | B 在输入等价、状态未变且回滚完整时可保持 `ReusableFit`；随机选择导致胜出域真试放失败时禁用本 Job 当前根域本次 Session 的缓存并重走原路径；A 与跨域依赖变化的域须失效并重算或真实试放 |
@@ -533,9 +532,9 @@ UC1 是性能主场景；UC2–UC8 用于证明“计算减少”没有改变调
 | --- | --- |
 | `volcano_subjob_placement_cache_decisions_total{result,reason}`（Counter） | `result` 为 `admit`、`build`、`hit`、`bypass` 或 `fallback`；`reason` 为代码内固定的根域准入、插件契约、SubJob 条件、容量上限、刷新失败、胜出复验失败或无候选等原因。它记录决策事件，不等于每组恰好一条。 |
 | `volcano_subjob_placement_cache_domain_work_total{operation,path}`（Counter） | `path` 为 `original` 或 `cache`。原路径统计梯度构建、资源过滤、域试放、域评分；缓存路径统计建类、查类、脏域刷新、历史成功提示、未知域试放、胜出复验及失效。对照 `domain_trial` 时还要加上缓存的 `winner_trial`。 |
-| `volcano_subjob_placement_cache_duration_seconds{phase}`（Histogram） | 当前记录 `subjob_original` 与 `subjob_cache_dispatch`；后者包含建类、刷新、搜索及可能发生的原路径回退，阶段耗时可用 CPU profile 细分。 |
+| `volcano_subjob_placement_cache_duration_seconds{phase}`（Histogram） | 只在开启缓存时记录一次 `allocate_session`，覆盖本次 allocate action 的总耗时；SubJob 细分用独立 CPU profile 分析。 |
 
-热点循环在 SubJob 局部累加计数，离开该组时一次性更新 Counter；不对每个节点或每个候选域调用 `WithLabelValues`。根据准入、建类、命中和回退事件计算缓存覆盖，再用域试放数、耗时和 CPU profile 判断**实际收益**；单看候选命中率不能证明加速。常态不增设逐 Job 指标；调试个案用已有事件/日志关联 Job，并用 HeapAlloc/HeapInuse、每周期分配与 GC/RSS 分析剩余热点。端到端“最后一个 Pod 创建完成至全部绑定”由压测工具计时，不能用 scheduler 内部直方图代替。活动缓存条目 Gauge 与胜出域来源细分指标留待商用压测确认是否需要，不能把未实现的指标当作现有能力。
+热点循环只更新 Action 内的低基数计数表，在本次 allocate action 结束时批量写入 Counter；单个 SubJob 结束时不会立即体现在 Prometheus 中，且开关关闭时不采集本组缓存指标。不对每个节点、候选域或 SubJob 调用 `WithLabelValues`。根据准入、建类、命中和回退事件计算缓存覆盖，再用域试放数、耗时和 CPU profile 判断**实际收益**；单看候选命中率不能证明加速。常态不增设逐 Job 指标；调试个案用已有事件/日志关联 Job，并用 HeapAlloc/HeapInuse、每周期分配与 GC/RSS 分析剩余热点。端到端“最后一个 Pod 创建完成至全部绑定”由压测工具计时，不能用 scheduler 内部直方图代替。活动缓存条目 Gauge 与胜出域来源细分指标留待商用压测确认是否需要，不能把未实现的指标当作现有能力。
 
 NTA 的节点成员访问在插件内聚合，Session 关闭时写入独立的 `volcano_hypernode_membership_visits_total{event}`。缓存命中、回退和脏域工作量已接入上述指标；商用基准仍需记录这些指标与实际端到端耗时的关系。
 

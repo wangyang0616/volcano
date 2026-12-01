@@ -127,6 +127,44 @@ func TestSubJobPlacementCacheReusesOtherGroupWithoutGradientSearch(t *testing.T)
 	require.NoError(t, firstStmt.DiscardWithError())
 }
 
+func TestSubJobPlacementCacheStopsAfterFirstSuccessfulUnknown(t *testing.T) {
+	ssn, job, alloc, worksheet := newSubJobCacheTestSession(t)
+	root := ssn.HyperNodes[framework.ClusterTopHyperNode]
+	ids := make([]api.SubJobID, 0, len(job.SubJobs))
+	for id := range job.SubJobs {
+		ids = append(ids, id)
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	first, second := job.SubJobs[ids[0]], job.SubJobs[ids[1]]
+	alloc.placementMetrics = newPlacementMetricBuffer()
+	placementCache := newSubJobPlacementCache(job.UID, root.Name)
+	alloc.placementCache = placementCache
+	placementBefore := captureHyperNodePlacement(job, first)
+	firstStmt, _ := alloc.allocateForSubJob(first, worksheet.subJobWorksheets[ids[0]], root, "")
+	require.NotNil(t, firstStmt)
+	placementCache.markDirty(ssn, firstStmt)
+	require.NoError(t, firstStmt.DiscardWithError())
+	restoreHyperNodePlacement(job, first, placementBefore)
+
+	// Make both equal-score domains Unknown. Both can fit this group; the
+	// cache should keep the first successful Statement instead of trying both.
+	for _, class := range placementCache.classes {
+		for _, gradient := range class.gradients {
+			for name, entry := range gradient.entries {
+				if entry.status == placementReusableFit {
+					gradient.removeScore(name, entry.baseScore)
+					entry.status = placementUnknown
+					gradient.insertScore(name, entry.baseScore)
+				}
+			}
+		}
+	}
+	secondStmt, _ := alloc.allocateForSubJob(second, worksheet.subJobWorksheets[ids[1]], root, "")
+	require.NotNil(t, secondStmt)
+	require.Equal(t, 1, alloc.placementMetrics.domainWork[placementDomainWorkMetric{operation: "domain_trial", path: "cache"}])
+	require.NoError(t, secondStmt.DiscardWithError())
+}
+
 func TestSubJobPlacementCacheRejectsExplicitSpread(t *testing.T) {
 	ssn, job, alloc, _ := newSubJobCacheTestSession(t)
 	root := ssn.HyperNodes[framework.ClusterTopHyperNode]
@@ -240,9 +278,23 @@ func TestSubJobPlacementScoreBucketMovesAndRemovesHistoricalFit(t *testing.T) {
 	gradient.entries["b"].status = placementUnknown
 	gradient.entries["b"].baseScore = 20
 	gradient.insertScore("b", 20)
-	require.True(t, gradient.scoreBuckets[20].unknown.Has("b"))
+	require.Contains(t, gradient.scoreBuckets[20].unknown, "b")
 	gradient.removeScore("a", 10)
 	gradient.removeScore("c", 10)
 	require.NotContains(t, gradient.scoreBuckets, float64(10))
 	require.Equal(t, 1, gradient.scores.Len())
+}
+
+func TestPlacementScoreBucketRemoveUnknownKeepsIndex(t *testing.T) {
+	bucket := newPlacementScoreBucket()
+	for _, name := range []string{"a", "b", "c"} {
+		bucket.addUnknown(name)
+	}
+	bucket.removeUnknown("b")
+	require.ElementsMatch(t, []string{"a", "c"}, bucket.unknown)
+	require.Equal(t, 1, bucket.unknownIndex["c"])
+	bucket.removeUnknown("c")
+	require.Equal(t, []string{"a"}, bucket.unknown)
+	require.NotContains(t, bucket.unknownIndex, "b")
+	require.NotContains(t, bucket.unknownIndex, "c")
 }

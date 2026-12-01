@@ -37,8 +37,8 @@ var (
 	subJobPlacementDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{
 		Subsystem: VolcanoSubSystemName,
 		Name:      "subjob_placement_cache_duration_seconds",
-		Help:      "Time spent placing a SubJob in one candidate root domain.",
-		Buckets:   prometheus.ExponentialBuckets(0.001, 2, 18),
+		Help:      "Allocate action duration with SubJob placement caching enabled.",
+		Buckets:   prometheus.ExponentialBuckets(0.001, 2, 22),
 	}, []string{"phase"})
 	hyperNodeMembershipVisits = promauto.NewCounterVec(prometheus.CounterOpts{
 		Subsystem: VolcanoSubSystemName,
@@ -47,9 +47,11 @@ var (
 	}, []string{"event"})
 )
 
-// RecordSubJobPlacementCacheDecision accepts only fixed, code-defined labels.
-func RecordSubJobPlacementCacheDecision(result, reason string) {
-	subJobPlacementCacheDecisions.WithLabelValues(result, reason).Inc()
+// RecordSubJobPlacementCacheDecision flushes decisions collected during one allocate action.
+func RecordSubJobPlacementCacheDecision(result, reason string, count int) {
+	if count > 0 {
+		subJobPlacementCacheDecisions.WithLabelValues(result, reason).Add(float64(count))
+	}
 }
 
 // RecordSubJobPlacementDomainWork takes only code-defined, low-cardinality labels.

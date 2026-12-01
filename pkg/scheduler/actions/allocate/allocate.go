@@ -124,6 +124,7 @@ type Action struct {
 	placementCache         *subJobPlacementCache
 	buildingPlacementClass *subJobPlacementClassCache
 	cacheDisabledRoots     map[api.JobID]sets.Set[string]
+	placementMetrics       *placementMetricBuffer
 	// configured flag for error cache
 	enablePredicateErrorCache bool
 
@@ -154,6 +155,16 @@ func (alloc *Action) Execute(ssn *framework.Session) {
 	defer klog.V(5).Infof("Leaving Allocate ...")
 
 	alloc.parseArguments(ssn)
+	alloc.placementMetrics = nil
+	if alloc.placementCacheEnable {
+		alloc.placementMetrics = newPlacementMetricBuffer()
+		started := time.Now()
+		defer func() {
+			alloc.placementMetrics.flush()
+			alloc.placementMetrics = nil
+			metrics.ObserveSubJobPlacementDuration("allocate_session", time.Since(started))
+		}()
+	}
 
 	// the allocation for pod may have many stages
 	// 1. pick a queue named Q (using ssn.QueueOrderFn)
@@ -514,14 +525,14 @@ func (alloc *Action) allocateForJob(job *api.JobInfo, jobWorksheet *JobWorksheet
 			if alloc.placementCacheEnable {
 				switch {
 				case alloc.cacheDisabledRoots[job.UID].Has(hyperNode.Name):
-					metrics.RecordSubJobPlacementCacheDecision("bypass", "root_disabled")
+					alloc.recordSubJobCacheDecision("bypass", "root_disabled")
 				case !alloc.placementCachePluginsEligible():
-					metrics.RecordSubJobPlacementCacheDecision("bypass", "plugin_contract")
+					alloc.recordSubJobCacheDecision("bypass", "plugin_contract")
 				case !alloc.placementCacheJobEligible(job, hyperNode):
-					metrics.RecordSubJobPlacementCacheDecision("bypass", "job_policy_or_state")
+					alloc.recordSubJobCacheDecision("bypass", "job_policy_or_state")
 				default:
 					alloc.placementCache = newSubJobPlacementCache(job.UID, hyperNode.Name)
-					metrics.RecordSubJobPlacementCacheDecision("admit", "root")
+					alloc.recordSubJobCacheDecision("admit", "root")
 				}
 			}
 			var stmtList []*framework.Statement
@@ -653,11 +664,9 @@ func (alloc *Action) allocateForSubJobOriginal(
 		klog.V(4).InfoS("Empty subJob worksheet", "job", subJob.Job, "subJob", subJob.UID)
 		return nil, 0
 	}
-	started := time.Now()
 	domainTrials := 0
 	defer func() {
-		metrics.RecordSubJobPlacementDomainWork("domain_trial", "original", domainTrials)
-		metrics.ObserveSubJobPlacementDuration("subjob_original", time.Since(started))
+		alloc.recordSubJobDomainWork("domain_trial", "original", domainTrials)
 	}()
 
 	klog.V(3).InfoS("Try to allocate resource for subJob", "job", subJob.Job, "subJob", subJob.UID,
@@ -674,19 +683,19 @@ func (alloc *Action) allocateForSubJobOriginal(
 	}
 
 	var failedCandidateRejections []unschedulable.Rejection
-	metrics.RecordSubJobPlacementDomainWork("gradient_build", "original", 1)
+	alloc.recordSubJobDomainWork("gradient_build", "original", 1)
 	hyperNodeGradients, gradientStats := ssn.HyperNodeGradientForSubJobFn(subJob, hyperNodeForJob, api.PurposeAllocate)
 	resourceFilterDomains := 0
 	for _, gradient := range hyperNodeGradients {
 		resourceFilterDomains += len(gradient)
 	}
-	metrics.RecordSubJobPlacementDomainWork("resource_filter", "original", resourceFilterDomains)
+	alloc.recordSubJobDomainWork("resource_filter", "original", resourceFilterDomains)
 	minResource := subJob.GetMinResources()
 	hyperNodeGradients, resourceStats := FilterGradientsByMinResource(
 		ssn, hyperNodeGradients, minResource, subJob.AllocatedHyperNode,
 	)
 	if alloc.buildingPlacementClass != nil && len(hyperNodeGradients) > 0 {
-		if err := alloc.buildingPlacementClass.initialize(ssn, subJob, hyperNodeGradients); err != nil {
+		if err := alloc.buildingPlacementClass.initialize(ssn, subJob, hyperNodeGradients, alloc.placementMetrics); err != nil {
 			klog.V(4).InfoS("Skip SubJob placement cache class", "subJob", subJob.UID, "error", err)
 			alloc.buildingPlacementClass.valid = false
 		}
@@ -854,7 +863,7 @@ func (alloc *Action) selectBestHyperNodeForSubJob(stmts map[string]*framework.St
 	for hyperNode := range stmts {
 		candidateHyperNodeGroups[hyperNode] = ssn.RealNodesList[hyperNode]
 	}
-	metrics.RecordSubJobPlacementDomainWork("domain_score", "original", len(candidateHyperNodeGroups))
+	alloc.recordSubJobDomainWork("domain_score", "original", len(candidateHyperNodeGroups))
 
 	hyperNodeScores, err := util.PrioritizeHyperNodes(candidateHyperNodeGroups, subJob, ssn.HyperNodeOrderMapFn)
 	if err != nil {
