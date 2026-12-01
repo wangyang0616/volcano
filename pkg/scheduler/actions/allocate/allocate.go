@@ -176,9 +176,15 @@ func (alloc *Action) Execute(ssn *framework.Session) {
 	alloc.session = ssn
 	alloc.fatalErr = nil
 	alloc.placementCache = nil
-	alloc.cacheDisabledRoots = make(map[api.JobID]sets.Set[string])
+	alloc.buildingPlacementClass = nil
+	alloc.cacheDisabledRoots = nil
 	alloc.queueNodes = make(map[queueNodeCacheKey][]*api.NodeInfo)
-	defer func() { alloc.queueNodes = nil }()
+	defer func() {
+		alloc.queueNodes = nil
+		alloc.placementCache = nil
+		alloc.buildingPlacementClass = nil
+		alloc.cacheDisabledRoots = nil
+	}()
 	logHyperNodeTiers(ssn)
 	alloc.recorder = NewRecorder()
 	actx := alloc.buildAllocateContext()

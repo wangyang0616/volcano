@@ -147,7 +147,7 @@ func subJobCacheJobSpec(name string, replicas, partitions int32, affinity *corev
 			PartitionPolicy: &batchv1alpha1.PartitionPolicySpec{
 				TotalPartitions: partitions,
 				PartitionSize:   2,
-				MinPartitions:  partitions,
+				MinPartitions:   partitions,
 				NetworkTopology: &batchv1alpha1.NetworkTopologySpec{
 					Mode:               batchv1alpha1.HardNetworkTopologyMode,
 					HighestTierAllowed: ptr.To(2),
