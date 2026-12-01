@@ -568,11 +568,8 @@ func (alloc *Action) allocateForJob(job *api.JobInfo, jobWorksheet *JobWorksheet
 					if stmt != nil && len(stmt.Operations()) > 0 {
 						stmtList = append(stmtList, stmt)
 						if alloc.placementCache != nil {
-							if len(job.TaskStatusIndex[api.Pipelined]) > 0 {
-								alloc.disablePlacementCacheRoot(alloc.placementCache)
-							} else {
-								alloc.placementCache.markDirty(ssn, stmt)
-							}
+							// Allocate and Pipeline both change node-local resources.
+							alloc.placementCache.markDirty(ssn, stmt)
 						}
 						subJobsAllocationScore += allocationScore
 						// push back when subJob is ready and remain pending task

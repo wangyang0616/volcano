@@ -207,13 +207,6 @@ func (alloc *Action) placementCacheJobEligible(job *api.JobInfo, root *api.Hyper
 			}
 		}
 	}
-	// A releasing or pipelined task can allow a placement through FutureIdle.
-	// The first version only reuses trials against currently idle resources.
-	for _, node := range alloc.session.RealNodesList[root.Name] {
-		if node == nil || !node.Idle.Equal(node.FutureIdle(), api.Zero) {
-			return false
-		}
-	}
 	return true
 }
 

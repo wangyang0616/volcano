@@ -76,6 +76,34 @@ func TestSubJobPlacementCacheAllowsAdditionalHyperNodeHooks(t *testing.T) {
 	require.NoError(t, stmt.DiscardWithError())
 }
 
+func TestSubJobPlacementCacheReusesPipelinedPlacement(t *testing.T) {
+	ssn, job, alloc, worksheet := newSubJobCacheTestSession(t)
+	root := ssn.HyperNodes[framework.ClusterTopHyperNode]
+	for _, node := range ssn.RealNodesList[root.Name] {
+		// Model resources due to be released by preemption in this Session.
+		node.Idle = api.EmptyResource()
+		node.Releasing = node.Allocatable.Clone()
+	}
+	require.True(t, alloc.placementCacheJobEligible(job, root))
+
+	alloc.placementCacheEnable = true
+	alloc.placementMetrics = newPlacementMetricBuffer()
+	stmt := alloc.allocateForJob(job, worksheet, root)
+	require.NotNil(t, stmt)
+	require.Nil(t, alloc.fatalErr)
+	require.Len(t, job.TaskStatusIndex[api.Pipelined], 4)
+	require.Positive(t, alloc.placementMetrics.decisions[placementDecisionMetric{result: "hit", reason: "winner_succeeded"}])
+	require.False(t, alloc.cacheDisabledRoots[job.UID].Has(root.Name))
+	for _, node := range ssn.RealNodesList[root.Name] {
+		require.Equal(t, float64(2000), node.Pipelined.MilliCPU, "pipeline double-booked or missed %s", node.Name)
+		require.Equal(t, float64(0), node.FutureIdle().MilliCPU)
+	}
+	require.NoError(t, stmt.DiscardWithError())
+	for _, node := range ssn.RealNodesList[root.Name] {
+		require.True(t, node.Pipelined.IsEmpty(), "pipeline rollback left resources on %s", node.Name)
+	}
+}
+
 func TestPlacementKeyIgnoresGeneratedServiceAccountVolumeNames(t *testing.T) {
 	_, job, alloc, worksheet := newSubJobCacheTestSession(t)
 	ids := make([]api.SubJobID, 0, len(job.SubJobs))

@@ -97,11 +97,12 @@ v1.16.0 的 `allocateForSubJob` 对每个 SubJob 重新执行梯度生成、`Fil
 | 当前 SubJob 中有已就绪或已放置的 Pod（如 Bound/Binding/Running/Allocated/Succeeded） | `SubJobReady` 的剩余门槛变为 `MinAvailable - ReadyTaskNum`；已有 Pod 的 `AllocatedHyperNode` 可能收窄梯度，NTA 并列补分也可能读到现有 Task 节点。仅比较新 Pod 的资源模板和空闲节点数会漏掉这些输入 | 在类键中加入剩余门槛、既有放置与评分输入，重建域状态；首版先让当前组走原路径 |
 | 当前 SubJob 有 nominated 节点或 `NominatedHyperNode` | `allocateForSubJob` 会先尝试 nomination 指定域和节点，成功时绕过普通梯度遍历；直接用缓存选域会覆盖这项优先路径 | 仅当前组先执行原 nomination 路径；失败并清除 nomination 后可重新判断缓存资格。成功后按实际变化节点刷新受影响的域，并核对 Job 级放置约束、梯度和评分输入是否改变；若改变则重建相关类别，若无法跟踪则失效根域缓存。其他未 nominated 的组无需因这个标记被整体禁用 |
 | 有 BestEffort Pod | Pending BestEffort 也计入 `SubJobReady`，且不计入 `GetMinResources` 的常规需求；“需要 `M` 个整卡节点”不再等于真实就绪门槛 | 用真实剩余就绪数和 BestEffort 规则重新证明，或走原路径 |
-| 使用 Pipeline / FutureIdle | `FutureIdle = Idle + Releasing - Pipelined`；调度器可在当前空闲资源不足时对将来释放的资源执行 Pipeline。只数当前空闲整卡节点会把可流水放置的域错判为不可行 | 分别建模 Idle 与 FutureIdle、Pipeline 就绪状态及相应失效事件；首版缓存不处理，走原路径 |
 | 当前 Job 有 `SchGated` Pod（包括带 `QueueAllocationGate` 注解的 gated Pod） | `Allocatable` 成功时 capacity 可能写入 Queue 预留缓存；随后还可能异步移除 gate、跳过本次试放。这些动作发生在 `Statement.Allocate` 之外，不能仅靠试放 `Discard` 恢复 | 首版整个 Job 的当前候选根域走原路径；当前实现检查 `SchGated`，不单独用注解禁用缓存。后续若支持，须单独证明 Queue 预留与异步 gate 状态的事务边界 |
 | 当前 Job 的 Pod 声明 Pod 间亲和或反亲和 | 本 Job 新放置的 Pod 可能改变后续组在其他域的过滤或评分结果，单域资源版本不足以覆盖这种关系 | 首版不缓存该 Job；后续单独设计关系约束的失效规则 |
 | 不同组之间的亲和或反亲和 | 其他组的放置会改变候选梯度或分数；单域资源未变也不代表结果未变 | 首版不缓存这类 Job；后续单独设计组关系版本与增量失效 |
 | Pod 显式声明 `topologySpreadConstraints` | 硬约束的拓扑计数和全局最小值可跨 HyperNode 变化；首版不维护分布状态版本 | 当前 Job 的候选根域不建缓存，直接走原路径；软约束也按同一准入规则处理，保持实现简洁 |
+
+Pipeline / FutureIdle 不属于首版排除条件。`FutureIdle = Idle + Releasing - Pipelined`；调度器可在当前空闲资源不足时对将来释放的资源执行 Pipeline。缓存沿用原路径的资源过滤和真实试放；Pipeline 成功可形成历史可行提示，实际放置后按触及节点刷新域。未来若增加不可行证书，须覆盖 FutureIdle，否则不能凭 Idle 不足排除域。
 
 这里的“全部 Pending”按**当前准备缓存复用的 SubJob**判断，不要求整个 Job 的所有 Pod 都 Pending。已经满足 `SubJobReady` 的组不会进入待调度 Worksheet；部分已放置、但仍需调度的组走原路径。同一 Job 内其他全 Pending 的同构组仍可在同一候选根域复用缓存。若原路径处理部分已放置的组后改变了节点资源、Job/SubJob 的已放置域、梯度或评分输入，须在下一组查询前刷新受影响域或失效相关类别；无法完整跟踪时使该根域缓存失效。
 
@@ -145,7 +146,7 @@ API Server 为每个 Pod 注入的投射式 ServiceAccount 卷通常带有随机
 | --- | --- | --- |
 | 节点被多个非祖先 HyperNode 的 selector 同时选中 | 同一节点的资源或设备变化会同时改变 A、B 的聚合资源与试放结果 | 用节点→全部包含域标脏；成员关系无法完整枚举时回退 |
 
-Queue 的 `Overused` 在每次弹出 Queue 时检查，`Allocatable` 则在每个实际试放的 Pod 上检查；外层 JobReady、组内 Gang 和 Task fit error 仍按现有位置判断。这些全局或本组条件不等同于 B 域缓存污染，也不能由历史成功观测跳过。部分放置和 Pipeline 会引入额外的就绪或未来资源路径，已由本节准入条件排除；原始 Soft 经 Session 转换后，只要满足有效拓扑与其他准入条件，就不因此回退。
+Queue 的 `Overused` 在每次弹出 Queue 时检查，`Allocatable` 则在每个实际试放的 Pod 上检查；外层 JobReady、组内 Gang 和 Task fit error 仍按现有位置判断。这些全局或本组条件不等同于 B 域缓存污染，也不能由历史成功观测跳过。部分放置的当前 SubJob 仍按准入条件走原路径；Pipeline 是原路径认可的试放结果，缓存只把它作为历史可行提示，后续胜出域仍须用当前 Pod 真试放，实际 Pipeline 后按触及节点刷新域。原始 Soft 经 Session 转换后，只要满足有效拓扑与其他准入条件，就不因此回退。
 
 `PodTopologySpread` 的显式声明仍直接触发上述回退。没有显式声明时，v1.16.0 的 `predicates` 和 `nodeorder` 均以 `SystemDefaulting` 初始化插件；系统默认的 hostname/zone 规则只有 `ScheduleAnyway`，不会形成硬分布过滤，但 Pod 匹配 Service、ReplicaSet、StatefulSet 或 ReplicationController 的选择器时会影响 `nodeorder` 的域内节点分数。首版**不把默认软分布约束作为缓存准入条件**，也不缓存或跳过其节点分数：`Unknown` 域和最终胜出域仍用当前 Pod 执行原 `NodeOrder` 与真实试放。其他域的放置改变默认分布计数时，历史 `ReusableFit` 可能误报，胜出后试放失败即按现有设计回滚并降级；严格不可行证书只用与分布分数无关的资源上界。`nodeorder` 的默认软分数不属于被缓存的 HyperNodeOrder 基础分。NodeGroup 资源限额、共享卷/DRA 和 `task-topology` 桶评分等域外共享状态未实现通用增量失效；扩展插件若读取这些状态，应遵守前述插件契约，不能依赖框架自动识别其私有变化。`hostPort`、NUMA 和身份相关设备分配不因此自动构成跨域依赖；真实 NPU 设备检查及回滚需按商用路径验证，KWOK 标量资源模拟不能替代这一验证。
 
@@ -161,10 +162,10 @@ Queue 的 `Overused` 在每次弹出 Queue 时检查，`Allocatable` 则在每�
 | Job × 根域准入 | 当前 Job 任一 Pod 显式声明 required/preferred Pod 间亲和或反亲和，或任一 Pod 显式声明硬/软 `topologySpreadConstraints` | 整个 Job 在该根域不建缓存；其他根域也须独立执行同样的准入检查 |
 | Job × 根域准入 | 当前 Job 存在 `SchGated` Pod；Session 启用拒绝跟踪；当前 Job 有被跳过的 Task。将来出现 SubGroup 间亲和/反亲和属于设计预留，当前版本无此字段 | 现有条件让该 Job 在当前根域走原路径，不只排除单组；`QueueAllocationGate` 注解本身没有单独检查 |
 | Job × 根域准入（待讨论） | 当前 Job 任一 Pod 使用 PVC、inline CSI 或 Ephemeral volume | 当前实现让该 Job 在此根域走原路径。是否按卷类型、绑定状态缩小范围，尚未定案 |
-| Job × 根域准入（待讨论） | 候选根域任一节点的 `Idle` 与 `FutureIdle()` 不同 | 当前实现让该 Job 在此根域走原路径，即使该组未使用该节点。是否改为只在实际 Pipeline 时降级，尚未定案 |
+| Job × 根域准入 | 候选根域任一节点的 `Idle` 与 `FutureIdle()` 不同 | 不因此拒绝缓存；真实试放仍按原路径选择 Allocate 或 Pipeline，实际操作触及的节点及其全部包含域标脏 |
 | 扩展插件与共享状态 | 通过框架注册的 HyperNodeGradient/HyperNodeOrder 回调 | 不按插件名拒绝建缓存；接入方须遵守硬梯度、域状态和回滚契约，并用实际配置验证。HyperNode 不支持 extender 实现 |
 | 当前 SubJob 准入 | 有效拓扑未形成可确定最高允许 tier 的 Hard 梯度路径，或不是完整 Gang（`K≠M`） | 当前组走原路径；原始 Soft 经 Session 转换后满足条件则可进入缓存 |
-| 当前 SubJob 准入 | 组内已有就绪/放置的 Pod、BestEffort Pod，或需要 Pipeline/FutureIdle | 仍需调度的当前组走原路径；已满足 `SubJobReady` 的组不进入待调度集合。其实际放置若改变域状态，仍须刷新已建缓存 |
+| 当前 SubJob 准入 | 组内已有就绪/放置的 Pod，或 BestEffort Pod | 仍需调度的当前组走原路径；已满足 `SubJobReady` 的组不进入待调度集合。其实际放置若改变域状态，仍须刷新已建缓存；完整 Pending 组可在真实试放时使用 Pipeline |
 | 当前 SubJob 准入 | Pod 或 SubJob 有 nominated 节点/HyperNode | 当前组先走原 nomination 路径；失败并清除 nomination 后可重新判断。其他未 nominated 组不因此整体禁用 |
 | 同构类与容量 | 资源、设备/卡组要求、NodeSelector/NodeAffinity、容忍规则、优先级、组规模或有效拓扑等被缓存输入不同；或类别/域记录达到容量上限 | 输入不同则另建类，首组重新建索引；容量上限触发时该类及后续组走原路径，不截断候选域 |
 | 域状态 | 节点资源、设备、HyperNode 成员或已放置域改变，包含重叠成员域 | 刷新所有受影响域的版本、粗过滤和分数；无法完整定位或刷新时失效相关类别/根域 |
@@ -172,7 +173,7 @@ Queue 的 `Overused` 在每次弹出 Queue 时检查，`Allocatable` 则在每�
 | 运行中失败 | 历史成功域真试放失败 | 回滚后丢弃该 Job 当前根域缓存，本组走原路径；本次 Session 内该 Job 不再为该根域建缓存，其他根域仍可使用 |
 | 清理失败 | 候选试放或 `RecoverOperations` 的部分重放不能确认清理完成 | 停止当前 allocate 流程，不能带着不确定状态继续试其他域或 Job |
 
-以下情况**本身不禁用缓存**：Pod label 不同；其他 Job 的 Pod 声明亲和/反亲和；系统默认的软 `PodTopologySpread` 评分；当前 Job 的 `nodeSelector`/`nodeAffinity` 或对其他 PodGroup 的 required/preferred 反亲和；原始 Soft 拓扑经 Session 转换后形成有效梯度；Pod 申请 1/2/4 卡而不是独占 8 卡；已配置其他 HyperNode 框架插件。标签与默认软分数造成的节点级差异由胜出域真试放处理；不同 `nodeSelector` 等缓存输入则会拆成不同同构类，而不是让整个 Job 回退。插件作者须保证其实现满足上文接入契约。
+以下情况**本身不禁用缓存**：Pod label 不同；其他 Job 的 Pod 声明亲和/反亲和；系统默认的软 `PodTopologySpread` 评分；当前 Job 的 `nodeSelector`/`nodeAffinity` 或对其他 PodGroup 的 required/preferred 反亲和；原始 Soft 拓扑经 Session 转换后形成有效梯度；Pod 申请 1/2/4 卡而不是独占 8 卡；根域内有 Releasing/Pipelined 资源或本组实际进入 Pipeline；已配置其他 HyperNode 框架插件。标签与默认软分数造成的节点级差异由胜出域真试放处理；不同 `nodeSelector` 等缓存输入则会拆成不同同构类，而不是让整个 Job 回退。插件作者须保证其实现满足上文接入契约。
 
 能建缓存不等于每组都能有效命中：首组建索引、多个根域或多个 Session 重建、大量高分 `Unknown` 域、频繁变脏、类别分散、JobReady 提前结束，以及胜出域复验失败，都会降低实际节省的域试放次数。验收须分别报告准入率、建索引组数、历史成功候选覆盖率、真实试放失败/降级率与实际域试放减少量，不以缓存条目数代替加速效果。
 
@@ -355,7 +356,7 @@ run_original_path_for_complete_failure_diagnostics()
 
 ### 5.5 事务与回退
 
-原 `allocateForSubJob` 对每个候选域复制 `SubJobWorksheet`，调用 `allocateResourcesForTasks`；失败时后者自行 `stmt.Discard()`，成功时调用方先 `SaveOperations(stmt)` 再 `stmt.Discard()`，并恢复试放前的 Job/SubJob HyperNode 放置字段。选定胜出域后，新的 `finalStmt` 通过 `RecoverOperations` 重放所保存的当前组操作；外层 `allocateForJob` 对各 Job 根域也采用“保存操作→丢弃试放→恢复胜出”的模式。缓存路径无需比较同分桶内所有可行域，因此对首个成功域直接保留当前 `Statement`；不保存跨组 `Statement`，也不新增通用事务层。首版正常试放只允许 `Allocate`，Pipeline/Evict 已由准入排除。
+原 `allocateForSubJob` 对每个候选域复制 `SubJobWorksheet`，调用 `allocateResourcesForTasks`；失败时后者自行 `stmt.Discard()`，成功时调用方先 `SaveOperations(stmt)` 再 `stmt.Discard()`，并恢复试放前的 Job/SubJob HyperNode 放置字段。选定胜出域后，新的 `finalStmt` 通过 `RecoverOperations` 重放所保存的当前组操作；外层 `allocateForJob` 对各 Job 根域也采用“保存操作→丢弃试放→恢复胜出”的模式。缓存路径无需比较同分桶内所有可行域，因此对首个成功域直接保留当前 `Statement`；不保存跨组 `Statement`，也不新增通用事务层。首版真实试放沿用原路径的 `Allocate` 和 `Pipeline`；两者成功后均按触及节点标脏，候选试放丢弃时均须确认回滚。缓存不把 Pipeline 当作 Pod 已 Ready，也不凭当前 Idle 不足签发不可行结果。
 
 `Discard` 不是通用的内存快照恢复。前置实现已让 `Statement.Allocate` 记录原 `Pod.Spec.NodeName`，在分配失败、丢弃或提交失败时恢复该字段；`SaveOperations` 克隆 Task 时仍保留同一 Pod 指针，因此后续任何会修改 Pod 注解、设备状态等输入的试放回调仍须单独核对可逆性。缓存实现必须对比开启/关闭时后续候选的输入与结果，不能仅因调用了 `Discard()` 就假定全部插件私有状态已恢复。
 

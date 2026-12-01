@@ -148,9 +148,10 @@ selector 相关性分析；同构键需包含当前 Pod 的命名空间与生效
 内 Pod 共同落入二层 HyperNode 的组内拓扑约束。
 当前已有跨 PodGroup 反亲和；SubGroup 间关系仍属后续 API 扩展。
 其余准入要求为当前待缓存 SubJob 的 Pod 全部 Pending、
-无 nomination、无 BestEffort/Pipeline：
+无 nomination、无 BestEffort：
 已有放置改变剩余门槛和域约束，nomination 有优先路径，
-BestEffort 与 FutureIdle 又改变就绪或资源判断。
+BestEffort 改变就绪或资源判断。Pipeline 沿用原路径的真实试放；
+成功观测只作为后续组的可行提示，实际放置后刷新触及节点的域。
 不要求同一 Job 的所有 SubJob 都全部 Pending；已部分放置的组
 走原路径，其后若改变 Job 级拓扑边界或缓存依赖状态，须刷新或失效相关缓存。
 只有当前带 nomination 的 SubJob 先走该优先路径；它成功后
