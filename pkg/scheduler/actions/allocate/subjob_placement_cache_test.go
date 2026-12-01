@@ -52,6 +52,8 @@ type subJobCacheTestOptions struct {
 	prefillNPU           string
 	overlapDomain        bool
 	externalAntiAffinity bool
+	enablePredicates     bool
+	middleAntiAffinity   bool
 	antiAffinity         string
 }
 
@@ -92,7 +94,7 @@ func TestSubJobPlacementCacheReusesPipelinedPlacement(t *testing.T) {
 		node.Idle = api.EmptyResource()
 		node.Releasing = node.Allocatable.Clone()
 	}
-	require.True(t, alloc.placementCacheJobEligible(job, root))
+	require.Empty(t, alloc.placementCacheJobBypassReason(job, root))
 
 	alloc.placementCacheEnable = true
 	alloc.placementMetrics = newPlacementMetricBuffer()
@@ -283,7 +285,7 @@ func newSubJobCacheTestSessionWithOptions(t *testing.T, options subJobCacheTestO
 			resources = append(resources, api.ScalarResource{Name: "example.com/npu", Value: "8"})
 		}
 		var labels map[string]string
-		if options.externalAntiAffinity {
+		if options.externalAntiAffinity || options.enablePredicates {
 			labels = map[string]string{corev1.LabelHostname: fmt.Sprintf("node-%d", i)}
 		}
 		node := util.BuildNode(fmt.Sprintf("node-%d", i), api.BuildResourceList(options.cpuPerNode, "4Gi", resources...), labels)
@@ -307,6 +309,8 @@ func newSubJobCacheTestSessionWithOptions(t *testing.T, options subJobCacheTestO
 			}},
 		}}
 		sc.AddPod(external)
+	}
+	if options.externalAntiAffinity || options.enablePredicates {
 		framework.RegisterPluginBuilder(predicates.PluginName, predicates.New)
 		tiers[0].Plugins = append(tiers[0].Plugins, conf.PluginOption{
 			Name: predicates.PluginName, EnabledPredicate: ptr.To(true),
@@ -358,6 +362,14 @@ func newSubJobCacheTestSessionWithOptions(t *testing.T, options subJobCacheTestO
 		pod := util.BuildPod("ns", fmt.Sprintf("worker-%d", i), "", corev1.PodPending,
 			api.BuildResourceList("1", "1Mi", resources...), "peer",
 			map[string]string{"partition": fmt.Sprintf("%d", i/options.podsPerGroup), "volcano.sh/task-index": fmt.Sprintf("%d", i)}, nil)
+		if options.middleAntiAffinity && i/options.podsPerGroup == 1 {
+			pod.Spec.Affinity = &corev1.Affinity{PodAntiAffinity: &corev1.PodAntiAffinity{
+				RequiredDuringSchedulingIgnoredDuringExecution: []corev1.PodAffinityTerm{{
+					LabelSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"partition": "2"}},
+					TopologyKey:   corev1.LabelHostname,
+				}},
+			}}
+		}
 		pod.Annotations["volcano.sh/task-index"] = fmt.Sprintf("%d", i)
 		sc.AddPod(pod)
 	}
@@ -402,7 +414,7 @@ func TestSubJobPlacementCacheReusesOtherGroupWithoutGradientSearch(t *testing.T)
 	ssn, job, alloc, worksheet := newSubJobCacheTestSession(t)
 	root := ssn.HyperNodes[framework.ClusterTopHyperNode]
 	require.NotNil(t, root)
-	require.True(t, alloc.placementCacheJobEligible(job, root))
+	require.Empty(t, alloc.placementCacheJobBypassReason(job, root))
 	ids := make([]api.SubJobID, 0, len(job.SubJobs))
 	for id := range job.SubJobs {
 		ids = append(ids, id)
@@ -534,7 +546,7 @@ func TestSubJobPlacementCacheMatchesOriginalScoreAndTopology(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			ssn, job, alloc, worksheet := newSubJobCacheTestSessionWithOptions(t, test.options)
 			root := ssn.HyperNodes[framework.ClusterTopHyperNode]
-			require.True(t, alloc.placementCacheJobEligible(job, root))
+			require.Empty(t, alloc.placementCacheJobBypassReason(job, root))
 			ids := make([]api.SubJobID, 0, len(job.SubJobs))
 			for id := range job.SubJobs {
 				ids = append(ids, id)
@@ -588,58 +600,191 @@ func TestSubJobPlacementCacheMatchesOriginalScoreAndTopology(t *testing.T) {
 	}
 }
 
-func TestSubJobPlacementCacheRejectsExplicitSpread(t *testing.T) {
+func TestSubJobPlacementCacheBypassesExplicitSpreadSubJob(t *testing.T) {
 	ssn, job, alloc, _ := newSubJobCacheTestSession(t)
 	root := ssn.HyperNodes[framework.ClusterTopHyperNode]
-	require.True(t, alloc.placementCacheJobEligible(job, root))
+	require.Empty(t, alloc.placementCacheJobBypassReason(job, root))
 	for _, task := range job.Tasks {
 		task.Pod.Spec.TopologySpreadConstraints = []corev1.TopologySpreadConstraint{{
 			MaxSkew: 1, TopologyKey: corev1.LabelHostname, WhenUnsatisfiable: corev1.ScheduleAnyway,
 		}}
+		for _, subJob := range job.SubJobs {
+			if _, found := subJob.Tasks[task.UID]; found {
+				require.Equal(t, "topology_spread", placementCacheSubJobPolicyReason(subJob))
+			}
+		}
 		break
 	}
-	require.False(t, alloc.placementCacheJobEligible(job, root))
+	require.Empty(t, alloc.placementCacheJobBypassReason(job, root))
 }
 
-func TestSubJobPlacementCacheRejectsCrossDomainPolicies(t *testing.T) {
+func TestSubJobPlacementCacheBypassesOnlyPolicySubJob(t *testing.T) {
 	tests := []struct {
 		name   string
-		change func(*framework.Session, *api.JobInfo)
+		reason string
+		change func(*corev1.Pod)
 	}{
-		{"pod affinity", func(_ *framework.Session, job *api.JobInfo) {
-			for _, task := range job.Tasks {
-				task.Pod.Spec.Affinity = &corev1.Affinity{PodAffinity: &corev1.PodAffinity{
-					RequiredDuringSchedulingIgnoredDuringExecution: []corev1.PodAffinityTerm{{TopologyKey: corev1.LabelHostname}},
-				}}
+		{"pod affinity", "pod_affinity", func(pod *corev1.Pod) {
+			pod.Spec.Affinity = &corev1.Affinity{PodAffinity: &corev1.PodAffinity{
+				PreferredDuringSchedulingIgnoredDuringExecution: []corev1.WeightedPodAffinityTerm{{
+					Weight: 1, PodAffinityTerm: corev1.PodAffinityTerm{TopologyKey: corev1.LabelHostname},
+				}},
+			}}
+		}},
+		{"pod anti-affinity", "pod_anti_affinity", func(pod *corev1.Pod) {
+			pod.Spec.Affinity = &corev1.Affinity{PodAntiAffinity: &corev1.PodAntiAffinity{
+				PreferredDuringSchedulingIgnoredDuringExecution: []corev1.WeightedPodAffinityTerm{{
+					Weight: 1, PodAffinityTerm: corev1.PodAffinityTerm{TopologyKey: corev1.LabelHostname},
+				}},
+			}}
+		}},
+		{"topology spread", "topology_spread", func(pod *corev1.Pod) {
+			pod.Spec.TopologySpreadConstraints = []corev1.TopologySpreadConstraint{{
+				MaxSkew: 1, TopologyKey: corev1.LabelHostname, WhenUnsatisfiable: corev1.ScheduleAnyway,
+			}}
+		}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			ssn, job, alloc, worksheet := newSubJobCacheTestSessionWithOptions(t, subJobCacheTestOptions{
+				cpuPerNode: "4", domainCount: 3, groupCount: 3,
+			})
+			root := ssn.HyperNodes[framework.ClusterTopHyperNode]
+			ids := make([]api.SubJobID, 0, len(job.SubJobs))
+			for id := range job.SubJobs {
+				ids = append(ids, id)
+			}
+			sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+			for _, task := range job.SubJobs[ids[1]].Tasks {
+				test.change(task.Pod)
 				break
 			}
-		}},
-		{"resource claim", func(_ *framework.Session, job *api.JobInfo) {
+			require.Empty(t, alloc.placementCacheJobBypassReason(job, root))
+			require.Equal(t, test.reason, placementCacheSubJobPolicyReason(job.SubJobs[ids[1]]))
+			require.Empty(t, placementCacheSubJobPolicyReason(job.SubJobs[ids[0]]))
+			require.Empty(t, placementCacheSubJobPolicyReason(job.SubJobs[ids[2]]))
+
+			alloc.placementMetrics = newPlacementMetricBuffer()
+			alloc.placementCache = newSubJobPlacementCache(job.UID, root.Name)
+			firstStmt, _ := alloc.allocateForSubJob(job.SubJobs[ids[0]], worksheet.subJobWorksheets[ids[0]], root, "")
+			require.NotNil(t, firstStmt)
+			require.Len(t, alloc.placementCache.classes, 1)
+			alloc.placementCache.markDirty(ssn, firstStmt)
+
+			bypassStmt, _ := alloc.allocateForSubJob(job.SubJobs[ids[1]], worksheet.subJobWorksheets[ids[1]], root, "")
+			require.NotNil(t, bypassStmt)
+			require.Equal(t, 1, alloc.placementMetrics.decisions[placementDecisionMetric{result: "bypass", reason: test.reason}])
+			require.Empty(t, alloc.placementMetrics.decisions[placementDecisionMetric{result: "hit", reason: "winner_succeeded"}])
+			require.Len(t, alloc.placementCache.classes, 1, "the bypassed SubJob must not build a class")
+			alloc.placementCache.markDirty(ssn, bypassStmt)
+			for _, class := range alloc.placementCache.classes {
+				require.NotEmpty(t, class.dirty, "the bypassed placement must invalidate touched domains")
+			}
+
+			lastStmt, _ := alloc.allocateForSubJob(job.SubJobs[ids[2]], worksheet.subJobWorksheets[ids[2]], root, "")
+			require.NotNil(t, lastStmt)
+			require.Nil(t, alloc.fatalErr)
+			require.Len(t, alloc.placementCache.classes, 1)
+			require.Positive(t, alloc.placementMetrics.decisions[placementDecisionMetric{result: "hit", reason: "winner_succeeded"}])
+			require.NoError(t, lastStmt.DiscardWithError())
+			require.NoError(t, bypassStmt.DiscardWithError())
+			require.NoError(t, firstStmt.DiscardWithError())
+		})
+	}
+}
+
+func TestSubJobPlacementCacheRechecksReverseAntiAffinityAfterBypass(t *testing.T) {
+	ssn, job, alloc, worksheet := newSubJobCacheTestSessionWithOptions(t, subJobCacheTestOptions{
+		cpuPerNode: "8", domainCount: 3, groupCount: 3, enablePredicates: true, middleAntiAffinity: true,
+	})
+	root := ssn.HyperNodes[framework.ClusterTopHyperNode]
+	ids := make([]api.SubJobID, 0, len(job.SubJobs))
+	for id := range job.SubJobs {
+		ids = append(ids, id)
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	require.Empty(t, alloc.placementCacheJobBypassReason(job, root))
+	alloc.placementCache = newSubJobPlacementCache(job.UID, root.Name)
+	alloc.placementMetrics = newPlacementMetricBuffer()
+	firstStmt, _ := alloc.allocateForSubJob(job.SubJobs[ids[0]], worksheet.subJobWorksheets[ids[0]], root, "")
+	require.NotNil(t, firstStmt)
+	alloc.placementCache.markDirty(ssn, firstStmt)
+	bypassStmt, _ := alloc.allocateForSubJob(job.SubJobs[ids[1]], worksheet.subJobWorksheets[ids[1]], root, "")
+	require.NotNil(t, bypassStmt)
+	require.Equal(t, 1, alloc.placementMetrics.decisions[placementDecisionMetric{result: "bypass", reason: "pod_anti_affinity"}])
+	alloc.placementCache.markDirty(ssn, bypassStmt)
+	bypassNode := ""
+	for _, task := range job.SubJobs[ids[1]].Tasks {
+		bypassNode = task.NodeName
+		break
+	}
+	require.NotEmpty(t, bypassNode)
+	for _, task := range job.SubJobs[ids[2]].Tasks {
+		require.NoError(t, ssn.PrePredicateFn(task))
+		require.Error(t, ssn.PredicateForAllocateAction(task, ssn.Nodes[bypassNode]))
+	}
+	lastStmt, _ := alloc.allocateForSubJob(job.SubJobs[ids[2]], worksheet.subJobWorksheets[ids[2]], root, "")
+	require.NotNil(t, lastStmt)
+	require.Nil(t, alloc.fatalErr)
+	for _, task := range job.SubJobs[ids[2]].Tasks {
+		require.NotEqual(t, bypassNode, task.NodeName)
+	}
+	require.Len(t, alloc.placementCache.classes, 1)
+	require.NoError(t, lastStmt.DiscardWithError())
+	require.NoError(t, bypassStmt.DiscardWithError())
+	require.NoError(t, firstStmt.DiscardWithError())
+}
+
+func TestSubJobPlacementCacheJobBypassReasons(t *testing.T) {
+	tests := []struct {
+		name   string
+		reason string
+		change func(*framework.Session, *api.JobInfo)
+	}{
+		{"resource claim", "resource_claim", func(_ *framework.Session, job *api.JobInfo) {
 			for _, task := range job.Tasks {
 				task.Pod.Spec.ResourceClaims = []corev1.PodResourceClaim{{Name: "device"}}
 				break
 			}
 		}},
-		{"queue nodegroup limit", func(ssn *framework.Session, job *api.JobInfo) {
+		{"queue nodegroup limit", "queue_nodegroup_limit", func(ssn *framework.Session, job *api.JobInfo) {
 			if ssn.Queues[job.Queue].Queue.Annotations == nil {
 				ssn.Queues[job.Queue].Queue.Annotations = make(map[string]string)
 			}
 			ssn.Queues[job.Queue].Queue.Annotations[schedulingv1beta1.NodeGroupResourceLimitsAnnotationKey] = `{"group-a":{"cpu":"2"}}`
 		}},
-		{"task topology", func(_ *framework.Session, job *api.JobInfo) {
+		{"task topology affinity", "task_topology_affinity", func(_ *framework.Session, job *api.JobInfo) {
 			if job.PodGroup.Annotations == nil {
 				job.PodGroup.Annotations = make(map[string]string)
 			}
 			job.PodGroup.Annotations[tasktopology.JobAffinityAnnotations] = "worker,worker"
+		}},
+		{"task topology anti-affinity", "task_topology_anti_affinity", func(_ *framework.Session, job *api.JobInfo) {
+			job.PodGroup.Annotations[tasktopology.JobAntiAffinityAnnotations] = "worker,worker"
+		}},
+		{"task topology order", "task_topology_order", func(_ *framework.Session, job *api.JobInfo) {
+			job.PodGroup.Annotations[tasktopology.TaskOrderAnnotations] = "worker,worker"
+		}},
+		{"scheduling gate", "scheduling_gate", func(_ *framework.Session, job *api.JobInfo) {
+			for _, task := range job.Tasks {
+				task.SchGated = true
+				break
+			}
+		}},
+		{"DRA request", "dra_request", func(_ *framework.Session, job *api.JobInfo) {
+			for _, task := range job.Tasks {
+				task.DRAResreq = map[string]*api.DRAResource{"example.com/device": {}}
+				break
+			}
 		}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			ssn, job, alloc, _ := newSubJobCacheTestSession(t)
 			root := ssn.HyperNodes[framework.ClusterTopHyperNode]
-			require.True(t, alloc.placementCacheJobEligible(job, root))
+			require.Empty(t, alloc.placementCacheJobBypassReason(job, root))
 			test.change(ssn, job)
-			require.False(t, alloc.placementCacheJobEligible(job, root))
+			require.Equal(t, test.reason, alloc.placementCacheJobBypassReason(job, root))
 		})
 	}
 }
@@ -649,7 +794,7 @@ func TestSubJobPlacementCacheHonorsOtherPodsReverseAntiAffinity(t *testing.T) {
 		cpuPerNode: "4", domainCount: 3, externalAntiAffinity: true,
 	})
 	root := ssn.HyperNodes[framework.ClusterTopHyperNode]
-	require.True(t, alloc.placementCacheJobEligible(job, root), "another Job's anti-affinity must not disable this cache")
+	require.Empty(t, alloc.placementCacheJobBypassReason(job, root), "another Job's anti-affinity must not disable this cache")
 	require.NotEmpty(t, ssn.Nodes["node-0"].Tasks, "the external Pod must be present in the Session")
 	for _, task := range job.Tasks {
 		if task.Pod.Labels["partition"] == "1" {

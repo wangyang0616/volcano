@@ -532,12 +532,11 @@ func (alloc *Action) allocateForJob(job *api.JobInfo, jobWorksheet *JobWorksheet
 				// Plugins using HyperNode placement hooks must honor the cache's
 				// class-key and domain-invalidation contract. Admission is based on
 				// workload state, not a plugin-name allowlist.
-				switch {
-				case alloc.cacheDisabledRoots[job.UID].Has(hyperNode.Name):
+				if alloc.cacheDisabledRoots[job.UID].Has(hyperNode.Name) {
 					alloc.recordSubJobCacheDecision("bypass", "root_disabled")
-				case !alloc.placementCacheJobEligible(job, hyperNode):
-					alloc.recordSubJobCacheDecision("bypass", "job_policy_or_state")
-				default:
+				} else if reason := alloc.placementCacheJobBypassReason(job, hyperNode); reason != "" {
+					alloc.recordSubJobCacheDecision("bypass", reason)
+				} else {
 					alloc.placementCache = newSubJobPlacementCache(job.UID, hyperNode.Name)
 					alloc.recordSubJobCacheDecision("admit", "root")
 				}

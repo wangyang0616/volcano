@@ -68,7 +68,7 @@ var _ = Describe("SubJob placement cache", Label("subjob-placement-cache"), func
 	})
 
 	It("uses the original path for Pod anti-affinity", func() {
-		bypassBefore := subJobCacheDecisionValue(testCtx, "bypass", "job_policy_or_state")
+		bypassBefore := subJobCacheDecisionValue(testCtx, "bypass", "pod_anti_affinity")
 		hitBefore := subJobCacheDecisionValue(testCtx, "hit", "winner_succeeded")
 		affinity := &corev1.Affinity{PodAntiAffinity: &corev1.PodAntiAffinity{
 			PreferredDuringSchedulingIgnoredDuringExecution: []corev1.WeightedPodAffinityTerm{{
@@ -83,7 +83,7 @@ var _ = Describe("SubJob placement cache", Label("subjob-placement-cache"), func
 		job := e2eutil.CreateJob(testCtx, subJobCacheJobSpec("cache-bypass", 4, 2, affinity))
 		Expect(e2eutil.WaitJobReady(testCtx, job)).To(Succeed())
 		expectSubJobCacheTopology(testCtx, job, 2, 2)
-		expectSubJobCacheDecisionIncrease(testCtx, "bypass", "job_policy_or_state", bypassBefore)
+		expectSubJobCacheDecisionIncrease(testCtx, "bypass", "pod_anti_affinity", bypassBefore)
 		Expect(subJobCacheDecisionValue(testCtx, "hit", "winner_succeeded")).To(Equal(hitBefore))
 	})
 
@@ -120,7 +120,7 @@ var _ = Describe("SubJob placement cache", Label("subjob-placement-cache"), func
 	})
 
 	It("uses the original path for an explicit Pod topology spread constraint", func() {
-		bypassBefore := subJobCacheDecisionValue(testCtx, "bypass", "job_policy_or_state")
+		bypassBefore := subJobCacheDecisionValue(testCtx, "bypass", "topology_spread")
 		hitBefore := subJobCacheDecisionValue(testCtx, "hit", "winner_succeeded")
 		spec := subJobCacheJobSpec("cache-spread-bypass", 4, 2, nil)
 		spec.Tasks[0].TopologySpreadConstraints = []corev1.TopologySpreadConstraint{{
@@ -131,7 +131,7 @@ var _ = Describe("SubJob placement cache", Label("subjob-placement-cache"), func
 		job := e2eutil.CreateJob(testCtx, spec)
 		Expect(e2eutil.WaitJobReady(testCtx, job)).To(Succeed())
 		expectSubJobCacheTopology(testCtx, job, 2, 2)
-		expectSubJobCacheDecisionIncrease(testCtx, "bypass", "job_policy_or_state", bypassBefore)
+		expectSubJobCacheDecisionIncrease(testCtx, "bypass", "topology_spread", bypassBefore)
 		Expect(subJobCacheDecisionValue(testCtx, "hit", "winner_succeeded")).To(Equal(hitBefore))
 	})
 })

@@ -116,11 +116,14 @@ NodeAffinity 和 tolerations，以及 SubJob 的有效拓扑与最小就绪数�
 跨域亲和、拓扑分布或共享状态会因首组最终提交而变化时，
 不能只看该域空闲资源未变。首版只处理节点同时属于非祖先
 HyperNode 的情况，刷新其全部包含域。缓存准入以工作负载
-有效声明为主，不以调度器是否加载某个插件为主：当前 Job 任一
+有效声明为主，不以调度器是否加载某个插件为主：当前 SubJob 任一
 Pod 的 `spec.affinity.podAffinity`、`podAntiAffinity` 有 required
 或 preferred 条目，或 `spec.topologySpreadConstraints` 非空时，
-整个 Job 的当前根域走原路径。无显式分布约束时，系统默认的
+仅该组走原路径、不使用或学习缓存；其成功放置仍标脏实际触及域，
+其他普通组仍可复用缓存。无显式分布约束时，系统默认的
 软 PodTopologySpread 评分仍在胜出域真试放中运行；它本身不阻断缓存。
+新试放 Pod 的亲和/反亲和必须同步到谓词快照的节点索引，
+否则后续普通组的真试放可能漏看旁路组的反向约束；实现设计已补齐。
 其他未跟踪的跨域共享状态仍是首版技术约束。
 无法确认候选间试放独立、域版本或评分有效时回退原路径，
 保证不跳过可能胜出的域。
@@ -139,13 +142,15 @@ SubJob 先走原路径；原始模式本身不触发回退。
 声明本身不禁用缓存。required 结果参与梯度，preferred 结果参与
 评分，均须纳入索引并与原路径对照；正常切换候选根域或 Session 时重建，单域真试放失败只更新该域状态。
 若将来声明 SubGroup 间亲和/反亲和，首版不建缓存。
-其他已放置 Pod 的反亲和可能反向影响当前 Pod，但它们在同一次
-候选根域试算中是固定背景，首组真实试放已包含其过滤和评分影响。
+其他已放置 Pod 的反亲和可能反向影响当前 Pod；同一根域中
+旁路组的新放置也可能增加这种约束。历史成功因此仅作乐观提示，
+当前组的胜出域仍需用当前快照真试放。
 首版不因集群里存在此类 Pod 而全局禁用缓存，也不增加
 selector 相关性分析；当前 Pod 的命名空间与生效标签不进入同构键，胜出域仍需真试放。
 外部状态若可能在本次试算中变化且无法跟踪，才使该路径回退。
-这里排除的是当前 Job 声明的 Pod 间或 SubGroup 间关系，不是 `nodeAffinity`，也不是 SubJob
-内 Pod 共同落入二层 HyperNode 的组内拓扑约束。
+这里仅让声明 Pod 间关系的当前 SubJob 旁路；未来真正的 SubGroup 间关系
+需按 Job 级共享状态另行设计。`nodeAffinity` 与 SubJob 内 Pod 共同落入
+二层 HyperNode 的组内拓扑约束不因此旁路。
 当前已有跨 PodGroup 反亲和；SubGroup 间关系仍属后续 API 扩展。
 其余准入要求为当前待缓存 SubJob 的 Pod 全部 Pending、
 无 nomination、无 BestEffort：
@@ -191,7 +196,7 @@ Task `NodeName` 为空，使补分为 0；每次只刷新受影响域
 同一反向索引还用于 NTA 的 Allocate/Deallocate 回调，
 避免每次试放和回滚时扫描全部 HyperNode。
 显式 `topologySpreadConstraints` 无论 `DoNotSchedule` 还是
-`ScheduleAnyway` 都触发 Job 级回退。没有显式声明时，
+`ScheduleAnyway` 都触发当前 SubJob 旁路。没有显式声明时，
 `nodeorder` 的系统默认软 PodTopologySpread 仍可对当前 Pod 生效，
 由胜出域真试放核对；仅加载插件或生成默认软规则不禁止缓存。
 失败试放不把域标成永久不可行，成功试放可更新成功观测；
@@ -248,7 +253,7 @@ capacity 的 `Allocatable` 可在 `Statement` 外写入预留缓存，
 正确性测试在确定性场景对照原路径的梯度、域评分、最终资源账
 及失败诊断；随机场景验证胜出域真试放与失败回退；
 覆盖同分、资源恰好耗尽、碎片化、重叠域、
-显式硬/软 TopologySpread 的 Job 级回退、
+显式硬/软 TopologySpread 的 SubJob 级旁路、
 仅加载插件或有系统默认软分布评分时的缓存准入，
 贪心失败后变可行、设备 Reserve 失败、多根域回滚
 与不支持插件回退。同分情况下不要求单次随机结果或选中

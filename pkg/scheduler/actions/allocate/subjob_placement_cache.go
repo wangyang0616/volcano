@@ -26,6 +26,7 @@ import (
 	"github.com/google/btree"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/util/sets"
+	"k8s.io/klog/v2"
 
 	schedulingv1 "volcano.sh/apis/pkg/apis/scheduling/v1beta1"
 	"volcano.sh/volcano/pkg/scheduler/api"
@@ -165,43 +166,89 @@ func newSubJobPlacementCache(jobID api.JobID, root string) *subJobPlacementCache
 	}
 }
 
-// placementCacheJobEligible checks declarations on the admitted Pod objects,
-// including mutations made by admission webhooks. System-default soft spread
-// does not appear in Pod.Spec and remains in the real NodeOrder trial.
-func (alloc *Action) placementCacheJobEligible(job *api.JobInfo, root *api.HyperNodeInfo) bool {
-	if job == nil || root == nil || alloc.session.RejectionTrackingEnabled() || len(job.Skip.Tasks) > 0 {
-		return false
+// placementCacheJobBypassReason keeps root-wide conditions separate from
+// Pod-level policies, which only bypass the SubJob carrying them.
+func (alloc *Action) placementCacheJobBypassReason(job *api.JobInfo, root *api.HyperNodeInfo) string {
+	if job == nil || root == nil {
+		return "invalid_context"
+	}
+	if alloc.session.RejectionTrackingEnabled() {
+		return "rejection_tracking"
+	}
+	if len(job.Skip.Tasks) > 0 {
+		return "skipped_tasks"
 	}
 	if queue := alloc.session.Queues[job.Queue]; queue != nil && queue.Queue != nil && queue.Queue.Annotations[schedulingv1.NodeGroupResourceLimitsAnnotationKey] != "" {
-		return false
+		return "queue_nodegroup_limit"
 	}
 	if job.PodGroup != nil {
 		annotations := job.PodGroup.Annotations
-		if annotations[tasktopology.JobAffinityAnnotations] != "" || annotations[tasktopology.JobAntiAffinityAnnotations] != "" || annotations[tasktopology.TaskOrderAnnotations] != "" {
-			return false
+		if annotations[tasktopology.JobAffinityAnnotations] != "" {
+			return "task_topology_affinity"
+		}
+		if annotations[tasktopology.JobAntiAffinityAnnotations] != "" {
+			return "task_topology_anti_affinity"
+		}
+		if annotations[tasktopology.TaskOrderAnnotations] != "" {
+			return "task_topology_order"
 		}
 	}
+	var missingTask, schedulingGate, draRequest, resourceClaim bool
 	for _, task := range job.Tasks {
-		if task == nil || task.Pod == nil || task.SchGated || len(task.ResourceClaimKeys) > 0 || len(task.DRAResreq) > 0 {
-			return false
+		if task == nil || task.Pod == nil {
+			missingTask = true
+			continue
+		}
+		schedulingGate = schedulingGate || task.SchGated
+		draRequest = draRequest || len(task.DRAResreq) > 0
+		resourceClaim = resourceClaim || len(task.ResourceClaimKeys) > 0 || len(task.Pod.Spec.ResourceClaims) > 0
+	}
+	switch {
+	case missingTask:
+		return "missing_task"
+	case schedulingGate:
+		return "scheduling_gate"
+	case draRequest:
+		return "dra_request"
+	case resourceClaim:
+		return "resource_claim"
+	}
+	return ""
+}
+
+// Check the admitted Pod objects, including admission webhook mutations.
+// System-default soft spread is absent from Pod.Spec and remains in the real
+// NodeOrder trial. A bypassed SubJob never learns a fit observation, but its
+// successful placement still dirties every touched domain for other classes.
+func placementCacheSubJobPolicyReason(subJob *api.SubJobInfo) string {
+	if subJob == nil {
+		return "subjob_state_or_key"
+	}
+	var topologySpread, podAffinity, podAntiAffinity bool
+	for _, task := range subJob.Tasks {
+		if task == nil || task.Pod == nil {
+			return "subjob_state_or_key"
 		}
 		pod := task.Pod
-		if len(pod.Spec.ResourceClaims) > 0 {
-			return false
-		}
-		if len(pod.Spec.TopologySpreadConstraints) > 0 {
-			return false
-		}
+		topologySpread = topologySpread || len(pod.Spec.TopologySpreadConstraints) > 0
 		if affinity := pod.Spec.Affinity; affinity != nil {
 			if affinity.PodAffinity != nil && (len(affinity.PodAffinity.RequiredDuringSchedulingIgnoredDuringExecution) > 0 || len(affinity.PodAffinity.PreferredDuringSchedulingIgnoredDuringExecution) > 0) {
-				return false
+				podAffinity = true
 			}
 			if affinity.PodAntiAffinity != nil && (len(affinity.PodAntiAffinity.RequiredDuringSchedulingIgnoredDuringExecution) > 0 || len(affinity.PodAntiAffinity.PreferredDuringSchedulingIgnoredDuringExecution) > 0) {
-				return false
+				podAntiAffinity = true
 			}
 		}
 	}
-	return true
+	switch {
+	case topologySpread:
+		return "topology_spread"
+	case podAffinity:
+		return "pod_affinity"
+	case podAntiAffinity:
+		return "pod_anti_affinity"
+	}
+	return ""
 }
 
 // Keep the domain inputs and the Pod's node eligibility declarations here.
@@ -419,6 +466,10 @@ func (alloc *Action) allocateForSubJob(subJob *api.SubJobInfo, worksheet *SubJob
 	if cache == nil || root == nil || cache.rootHyperNodeName != root.Name {
 		return alloc.allocateForSubJobOriginal(subJob, worksheet, root, fitErrorBaseline)
 	}
+	if reason := placementCacheSubJobPolicyReason(subJob); reason != "" {
+		alloc.recordSubJobCacheDecision("bypass", reason)
+		return alloc.allocateForSubJobOriginal(subJob, worksheet, root, fitErrorBaseline)
+	}
 	key, eligible := alloc.placementKey(subJob, worksheet)
 	if !eligible {
 		alloc.recordSubJobCacheDecision("bypass", "subjob_state_or_key")
@@ -442,6 +493,8 @@ func (alloc *Action) allocateForSubJob(subJob *api.SubJobInfo, worksheet *SubJob
 		return stmt, score
 	}
 	if err := class.refresh(alloc.session, subJob, alloc.placementMetrics); err != nil {
+		klog.ErrorS(err, "Cannot refresh SubJob placement cache; use original search for this root",
+			"job", subJob.Job, "subJob", subJob.UID, "rootHyperNode", root.Name)
 		alloc.recordSubJobCacheDecision("fallback", "refresh_error")
 		alloc.disablePlacementCacheRoot(cache)
 		return alloc.allocateForSubJobOriginal(subJob, worksheet, root, fitErrorBaseline)
