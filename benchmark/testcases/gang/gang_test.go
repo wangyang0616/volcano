@@ -280,9 +280,13 @@ func TestBuildSubJobHyperNodeProfiles(t *testing.T) {
 		name       string
 		pods       int32
 		partitions int32
+		npu        int64
 	}{
-		{name: "subjob-hypernode-2100", pods: 2000, partitions: 500},
-		{name: "subjob-hypernode-6000", pods: 5000, partitions: 1250},
+		{name: "subjob-hypernode-2100", pods: 2000, partitions: 500, npu: 8},
+		{name: "subjob-hypernode-6000", pods: 5000, partitions: 1250, npu: 8},
+		{name: "subjob-hypernode-2100-1npu-fragmented", pods: 2000, partitions: 500, npu: 1},
+		{name: "subjob-hypernode-2100-2npu-fragmented", pods: 2000, partitions: 500, npu: 2},
+		{name: "subjob-hypernode-2100-4npu-fragmented", pods: 2000, partitions: 500, npu: 4},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			data, err := os.ReadFile(filepath.Join(dir, "cases", tc.name+".yaml"))
@@ -311,13 +315,58 @@ func TestBuildSubJobHyperNodeProfiles(t *testing.T) {
 				t.Fatalf("unexpected partition topology: %+v", topology)
 			}
 			container := task.Template.Spec.Containers[0]
+			if tc.npu != 8 {
+				if got := container.Command; len(got) != 3 || got[0] != "/bin/sh" || got[1] != "-c" || got[2] != "sleep 36000" {
+					t.Fatalf("unexpected long-running command: %v", got)
+				}
+			}
 			resource := corev1.ResourceName("example.com/npu")
 			request := container.Resources.Requests[resource]
 			limit := container.Resources.Limits[resource]
-			if request.Value() != 8 || limit.Value() != 8 {
+			if request.Value() != tc.npu || limit.Value() != tc.npu {
 				t.Fatalf("unexpected NPU resources: %+v", container.Resources)
 			}
 		})
+	}
+}
+
+func TestBuildMixedNPUFragmentedProfile(t *testing.T) {
+	dir, err := getTestFileDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "cases", "subjob-hypernode-2100-mixed-npu-fragmented.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var profile BenchmarkProfile
+	if err := yaml.Unmarshal(data, &profile); err != nil {
+		t.Fatal(err)
+	}
+	job, err := BuildVCJob(profile.JobTemplate, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if profile.Jobs != 1 || job.Spec.MinAvailable != 2000 || len(job.Spec.Tasks) != 3 {
+		t.Fatalf("unexpected mixed job shape: jobs=%d minAvailable=%d tasks=%d", profile.Jobs, job.Spec.MinAvailable, len(job.Spec.Tasks))
+	}
+	for i, tc := range []struct {
+		replicas   int32
+		partitions int32
+		npu        int64
+	}{
+		{replicas: 672, partitions: 168, npu: 1},
+		{replicas: 664, partitions: 166, npu: 2},
+		{replicas: 664, partitions: 166, npu: 4},
+	} {
+		task := job.Spec.Tasks[i]
+		if got := task.Template.Spec.Containers[0].Command; len(got) != 3 || got[0] != "/bin/sh" || got[1] != "-c" || got[2] != "sleep 36000" {
+			t.Fatalf("unexpected long-running command for task %d: %v", i, got)
+		}
+		request := task.Template.Spec.Containers[0].Resources.Requests[corev1.ResourceName("example.com/npu")]
+		if task.Replicas != tc.replicas || task.PartitionPolicy == nil || task.PartitionPolicy.TotalPartitions != tc.partitions || task.PartitionPolicy.PartitionSize != 4 || request.Value() != tc.npu {
+			t.Fatalf("unexpected mixed task %d: replicas=%d policy=%+v NPU=%d", i, task.Replicas, task.PartitionPolicy, request.Value())
+		}
 	}
 }
 

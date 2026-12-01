@@ -1,0 +1,23 @@
+# Use with create-fragmentation-pods.py: 2100 nodes, 1052 holders, 11803 free NPU.
+jobs: 1
+jobTemplate:
+  name: subjob-hypernode-2100-1npu-fragmented
+  minAvailable: 2000
+  queue: default
+  enableNetworkTopology: true
+  networkTopologyMode: hard
+  networkTopologyHighestTier: 3
+  tasks:
+    - name: worker
+      replicas: 2000
+      command: ["/bin/sh", "-c", "sleep 36000"]
+      cpu: "1"
+      memory: "1Gi"
+      acceleratorResourceName: example.com/npu
+      acceleratorCount: 1
+      enablePartitionPolicy: true
+      partitionTotalPartitions: 500
+      partitionSize: 4
+      enablePartitionNetworkTopology: true
+      partitionNetworkMode: hard
+      partitionHighestTier: 2

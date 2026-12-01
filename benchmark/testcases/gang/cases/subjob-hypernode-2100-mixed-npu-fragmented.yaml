@@ -1,0 +1,50 @@
+# One VCJob with three SubJob classes on the fragmented 2100-node cluster.
+# 672 x 1 NPU + 664 x 2 NPU + 664 x 4 NPU = 4656 requested NPU.
+jobs: 1
+jobTemplate:
+  name: subjob-hypernode-2100-mixed-npu-fragmented
+  minAvailable: 2000
+  queue: default
+  enableNetworkTopology: true
+  networkTopologyMode: hard
+  networkTopologyHighestTier: 3
+  tasks:
+    - name: worker-1npu
+      replicas: 672
+      command: ["/bin/sh", "-c", "sleep 36000"]
+      cpu: "1"
+      memory: "1Gi"
+      acceleratorResourceName: example.com/npu
+      acceleratorCount: 1
+      enablePartitionPolicy: true
+      partitionTotalPartitions: 168
+      partitionSize: 4
+      enablePartitionNetworkTopology: true
+      partitionNetworkMode: hard
+      partitionHighestTier: 2
+    - name: worker-2npu
+      replicas: 664
+      command: ["/bin/sh", "-c", "sleep 36000"]
+      cpu: "1"
+      memory: "1Gi"
+      acceleratorResourceName: example.com/npu
+      acceleratorCount: 2
+      enablePartitionPolicy: true
+      partitionTotalPartitions: 166
+      partitionSize: 4
+      enablePartitionNetworkTopology: true
+      partitionNetworkMode: hard
+      partitionHighestTier: 2
+    - name: worker-4npu
+      replicas: 664
+      command: ["/bin/sh", "-c", "sleep 36000"]
+      cpu: "1"
+      memory: "1Gi"
+      acceleratorResourceName: example.com/npu
+      acceleratorCount: 4
+      enablePartitionPolicy: true
+      partitionTotalPartitions: 166
+      partitionSize: 4
+      enablePartitionNetworkTopology: true
+      partitionNetworkMode: hard
+      partitionHighestTier: 2

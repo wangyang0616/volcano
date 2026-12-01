@@ -247,6 +247,32 @@ CPU/memory limits, QPS/Burst, and peak memory. The local 2100-node two-pair
 to all 2000 Pods bound. KWOK scalar resources do not exercise the commercial NPU
 device plugin or establish the commercial 60-second target.
 
+The fragmented-node profiles `subjob-hypernode-2100-{1,2,4}npu-fragmented.yaml`
+and `subjob-hypernode-2100-mixed-npu-fragmented.yaml` keep 500 four-Pod SubJobs
+while requesting 1, 2, or 4 NPU per Pod. The mixed profile puts all three sizes
+in one VCJob. `scripts/create-fragmentation-pods.py` creates directly bound
+background Pods so each eight-node rack retains `[1, 2, 4, 6, 8, 8, 8, 8]`
+free NPU. `scripts/verify-fragmented-placement.py` checks API snapshots for
+binding, per-node NPU capacity, and four-Pod tier-2 placement. For a static
+capacity comparison, stop the existing KWOK controller and start it with
+`config/kwok-running-pods.yaml`:
+
+```bash
+kwok --config config/kwok-running-pods.yaml --kubeconfig "$KUBECONFIG" \
+  --manage-nodes-with-label-selector type=kwok
+```
+
+Its Pod Stages omit automatic completion,
+so benchmark Pods retain their resource requests. A long-running container
+command alone does not prevent the default KWOK Stage from completing Pods.
+Pass `--require-active-job-pods` to the verifier to reject snapshots with
+Succeeded/Failed benchmark Pods. See the
+[fragmentation A/B result](../docs/design/hypernode-subjob-placement-cache-fragmented-local-ab.md)
+for exact inputs, commands, correctness checks, and measured timings. Use the
+same A/B procedure above; if your nodes advertise a resource other than
+`example.com/npu`, set the generator's `--resource` accordingly and change the
+profile resource name to match before running it.
+
 #### 7. View Results
 
 Test results are automatically collected after each run:
