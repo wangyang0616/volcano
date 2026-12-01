@@ -174,7 +174,7 @@ PVC、inline CSI 和 Ephemeral volume 默认允许进入缓存，不按卷类型
 
 | 判定范围 | 条件 | 对缓存的影响 |
 | --- | --- | --- |
-| 全局开关与作用域 | `subjobPlacementCacheEnable=false`；或不在同一 Job、候选根域、Session 内 | 走原路径；换根域或 Session 重新建索引。每个同构类的首组负责建索引，不算命中 |
+| `allocate` 开关与作用域 | `subjobPlacementCacheEnable=false`；或不在同一 Job、候选根域、Session 内 | 走原路径；换根域或 Session 重新建索引。每个同构类的首组负责建索引，不算命中 |
 | 当前 SubJob 准入 | 本组任一 Pod 显式声明 required/preferred Pod 间亲和或反亲和，或显式声明硬/软 `topologySpreadConstraints` | 仅当前组走原路径，不使用、不建立、不学习缓存；其他普通组仍可命中。旁路组成功放置后标脏实际触及的全部包含域 |
 | Job × 根域准入 | 当前 Job 存在 `SchGated` Pod、DRA/ResourceClaim；Session 启用拒绝跟踪；当前 Job 有被跳过的 Task；Queue 有 NodeGroup 资源上限，或 PodGroup 有 task-topology 注解。将来出现 SubGroup 间亲和/反亲和属于设计预留，当前版本无此字段 | 现有条件让该 Job 在当前根域走原路径，不只排除单组；`QueueAllocationGate` 注解本身没有单独检查 |
 | Job × 根域准入 | 当前 Job 任一 Pod 使用 PVC、inline CSI 或 Ephemeral volume | 不因卷声明拒绝建缓存；胜出域仍对当前 Pod 真实执行节点过滤与预留，失败时回退原路径 |
@@ -205,7 +205,7 @@ PVC、inline CSI 和 Ephemeral volume 默认允许进入缓存，不按卷类型
 
 现有 `HyperNodeIndex` 已在 Session 拓扑快照中保存节点所属的最细域及其祖先链。本方案在该索引上提供节点→全部包含域的查询：普通树形拓扑直接复用祖先链，仅对节点选择器产生的重叠成员关系补充索引，避免另建一份覆盖所有节点的反向表。NTA 的 Allocate/Deallocate 回调用它更新相关域；`allocate` 使用它标记本组胜出后需要刷新的域。
 
-`subJobPlacementCache` 由 `allocateForJob` 的**单个候选根域试算**拥有；内部按 `subJobPlacementKey` 管理同构类。`subJobPlacementClassCache` 保存梯度及每梯度的域记录和分数索引。`allocateForSubJob` 在通过适用性检查后使用索引；原路径仍是权威回退实现。首版在 `allocate` 内维护负载字段准入、同构键和域状态失效规则，不新增跨插件的通用能力接口；配置开关本身不构成正确性证明。
+`subJobPlacementCache` 由 `allocateForJob` 的**单个候选根域试算**拥有；内部按 `subJobPlacementKey` 管理同构类。`subJobPlacementClassCache` 保存梯度及每梯度的域记录和分数索引。`allocateForSubJob` 在通过适用性检查后使用索引；原路径仍是权威回退实现。首版由 `allocate` 私有的 `subJobPlacementContext` 管理开关、缓存、建类状态和指标生命周期；主流程只负责开始根域试算、调度当前组、通知放置变化及结束根域试算。不新增跨插件或跨 Action 的通用缓存接口；配置开关本身不构成正确性证明。
 
 ```mermaid
 flowchart LR
@@ -455,7 +455,7 @@ sequenceDiagram
 
 ## 7. 用户行为与用法
 
-本能力是调度器侧的可选优化。工作负载用户仍按现有 VCJob 拓扑与 partitionPolicy 声明 Job/SubJob 约束；不添加新的 Job 字段。当前开发分支可在 `volcano-scheduler.conf` 的 `allocate` action 参数中开启，默认关闭；正式 v1.16.0 不识别该参数：
+本能力是调度器侧的可选优化。工作负载用户仍按现有 VCJob 拓扑与 partitionPolicy 声明 Job/SubJob 约束；不添加新的 Job 字段。当前开发分支可在 `volcano-scheduler.conf` 的 `allocate` action 参数中开启，默认关闭；该参数**仅影响 `allocate`**，不会开启 `gangpreempt` 或 `gangreclaim` 的缓存，也不会改变其他 Action 的配置。正式 v1.16.0 不识别该参数：
 
 ```yaml
 actions: "enqueue, allocate, backfill"
@@ -594,7 +594,7 @@ NTA 的节点成员访问在插件内聚合，Session 关闭时写入独立的 `
 | 4. 商用负载覆盖 | 验证负载声明准入、真实 NPU 试放及回调可逆性 | 适用率、历史成功候选覆盖率、回退率可观测 |
 | 5. 大规模验收 | 2100/6000 节点压测及 CPU profile | 有证据判断是否达到 60 秒及剩余瓶颈 |
 
-当前实现由 `pkg/scheduler/actions/allocate/subjob_placement_cache.go` 封装类别键、域记录与分数索引；`pkg/scheduler/actions/allocate/allocate.go` 管理候选根域生命周期、准入、成功后统一标脏及域级失败降级；反向成员查询位于现有 `HyperNodeIndex`，`pkg/scheduler/metrics` 提供低基数指标。NTA 现有批量评分在完整 Pending SubJob 上的任务数并列加分恒为 0，因此当前缓存对内置 NTA/GTA 评分按域刷新；其他 HyperNode 框架插件可按相同缓存接口进入，但接入方须验证硬梯度与状态失效契约。配置参数 `subjobPlacementCacheEnable` 默认 `false`，首版不暴露候选置信度阈值或搜索预算。扩展插件需要专用键或失效能力时，后续再扩展框架接口。
+当前实现由 `pkg/scheduler/actions/allocate/subjob_placement_cache.go` 封装类别键、域记录与分数索引；`subjob_placement_context.go` 管理候选根域和 Session 生命周期；`subjob_placement_metrics.go` 负责指标缓冲；`allocate.go` 保留少量接入点并继续掌握真实试放与原路径回退。反向成员查询位于现有 `HyperNodeIndex`，`pkg/scheduler/metrics` 提供低基数指标。NTA 现有批量评分在完整 Pending SubJob 上的任务数并列加分恒为 0，因此当前缓存对内置 NTA/GTA 评分按域刷新；其他 HyperNode 框架插件可按相同缓存接口进入，但接入方须验证硬梯度与状态失效契约。配置参数 `subjobPlacementCacheEnable` 默认 `false`，只在 `allocate` 的配置项中读取；首版不暴露候选置信度阈值或搜索预算。后续若 `gangpreempt` / `gangreclaim` 接入，应由各自 Action 独立控制，并在验证试放语义后再抽取可共享的键与失效机制，不能隐式读取 `allocate` 的参数。
 
 ### 10.1 实现期验证与结论记录
 

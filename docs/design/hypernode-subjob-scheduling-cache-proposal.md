@@ -227,7 +227,8 @@ capacity 的 `Allocatable` 可在 `Statement` 外写入预留缓存，
 扩展回调修改的设备状态或注解仍需在商用路径验证回滚。
 缓存命中路径直接保留本组真试放成功的 `Statement`，无需为同分
 选优先丢弃再重放；原路径仍有 `RecoverOperations`，若其清理失败，
-必须阻止继续使用污染的 Session。开关默认关闭。
+必须阻止继续使用污染的 Session。`subjobPlacementCacheEnable` 默认关闭，
+首版只从 `allocate` Action 的参数读取；Gang Action 不隐式继承该开关。
 
 ## 实施计划
 

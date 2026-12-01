@@ -67,9 +67,9 @@ func (buffer *placementMetricBuffer) flush() {
 }
 
 func (alloc *Action) recordSubJobCacheDecision(result, reason string) {
-	alloc.placementMetrics.recordDecision(result, reason)
+	alloc.placement.metrics.recordDecision(result, reason)
 }
 
 func (alloc *Action) recordSubJobDomainWork(operation, path string, count int) {
-	alloc.placementMetrics.recordDomainWork(operation, path, count)
+	alloc.placement.metrics.recordDomainWork(operation, path, count)
 }

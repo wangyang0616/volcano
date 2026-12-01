@@ -480,7 +480,7 @@ func (class *subJobPlacementClassCache) refresh(ssn *framework.Session, subJob *
 }
 
 func (alloc *Action) allocateForSubJob(subJob *api.SubJobInfo, worksheet *SubJobWorksheet, root *api.HyperNodeInfo, fitErrorBaseline string) (*framework.Statement, float64) {
-	cache := alloc.placementCache
+	cache := alloc.placement.cache
 	if cache == nil || root == nil || cache.rootHyperNodeName != root.Name {
 		return alloc.allocateForSubJobOriginal(subJob, worksheet, root, fitErrorBaseline)
 	}
@@ -500,9 +500,9 @@ func (alloc *Action) allocateForSubJob(subJob *api.SubJobInfo, worksheet *SubJob
 			return alloc.allocateForSubJobOriginal(subJob, worksheet, root, fitErrorBaseline)
 		}
 		class = &subJobPlacementClassCache{}
-		alloc.buildingPlacementClass = class
+		alloc.placement.buildingClass = class
 		stmt, score := alloc.allocateForSubJobOriginal(subJob, worksheet, root, fitErrorBaseline)
-		alloc.buildingPlacementClass = nil
+		alloc.placement.buildingClass = nil
 		if stmt != nil && class.valid && alloc.fatalErr == nil {
 			cache.classes[key] = class
 			alloc.recordSubJobDomainWork("class_build", "cache", 1)
@@ -510,7 +510,7 @@ func (alloc *Action) allocateForSubJob(subJob *api.SubJobInfo, worksheet *SubJob
 		}
 		return stmt, score
 	}
-	if err := class.refresh(alloc.session, subJob, alloc.placementMetrics); err != nil {
+	if err := class.refresh(alloc.session, subJob, alloc.placement.metrics); err != nil {
 		klog.ErrorS(err, "Cannot refresh SubJob placement cache; use original search for this SubJob",
 			"job", subJob.Job, "subJob", subJob.UID, "rootHyperNode", root.Name)
 		alloc.recordSubJobCacheDecision("fallback", "refresh_error")

@@ -117,13 +117,11 @@ type queueNodeCacheKey struct {
 }
 
 type Action struct {
-	session                *framework.Session
-	queueNodes             map[queueNodeCacheKey][]*api.NodeInfo
-	fatalErr               error
-	placementCacheEnable   bool
-	placementCache         *subJobPlacementCache
-	buildingPlacementClass *subJobPlacementClassCache
-	placementMetrics       *placementMetricBuffer
+	session    *framework.Session
+	queueNodes map[queueNodeCacheKey][]*api.NodeInfo
+	fatalErr   error
+	placement  subJobPlacementContext
+
 	// configured flag for error cache
 	enablePredicateErrorCache bool
 
@@ -145,8 +143,8 @@ func (alloc *Action) Initialize() {}
 func (alloc *Action) parseArguments(ssn *framework.Session) {
 	arguments := framework.GetArgOfActionFromConf(ssn.Configurations, alloc.Name())
 	arguments.GetBool(&alloc.enablePredicateErrorCache, conf.EnablePredicateErrCacheKey)
-	alloc.placementCacheEnable = false
-	arguments.GetBool(&alloc.placementCacheEnable, conf.EnableSubJobPlacementCacheKey)
+	alloc.placement.enabled = false
+	arguments.GetBool(&alloc.placement.enabled, conf.EnableSubJobPlacementCacheKey)
 }
 
 func (alloc *Action) Execute(ssn *framework.Session) {
@@ -154,16 +152,8 @@ func (alloc *Action) Execute(ssn *framework.Session) {
 	defer klog.V(5).Infof("Leaving Allocate ...")
 
 	alloc.parseArguments(ssn)
-	alloc.placementMetrics = nil
-	if alloc.placementCacheEnable {
-		alloc.placementMetrics = newPlacementMetricBuffer()
-		started := time.Now()
-		defer func() {
-			alloc.placementMetrics.flush()
-			alloc.placementMetrics = nil
-			metrics.ObserveSubJobPlacementDuration("allocate_session", time.Since(started))
-		}()
-	}
+	alloc.placement.startSession()
+	defer alloc.placement.finishSession()
 
 	// the allocation for pod may have many stages
 	// 1. pick a queue named Q (using ssn.QueueOrderFn)
@@ -174,13 +164,9 @@ func (alloc *Action) Execute(ssn *framework.Session) {
 
 	alloc.session = ssn
 	alloc.fatalErr = nil
-	alloc.placementCache = nil
-	alloc.buildingPlacementClass = nil
 	alloc.queueNodes = make(map[queueNodeCacheKey][]*api.NodeInfo)
 	defer func() {
 		alloc.queueNodes = nil
-		alloc.placementCache = nil
-		alloc.buildingPlacementClass = nil
 	}()
 	logHyperNodeTiers(ssn)
 	alloc.recorder = NewRecorder()
@@ -489,10 +475,7 @@ func (alloc *Action) allocateResourcesForQueues(queues *util.PriorityQueue, jobs
 
 func (alloc *Action) allocateForJob(job *api.JobInfo, jobWorksheet *JobWorksheet, hyperNodeToAllocate *api.HyperNodeInfo) *framework.Statement {
 	ssn := alloc.session
-	defer func() {
-		alloc.placementCache = nil
-		alloc.buildingPlacementClass = nil
-	}()
+	defer alloc.placement.finishRoot()
 
 	if jobWorksheet == nil || jobWorksheet.Empty() {
 		klog.V(4).InfoS("Empty job worksheet", "job", job.UID)
@@ -524,18 +507,7 @@ func (alloc *Action) allocateForJob(job *api.JobInfo, jobWorksheet *JobWorksheet
 			if alloc.fatalErr != nil {
 				return nil
 			}
-			alloc.placementCache = nil
-			if alloc.placementCacheEnable {
-				// Plugins using HyperNode placement hooks must honor the cache's
-				// class-key and domain-invalidation contract. Admission is based on
-				// workload state, not a plugin-name allowlist.
-				if reason := alloc.placementCacheJobBypassReason(job, hyperNode); reason != "" {
-					alloc.recordSubJobCacheDecision("bypass", reason)
-				} else {
-					alloc.placementCache = newSubJobPlacementCache(hyperNode.Name)
-					alloc.recordSubJobCacheDecision("admit", "root")
-				}
-			}
+			alloc.startPlacementRoot(job, hyperNode)
 			var stmtList []*framework.Statement
 			var subJobsAllocationScore float64
 			var jobWorksheetCopy *JobWorksheet
@@ -561,10 +533,7 @@ func (alloc *Action) allocateForJob(job *api.JobInfo, jobWorksheet *JobWorksheet
 
 					if stmt != nil && len(stmt.Operations()) > 0 {
 						stmtList = append(stmtList, stmt)
-						if alloc.placementCache != nil {
-							// Allocate and Pipeline both change node-local resources.
-							alloc.placementCache.markDirty(ssn, stmt)
-						}
+						alloc.placement.markDirty(ssn, stmt)
 						subJobsAllocationScore += allocationScore
 						// push back when subJob is ready and remain pending task
 						if !subJobWorksheet.Empty() {
@@ -605,7 +574,7 @@ func (alloc *Action) allocateForJob(job *api.JobInfo, jobWorksheet *JobWorksheet
 
 			// dry run in every hyperNode
 			alloc.discardTrialStatements(stmtList)
-			alloc.placementCache = nil
+			alloc.placement.finishRoot()
 			if alloc.fatalErr != nil {
 				return nil
 			}
@@ -702,12 +671,7 @@ func (alloc *Action) allocateForSubJobOriginalWithCache(
 	hyperNodeGradients, resourceStats := FilterGradientsByMinResource(
 		ssn, hyperNodeGradients, minResource, subJob.AllocatedHyperNode,
 	)
-	if alloc.buildingPlacementClass != nil && len(hyperNodeGradients) > 0 {
-		if err := alloc.buildingPlacementClass.initialize(ssn, subJob, hyperNodeGradients, alloc.placementMetrics); err != nil {
-			klog.V(4).InfoS("Skip SubJob placement cache class", "subJob", subJob.UID, "error", err)
-			alloc.buildingPlacementClass.valid = false
-		}
-	}
+	alloc.placement.initializeClass(ssn, subJob, hyperNodeGradients)
 	if len(hyperNodeGradients) == 0 {
 		job.MergeSubJobHyperNodeFitErrors(jobHyperNodeFitErrorBaseline, subJob.UID, gradientStats, resourceStats,
 			minResource, ssn.HyperNodesSetByTier, ssn.HyperNodeTierNameMap, ssn.HyperNodes)
@@ -756,9 +720,7 @@ func (alloc *Action) allocateForSubJobOriginalWithCache(
 					restoreHyperNodePlacement(job, subJob, placementBeforeTry)
 					return nil, 0
 				}
-				if alloc.buildingPlacementClass != nil {
-					alloc.buildingPlacementClass.markFit(gradient, hyperNode.Name)
-				}
+				alloc.placement.markFit(gradient, hyperNode.Name)
 				if observedClass != nil {
 					observedClass.markFitByName(hyperNode.Name)
 				}
