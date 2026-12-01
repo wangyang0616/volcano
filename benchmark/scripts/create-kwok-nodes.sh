@@ -17,7 +17,7 @@
 #   ENABLE_TOPOLOGY   - Set to "true" to distribute nodes across topology domains with labels
 #   TOPOLOGY_RACKS    - Number of rack-level domains (tier 1). Default: 4
 #   TOPOLOGY_SPINES   - Number of spine-level domains (tier 2). Default: 2
-#   NODES_PER_RACK    - Nodes per rack. Default: KWOK_NODE_COUNT / TOPOLOGY_RACKS
+#   NODES_PER_RACK    - Maximum nodes per rack. Default: ceil(KWOK_NODE_COUNT / TOPOLOGY_RACKS)
 #   RACKS_PER_SPINE   - Racks per spine. Default: ceil(TOPOLOGY_RACKS / TOPOLOGY_SPINES)
 #   NPU_RESOURCE_NAME - Optional extended resource to advertise, e.g. example.com/npu
 #   NPUS_PER_NODE     - Quantity of the extended resource per node (default: 8)
@@ -88,7 +88,7 @@ function compute_nodes_per_rack() {
     if [[ -n "${NODES_PER_RACK:-}" ]]; then
         echo "${NODES_PER_RACK}"
     else
-        echo $(( KWOK_NODE_COUNT / TOPOLOGY_RACKS ))
+        echo $(( (KWOK_NODE_COUNT + TOPOLOGY_RACKS - 1) / TOPOLOGY_RACKS ))
     fi
 }
 
@@ -101,14 +101,10 @@ function validate_topology_layout() {
         log_error "TOPOLOGY_RACKS cannot exceed KWOK_NODE_COUNT"
         exit 1
     fi
-    if [[ -z "${NODES_PER_RACK:-}" ]] && (( KWOK_NODE_COUNT % TOPOLOGY_RACKS != 0 )); then
-        log_error "KWOK_NODE_COUNT must divide evenly into TOPOLOGY_RACKS, or set NODES_PER_RACK"
-        exit 1
-    fi
     local nodes_per_rack
     nodes_per_rack=$(compute_nodes_per_rack)
-    if [[ ! "${nodes_per_rack}" =~ ^[1-9][0-9]*$ ]] || (( nodes_per_rack * TOPOLOGY_RACKS != KWOK_NODE_COUNT )); then
-        log_error "NODES_PER_RACK × TOPOLOGY_RACKS must equal KWOK_NODE_COUNT"
+    if [[ ! "${nodes_per_rack}" =~ ^[1-9][0-9]*$ ]] || (( (KWOK_NODE_COUNT + nodes_per_rack - 1) / nodes_per_rack != TOPOLOGY_RACKS )); then
+        log_error "TOPOLOGY_RACKS must equal ceil(KWOK_NODE_COUNT / NODES_PER_RACK)"
         exit 1
     fi
     RACKS_PER_SPINE="${RACKS_PER_SPINE:-$(( (TOPOLOGY_RACKS + TOPOLOGY_SPINES - 1) / TOPOLOGY_SPINES ))}"
@@ -223,28 +219,24 @@ function create_kwok_nodes_with_topology() {
     validate_topology_layout
     local nodes_per_rack
     nodes_per_rack=$(compute_nodes_per_rack)
-    local total_nodes=$(( nodes_per_rack * TOPOLOGY_RACKS ))
-
-    log_info "Creating ${total_nodes} KWOK nodes with topology: ${TOPOLOGY_RACKS} racks, ${TOPOLOGY_SPINES} spines (up to ${RACKS_PER_SPINE} racks/spine), ${nodes_per_rack} nodes/rack"
+    log_info "Creating ${KWOK_NODE_COUNT} KWOK nodes with topology: ${TOPOLOGY_RACKS} racks, ${TOPOLOGY_SPINES} spines (up to ${RACKS_PER_SPINE} racks/spine), up to ${nodes_per_rack} nodes/rack"
 
     local existing_nodes
     existing_nodes=$(kubectl get nodes -l type=kwok --no-headers 2>/dev/null | wc -l | tr -d ' ')
-    if [ "$existing_nodes" -ge "$total_nodes" ]; then
-        log_info "Found ${existing_nodes} KWOK nodes, which satisfies the requested ${total_nodes}. Skipping creation."
+    if [ "$existing_nodes" -ge "$KWOK_NODE_COUNT" ]; then
+        log_info "Found ${existing_nodes} KWOK nodes, which satisfies the requested ${KWOK_NODE_COUNT}. Skipping creation."
         return
     fi
 
     local node_idx=0
     for ((rack_idx = 0; rack_idx < TOPOLOGY_RACKS; rack_idx++)); do
         local spine=$(( rack_idx / RACKS_PER_SPINE ))
-        for ((node_in_rack = 0; node_in_rack < nodes_per_rack; node_in_rack++)); do
+        for ((node_in_rack = 0; node_in_rack < nodes_per_rack && node_idx < KWOK_NODE_COUNT; node_in_rack++)); do
             create_single_node "${node_idx}" "rack-${rack_idx}" "spine-${spine}"
             echo "---"
             node_idx=$((node_idx + 1))
         done
     done | kubectl apply -f -
-
-    KWOK_NODE_COUNT=${total_nodes}
 }
 
 # Main execution

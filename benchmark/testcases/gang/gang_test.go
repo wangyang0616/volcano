@@ -87,6 +87,10 @@ type jobTemplateData struct {
 }
 
 func TestMain(m *testing.M) {
+	// Profile tests only render manifests and should run without kubeconfig.
+	if os.Getenv("BENCHMARK_CONFIG") == "" {
+		os.Exit(m.Run())
+	}
 	util.InitTestMain(m)
 }
 
@@ -199,6 +203,17 @@ func RunGangTest(t *testing.T, cfg VCJobConfig, jobCount int) {
 	}
 
 	util.SetupTestLifecycle(t, namespace, util.CleanupVCJobs)
+	// DRY_RUN preserves Pods after a run. Refuse to count a previous run's Pods
+	// toward this run's completion, which would understate the scheduling time.
+	remaining, err := util.KubeClient.CoreV1().Pods(namespace).List(ctx, metav1.ListOptions{
+		LabelSelector: util.BenchmarkLabel + "=true", Limit: 1,
+	})
+	if err != nil {
+		t.Fatalf("Failed to check existing benchmark pods: %v", err)
+	}
+	if len(remaining.Items) > 0 {
+		t.Fatalf("Benchmark pods already exist in namespace %s; remove them before measuring another run", namespace)
+	}
 
 	totalPods := 0
 	for _, task := range cfg.Tasks {
@@ -208,7 +223,7 @@ func RunGangTest(t *testing.T, cfg VCJobConfig, jobCount int) {
 	t.Logf("Starting gang scheduling test: %d VCJobs, %d total pods", jobCount, totalPods)
 
 	start := time.Now()
-	err := CreateGangJobs(ctx, cfg, jobCount)
+	err = CreateGangJobs(ctx, cfg, jobCount)
 	if err != nil {
 		t.Fatalf("Failed to create gang jobs: %v", err)
 	}
@@ -256,36 +271,53 @@ type BenchmarkProfile struct {
 	JobTemplate VCJobConfig // The template configuration for the jobs
 }
 
-func TestBuildSubJobHyperNode6000Profile(t *testing.T) {
+func TestBuildSubJobHyperNodeProfiles(t *testing.T) {
 	dir, err := getTestFileDir()
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, err := os.ReadFile(filepath.Join(dir, "cases", "subjob-hypernode-6000.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var profile BenchmarkProfile
-	if err := yaml.Unmarshal(data, &profile); err != nil {
-		t.Fatal(err)
-	}
-	job, err := BuildVCJob(profile.JobTemplate, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if profile.Jobs != 1 || job.Spec.MinAvailable != 5000 || len(job.Spec.Tasks) != 1 {
-		t.Fatalf("unexpected job shape: jobs=%d minAvailable=%d tasks=%d", profile.Jobs, job.Spec.MinAvailable, len(job.Spec.Tasks))
-	}
-	task := job.Spec.Tasks[0]
-	if task.Replicas != 5000 || task.PartitionPolicy == nil || task.PartitionPolicy.PartitionSize != 4 || task.PartitionPolicy.TotalPartitions != 1250 {
-		t.Fatalf("unexpected partition policy: replicas=%d policy=%+v", task.Replicas, task.PartitionPolicy)
-	}
-	container := task.Template.Spec.Containers[0]
-	resource := corev1.ResourceName("example.com/npu")
-	request := container.Resources.Requests[resource]
-	limit := container.Resources.Limits[resource]
-	if request.Value() != 8 || limit.Value() != 8 {
-		t.Fatalf("unexpected NPU resources: %+v", container.Resources)
+	for _, tc := range []struct {
+		name       string
+		pods       int32
+		partitions int32
+	}{
+		{name: "subjob-hypernode-2100", pods: 2000, partitions: 500},
+		{name: "subjob-hypernode-6000", pods: 5000, partitions: 1250},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data, err := os.ReadFile(filepath.Join(dir, "cases", tc.name+".yaml"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var profile BenchmarkProfile
+			if err := yaml.Unmarshal(data, &profile); err != nil {
+				t.Fatal(err)
+			}
+			job, err := BuildVCJob(profile.JobTemplate, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if profile.Jobs != 1 || job.Spec.MinAvailable != tc.pods || len(job.Spec.Tasks) != 1 {
+				t.Fatalf("unexpected job shape: jobs=%d minAvailable=%d tasks=%d", profile.Jobs, job.Spec.MinAvailable, len(job.Spec.Tasks))
+			}
+			if topology := job.Spec.NetworkTopology; topology == nil || topology.Mode != batchv1alpha1.HardNetworkTopologyMode || topology.HighestTierAllowed == nil || *topology.HighestTierAllowed != 3 {
+				t.Fatalf("unexpected job topology: %+v", topology)
+			}
+			task := job.Spec.Tasks[0]
+			if task.Replicas != tc.pods || task.PartitionPolicy == nil || task.PartitionPolicy.PartitionSize != 4 || task.PartitionPolicy.TotalPartitions != tc.partitions {
+				t.Fatalf("unexpected partition policy: replicas=%d policy=%+v", task.Replicas, task.PartitionPolicy)
+			}
+			if topology := task.PartitionPolicy.NetworkTopology; topology == nil || topology.Mode != batchv1alpha1.HardNetworkTopologyMode || topology.HighestTierAllowed == nil || *topology.HighestTierAllowed != 2 {
+				t.Fatalf("unexpected partition topology: %+v", topology)
+			}
+			container := task.Template.Spec.Containers[0]
+			resource := corev1.ResourceName("example.com/npu")
+			request := container.Resources.Requests[resource]
+			limit := container.Resources.Limits[resource]
+			if request.Value() != 8 || limit.Value() != 8 {
+				t.Fatalf("unexpected NPU resources: %+v", container.Resources)
+			}
+		})
 	}
 }
 

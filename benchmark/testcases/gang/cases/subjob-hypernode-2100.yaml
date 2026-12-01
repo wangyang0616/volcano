@@ -1,0 +1,25 @@
+# 2100 KWOK nodes x 8 scalar NPU = 16800 cards; one 16000-card VCJob.
+# 262 full tier-1 racks plus one four-node tail rack; 32 full tier-2
+# spines plus one seven-rack tail spine; one tier-3 root.
+# Scalar NPU is for scheduler-side comparison, not device-plugin validation.
+jobs: 1
+jobTemplate:
+  name: subjob-hypernode-2100
+  minAvailable: 2000
+  queue: default
+  enableNetworkTopology: true
+  networkTopologyMode: hard
+  networkTopologyHighestTier: 3
+  tasks:
+    - name: worker
+      replicas: 2000
+      cpu: "1"
+      memory: "1Gi"
+      acceleratorResourceName: example.com/npu
+      acceleratorCount: 8
+      enablePartitionPolicy: true
+      partitionTotalPartitions: 500
+      partitionSize: 4
+      enablePartitionNetworkTopology: true
+      partitionNetworkMode: hard
+      partitionHighestTier: 2

@@ -68,6 +68,7 @@ this step when using real cluster nodes.
 | `ENABLE_TOPOLOGY` | `false` | Distribute nodes across topology domains and create HyperNode CRDs |
 | `TOPOLOGY_RACKS` | `4` | Number of rack-level domains (tier 1) |
 | `TOPOLOGY_SPINES` | `2` | Number of spine-level domains (tier 2) |
+| `NODES_PER_RACK` | ceil(nodes / racks) | Maximum nodes per rack; the last rack may be smaller |
 | `RACKS_PER_SPINE` | ceil(racks / spines) | Maximum rack members per spine; the last spine may be smaller |
 | `TOPOLOGY_ROOT_NAME` | *(empty)* | Optional tier-3 HyperNode containing all spines |
 | `KWOK_NODE_LABELS` | *(empty)* | Comma-separated `key=value` labels for all nodes (e.g. auto-discovery) |
@@ -76,8 +77,8 @@ Override example: `make create-nodes KWOK_NODE_COUNT=200 CPU_PER_NODE=64`
 
 **Topology-aware scheduling:**
 
-When `ENABLE_TOPOLOGY=true`, nodes are evenly distributed across racks and spines,
-and HyperNode CRDs are created to represent the hierarchy:
+When `ENABLE_TOPOLOGY=true`, nodes are distributed across racks and spines;
+only the last rack and spine may be smaller. HyperNode CRDs represent the hierarchy:
 
 ```
 spine-0 (tier 2)
@@ -170,14 +171,16 @@ make test-config SCENARIO=pod CONFIG=testcases/pod/cases/my-profile.yaml
 
 For details on YAML profile parameters, see `testcases/<scenario>/cases/comprehensive.yaml`.
 
-### 6000-node SubJob / HyperNode comparison
+### 2100/6000-node SubJob / HyperNode comparison
 
-`testcases/gang/cases/subjob-hypernode-6000.yaml` creates one 5000-Pod VCJob:
-1250 SubJobs of four Pods, each requesting 8 `example.com/npu`. With 6000 KWOK
-nodes of 8 scalar NPU each, it models 750 tier-1 racks of eight nodes, 93
-full tier-2 spines plus one six-rack tail spine, and one tier-3 root. The
-Job allows tier 3 and each SubJob allows up to tier 2; the scheduler may
-choose a feasible tier-1 domain first.
+Two profiles cover the requested scales. Each Pod requests 8 `example.com/npu`,
+each SubJob has four Pods, the Job allows tier 3, and each SubJob allows up to
+tier 2. Each KWOK node advertises 8 scalar NPU.
+
+| Profile | Nodes | NPU requested / available | SubJobs / Pods | Tier-1 racks | Tier-2 spines |
+|---|---:|---:|---:|---:|---:|
+| `subjob-hypernode-2100.yaml` | 2100 | 16000 / 16800 | 500 / 2000 | 263 (last has 4 nodes) | 33 (last has 7 racks) |
+| `subjob-hypernode-6000.yaml` | 6000 | 40000 / 48000 | 1250 / 5000 | 750 | 94 (last has 6 racks) |
 
 Use a dedicated benchmark cluster with Volcano built from this branch. Keep
 the node layout, actions, plugin tiers, resource limits, and scheduler QPS
@@ -187,13 +190,20 @@ existing production scheduler configuration instead of replacing its plugins.
 
 ```bash
 cd benchmark
-make create-nodes ENABLE_TOPOLOGY=true KWOK_NODE_COUNT=6000 KWOK_READY_TIMEOUT=20m \
-  TOPOLOGY_RACKS=750 TOPOLOGY_SPINES=94 RACKS_PER_SPINE=8 \
+# Choose one profile. Use a fresh dedicated cluster for each layout.
+NODE_COUNT=2100 RACK_COUNT=263 SPINE_COUNT=33 HYPERNODE_COUNT=297 \
+  PROFILE=cases/subjob-hypernode-2100.yaml
+# Or: NODE_COUNT=6000 RACK_COUNT=750 SPINE_COUNT=94 HYPERNODE_COUNT=845 \
+#       PROFILE=cases/subjob-hypernode-6000.yaml
+
+make create-nodes ENABLE_TOPOLOGY=true KWOK_NODE_COUNT="$NODE_COUNT" KWOK_READY_TIMEOUT=20m \
+  TOPOLOGY_RACKS="$RACK_COUNT" TOPOLOGY_SPINES="$SPINE_COUNT" \
+  NODES_PER_RACK=8 RACKS_PER_SPINE=8 \
   NPU_RESOURCE_NAME=example.com/npu NPUS_PER_NODE=8
-make create-hypernodes TOPOLOGY_RACKS=750 TOPOLOGY_SPINES=94 \
+make create-hypernodes TOPOLOGY_RACKS="$RACK_COUNT" TOPOLOGY_SPINES="$SPINE_COUNT" \
   RACKS_PER_SPINE=8 TOPOLOGY_ROOT_NAME=training-root
-kubectl get nodes -l type=kwok --no-headers | wc -l  # must be 6000
-kubectl get hypernodes --no-headers | wc -l        # must be 845
+test "$(kubectl get nodes -l type=kwok --no-headers | wc -l)" -eq "$NODE_COUNT"
+test "$(kubectl get hypernodes --no-headers | wc -l)" -eq "$HYPERNODE_COUNT"
 kubectl get node kwok-node-0 -o jsonpath='{.status.allocatable.example\.com/npu}'
 
 kubectl apply -f testcases/gang/config/subjob-hypernode-cache-off.yaml
@@ -201,7 +211,7 @@ kubectl rollout restart deployment/volcano-scheduler -n volcano-system
 kubectl rollout status deployment/volcano-scheduler -n volcano-system
 BENCHMARK_CREATE_TIMEOUT=15m BENCHMARK_SCHEDULE_TIMEOUT=30m \
   BENCHMARK_TEST_TIMEOUT=50m DRY_RUN=true \
-  make test-config SCENARIO=gang CONFIG=cases/subjob-hypernode-6000.yaml
+  make test-config SCENARIO=gang CONFIG="$PROFILE"
 
 # Remove the previous benchmark Job and Pods before the second run.
 make clean-vcjobs
@@ -217,12 +227,18 @@ kubectl rollout restart deployment/volcano-scheduler -n volcano-system
 kubectl rollout status deployment/volcano-scheduler -n volcano-system
 BENCHMARK_CREATE_TIMEOUT=15m BENCHMARK_SCHEDULE_TIMEOUT=30m \
   BENCHMARK_TEST_TIMEOUT=50m DRY_RUN=true \
-  make test-config SCENARIO=gang CONFIG=cases/subjob-hypernode-6000.yaml
+  make test-config SCENARIO=gang CONFIG="$PROFILE"
 ```
 
 The test log reports submission-to-scheduled and creation-to-scheduled wall
-times. These include API server, controller, and binding effects; inspect the
-scheduler's placement metrics and CPU profile to isolate scheduler work. Run
+times. Pod creation and scheduling overlap, so creation-to-scheduled is not a
+scheduler-only duration. With `DRY_RUN=true`, run `make collect-pod-latency`
+after each variant to get first-Pod-created to last-Pod-scheduled time; this
+still includes API server, controller, and binding effects. Compare the
+existing `volcano_action_scheduling_latency_milliseconds{action="allocate"}`
+metric across both variants, then use the cache domain-work counters and CPU
+profile to explain the difference. The cache-specific duration histogram is
+only emitted when caching is enabled, so it is not an off/on comparator. Run
 at least three clean repetitions per variant, alternate run order, and record
 CPU/memory limits, QPS/Burst, and peak memory. KWOK scalar resources do not
 exercise the commercial NPU device plugin or establish the 60-second target.
