@@ -661,6 +661,16 @@ func (alloc *Action) allocateForSubJobOriginal(
 	hyperNodeForJob *api.HyperNodeInfo,
 	jobHyperNodeFitErrorBaseline string,
 ) (*framework.Statement, float64) {
+	return alloc.allocateForSubJobOriginalWithCache(subJob, subJobWorksheet, hyperNodeForJob, jobHyperNodeFitErrorBaseline, nil)
+}
+
+func (alloc *Action) allocateForSubJobOriginalWithCache(
+	subJob *api.SubJobInfo,
+	subJobWorksheet *SubJobWorksheet,
+	hyperNodeForJob *api.HyperNodeInfo,
+	jobHyperNodeFitErrorBaseline string,
+	observedClass *subJobPlacementClassCache,
+) (*framework.Statement, float64) {
 	ssn := alloc.session
 	job := ssn.Jobs[subJob.Job]
 
@@ -754,6 +764,9 @@ func (alloc *Action) allocateForSubJobOriginal(
 				}
 				if alloc.buildingPlacementClass != nil {
 					alloc.buildingPlacementClass.markFit(gradient, hyperNode.Name)
+				}
+				if observedClass != nil {
+					observedClass.markFitByName(hyperNode.Name)
 				}
 			} else {
 				failedCandidateRejections = append(failedCandidateRejections, candidateRejections...)

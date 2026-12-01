@@ -339,6 +339,29 @@ func (class *subJobPlacementClassCache) markFit(gradientIndex int, name string) 
 	}
 }
 
+func (class *subJobPlacementClassCache) markUnknown(gradientIndex int, name string) {
+	if !class.valid || gradientIndex >= len(class.gradients) {
+		return
+	}
+	gradient := class.gradients[gradientIndex]
+	if entry := gradient.entries[name]; entry != nil && entry.resourceFit && entry.status == placementReusableFit {
+		bucket := gradient.scoreBuckets[entry.baseScore]
+		bucket.removeFit(name)
+		bucket.addUnknown(name)
+		entry.status = placementUnknown
+	}
+}
+
+// The original path can observe several successful domains before it chooses
+// one. Preserve those observations for later SubJobs in the same class.
+func (class *subJobPlacementClassCache) markFitByName(name string) {
+	for gradientIndex, gradient := range class.gradients {
+		if _, found := gradient.entries[name]; found {
+			class.markFit(gradientIndex, name)
+		}
+	}
+}
+
 func (cache *subJobPlacementCache) markDirty(ssn *framework.Session, stmt *framework.Statement) {
 	for _, node := range stmt.TouchedNodeNames() {
 		for _, domain := range ssn.HyperNodeIndex().DomainsForNode(node) {
@@ -424,11 +447,11 @@ func (alloc *Action) allocateForSubJob(subJob *api.SubJobInfo, worksheet *SubJob
 		return alloc.allocateForSubJobOriginal(subJob, worksheet, root, fitErrorBaseline)
 	}
 	alloc.recordSubJobDomainWork("class_lookup", "cache", 1)
-	stmt, score, handled := alloc.placeSubJobFromCache(cache, class, subJob, worksheet, root)
+	stmt, score, handled := alloc.placeSubJobFromCache(class, subJob, worksheet, root)
 	if handled {
 		return stmt, score
 	}
-	return alloc.allocateForSubJobOriginal(subJob, worksheet, root, fitErrorBaseline)
+	return alloc.allocateForSubJobOriginalWithCache(subJob, worksheet, root, fitErrorBaseline, class)
 }
 
 func (alloc *Action) disablePlacementCacheRoot(cache *subJobPlacementCache) {
@@ -446,7 +469,7 @@ func (alloc *Action) disablePlacementCacheRoot(cache *subJobPlacementCache) {
 // placeSubJobFromCache preserves gradient and score order, but stops at the
 // first successful candidate within a score bucket. A historical fit is only
 // a hint: the current Pods must still pass a real trial before it can win.
-func (alloc *Action) placeSubJobFromCache(cache *subJobPlacementCache, class *subJobPlacementClassCache, subJob *api.SubJobInfo, worksheet *SubJobWorksheet, root *api.HyperNodeInfo) (*framework.Statement, float64, bool) {
+func (alloc *Action) placeSubJobFromCache(class *subJobPlacementClassCache, subJob *api.SubJobInfo, worksheet *SubJobWorksheet, root *api.HyperNodeInfo) (*framework.Statement, float64, bool) {
 	historicalFits, domainTrials := 0, 0
 	defer func() {
 		alloc.recordSubJobDomainWork("historical_fit", "cache", historicalFits)
@@ -465,7 +488,7 @@ func (alloc *Action) placeSubJobFromCache(cache *subJobPlacementCache, class *su
 		job.JobFitErrors = jobFitErrorBefore
 	}()
 
-	for _, gradient := range class.gradients {
+	for gradientIndex, gradient := range class.gradients {
 		var winnerStmt *framework.Statement
 		var winnerWorksheet *SubJobWorksheet
 		var winnerName string
@@ -477,15 +500,19 @@ func (alloc *Action) placeSubJobFromCache(cache *subJobPlacementCache, class *su
 			if len(bucket.fit) > 0 {
 				name := bucket.fit[rand.Intn(len(bucket.fit))]
 				trialWorksheet := worksheet.Clone()
+				placementBefore := captureHyperNodePlacement(job, subJob)
+				job.ResetSubJobFitErr(subJob.UID)
 				alloc.recordSubJobDomainWork("winner_trial", "cache", 1)
 				stmt := alloc.allocateResourcesForTasks(subJob, trialWorksheet.tasks, name)
 				if alloc.fatalErr != nil {
+					restoreHyperNodePlacement(job, subJob, placementBefore)
 					return false
 				}
 				if stmt == nil || len(stmt.Operations()) == 0 {
+					restoreHyperNodePlacement(job, subJob, placementBefore)
+					class.markUnknown(gradientIndex, name)
 					alloc.recordSubJobDomainWork("winner_retry", "cache", 1)
 					alloc.recordSubJobCacheDecision("fallback", "winner_retry_failed")
-					alloc.disablePlacementCacheRoot(cache)
 					fallback = true
 					return false
 				}
@@ -504,12 +531,15 @@ func (alloc *Action) placeSubJobFromCache(cache *subJobPlacementCache, class *su
 				name := bucket.unknown[(start+i)%len(bucket.unknown)]
 				trialWorksheet := worksheet.Clone()
 				placementBefore := captureHyperNodePlacement(job, subJob)
+				job.ResetSubJobFitErr(subJob.UID)
 				domainTrials++
 				stmt := alloc.allocateResourcesForTasks(subJob, trialWorksheet.tasks, name)
 				if alloc.fatalErr != nil {
+					restoreHyperNodePlacement(job, subJob, placementBefore)
 					return false
 				}
 				if stmt != nil && len(stmt.Operations()) > 0 {
+					class.markFit(gradientIndex, name)
 					winnerName, winnerScore = name, score
 					winnerStmt, winnerWorksheet = stmt, trialWorksheet
 					return false
