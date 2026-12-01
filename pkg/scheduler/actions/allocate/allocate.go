@@ -532,8 +532,6 @@ func (alloc *Action) allocateForJob(job *api.JobInfo, jobWorksheet *JobWorksheet
 				switch {
 				case alloc.cacheDisabledRoots[job.UID].Has(hyperNode.Name):
 					alloc.recordSubJobCacheDecision("bypass", "root_disabled")
-				case !alloc.placementCachePluginsEligible():
-					alloc.recordSubJobCacheDecision("bypass", "plugin_contract")
 				case !alloc.placementCacheJobEligible(job, hyperNode):
 					alloc.recordSubJobCacheDecision("bypass", "job_policy_or_state")
 				default:

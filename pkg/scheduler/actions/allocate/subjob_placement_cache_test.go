@@ -51,24 +51,30 @@ func newSubJobCacheTestSession(t *testing.T) (*framework.Session, *api.JobInfo, 
 	return newSubJobCacheTestSessionWithOptions(t, subJobCacheTestOptions{})
 }
 
-func TestPlacementCachePluginContractChecksRegisteredHooks(t *testing.T) {
-	ssn, _, alloc, _ := newSubJobCacheTestSession(t)
-	require.True(t, alloc.placementCachePluginsEligible())
-
-	// A plugin's HyperNode hooks are enabled by default, but an unregistered
-	// callback has no effect on the placement path.
-	ssn.Tiers[0].Plugins = append(ssn.Tiers[0].Plugins, conf.PluginOption{
-		Name: "other", EnabledHyperNodeGradient: ptr.To(true), EnabledHyperNodeOrder: ptr.To(true),
+func TestSubJobPlacementCacheAllowsExtenderAndAdditionalHyperNodeHooks(t *testing.T) {
+	ssn, job, alloc, worksheet := newSubJobCacheTestSession(t)
+	ssn.Tiers[0].Plugins = append(ssn.Tiers[0].Plugins,
+		conf.PluginOption{Name: "extender"},
+		conf.PluginOption{Name: "additional-hooks", EnabledHyperNodeGradient: ptr.To(true), EnabledHyperNodeOrder: ptr.To(true)},
+	)
+	ssn.AddHyperNodeGradientForSubJobFn("additional-hooks", func(_ *api.SubJobInfo, _ *api.HyperNodeInfo, _ api.SearchPurpose) api.HyperNodeGradientResult {
+		return api.HyperNodeGradientResult{Unconstrained: true}
 	})
-	require.True(t, alloc.placementCachePluginsEligible())
-
-	ssn.AddHyperNodeOrderFn("other", func(*api.SubJobInfo, map[string][]*api.NodeInfo) (map[string]float64, error) {
-		return nil, nil
+	ssn.AddHyperNodeOrderFn("additional-hooks", func(_ *api.SubJobInfo, nodes map[string][]*api.NodeInfo) (map[string]float64, error) {
+		scores := make(map[string]float64, len(nodes))
+		for name := range nodes {
+			scores[name] = 1
+		}
+		return scores, nil
 	})
-	require.False(t, alloc.placementCachePluginsEligible())
-
-	ssn.Tiers[0].Plugins[len(ssn.Tiers[0].Plugins)-1].EnabledHyperNodeOrder = ptr.To(false)
-	require.True(t, alloc.placementCachePluginsEligible())
+	alloc.placementCacheEnable = true
+	alloc.placementMetrics = newPlacementMetricBuffer()
+	stmt := alloc.allocateForJob(job, worksheet, ssn.HyperNodes[framework.ClusterTopHyperNode])
+	require.NotNil(t, stmt)
+	require.Nil(t, alloc.fatalErr)
+	require.Positive(t, alloc.placementMetrics.decisions[placementDecisionMetric{result: "admit", reason: "root"}])
+	require.Positive(t, alloc.placementMetrics.decisions[placementDecisionMetric{result: "hit", reason: "winner_succeeded"}])
+	require.NoError(t, stmt.DiscardWithError())
 }
 
 func TestPlacementKeyIgnoresGeneratedServiceAccountVolumeNames(t *testing.T) {
@@ -203,7 +209,6 @@ func TestSubJobPlacementCacheReusesOtherGroupWithoutGradientSearch(t *testing.T)
 	root := ssn.HyperNodes[framework.ClusterTopHyperNode]
 	require.NotNil(t, root)
 	require.True(t, alloc.placementCacheJobEligible(job, root))
-	require.True(t, alloc.placementCachePluginsEligible())
 	ids := make([]api.SubJobID, 0, len(job.SubJobs))
 	for id := range job.SubJobs {
 		ids = append(ids, id)
@@ -295,7 +300,6 @@ func TestSubJobPlacementCacheMatchesOriginalScoreAndTopology(t *testing.T) {
 			ssn, job, alloc, worksheet := newSubJobCacheTestSessionWithOptions(t, test.options)
 			root := ssn.HyperNodes[framework.ClusterTopHyperNode]
 			require.True(t, alloc.placementCacheJobEligible(job, root))
-			require.True(t, alloc.placementCachePluginsEligible())
 			ids := make([]api.SubJobID, 0, len(job.SubJobs))
 			for id := range job.SubJobs {
 				ids = append(ids, id)

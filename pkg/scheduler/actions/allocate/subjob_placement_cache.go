@@ -217,26 +217,6 @@ func (alloc *Action) placementCacheJobEligible(job *api.JobInfo, root *api.Hyper
 	return true
 }
 
-func (alloc *Action) placementCachePluginsEligible() bool {
-	// These are the built-in gradient/order implementations whose per-domain
-	// score and gradient inputs are covered by the class key and domain refresh.
-	// Other plugins may read ignored Pod identity or candidate-set state.
-	for _, tier := range alloc.session.Tiers {
-		for _, plugin := range tier.Plugins {
-			if plugin.Name == "extender" {
-				return false
-			}
-			if !alloc.session.HasActiveHyperNodePlacementFn(plugin) {
-				continue
-			}
-			if plugin.Name != "network-topology-aware" && plugin.Name != "group-topology-affinity" {
-				return false
-			}
-		}
-	}
-	return true
-}
-
 type placementTaskKey struct {
 	Namespace   string
 	Role        string
