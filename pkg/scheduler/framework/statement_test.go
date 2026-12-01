@@ -301,6 +301,42 @@ func TestPipelineAutoRollbackOnError(t *testing.T) {
 			t.Errorf("expected 0 operations after rollback, got %d", len(stmt.operations))
 		}
 	})
+
+	t.Run("duplicate task keeps existing pipeline", func(t *testing.T) {
+		ssn, _, task, node := newTestSession(t)
+		if err := NewStatement(ssn).Pipeline(task, node.Name, false); err != nil {
+			t.Fatalf("setup pipeline failed: %v", err)
+		}
+		pipelinedBefore := node.Pipelined.Clone()
+		nodeTaskBefore := node.Tasks[api.PodKey(task.Pod)]
+		duplicate := task.Clone()
+		if err := NewStatement(ssn).Pipeline(duplicate, node.Name, false); err == nil {
+			t.Fatal("expected duplicate pipeline to fail")
+		}
+		if node.Tasks[api.PodKey(task.Pod)] != nodeTaskBefore {
+			t.Fatal("failed pipeline removed the pre-existing node task")
+		}
+		if !node.Pipelined.Equal(pipelinedBefore, api.Zero) {
+			t.Fatalf("failed pipeline changed node pipelined resources: got %v, want %v", node.Pipelined, pipelinedBefore)
+		}
+	})
+
+	t.Run("callback rollback failure is reported", func(t *testing.T) {
+		ssn, _, task, node := newTestSession(t)
+		cleanupFailure := errors.New("device cleanup failed")
+		ssn.AddEventHandler(&EventHandler{
+			AllocateFunc:   func(event *Event) { event.Err = errors.New("device reserve failed") },
+			DeallocateFunc: func(event *Event) { event.Err = cleanupFailure },
+		})
+		stmt := NewStatement(ssn)
+		err := stmt.Pipeline(task, node.Name, false)
+		if !errors.Is(err, ErrRollbackFailed) || !errors.Is(err, cleanupFailure) {
+			t.Fatalf("Pipeline error = %v, want rollback and cleanup errors", err)
+		}
+		if len(stmt.Operations()) != 0 || task.NodeName != "" {
+			t.Fatalf("failed pipeline left operations or task node: %d %q", len(stmt.Operations()), task.NodeName)
+		}
+	})
 }
 
 func TestAllocateAutoRollbackOnError(t *testing.T) {
@@ -568,32 +604,64 @@ func TestRecoverOperationsPreservesExistingOperationsOnFailure(t *testing.T) {
 }
 
 func TestDiscardWithErrorReportsDeallocateFailure(t *testing.T) {
-	ssn, _, task, node := newTestSession(t)
-	cleanupFailure := errors.New("device cleanup failed")
-	ssn.AddEventHandler(&EventHandler{DeallocateFunc: func(event *Event) {
-		event.Err = cleanupFailure
-	}})
-	stmt := NewStatement(ssn)
-	if err := stmt.Allocate(task, node); err != nil {
-		t.Fatalf("Allocate failed: %v", err)
-	}
-	if err := stmt.DiscardWithError(); !errors.Is(err, cleanupFailure) {
-		t.Fatalf("DiscardWithError = %v, want cleanup error", err)
-	}
-	if task.NodeName != "" || task.Pod.Spec.NodeName != "" {
-		t.Fatalf("task and Pod node fields retained after cleanup: %q %q", task.NodeName, task.Pod.Spec.NodeName)
+	for _, test := range []struct {
+		name     string
+		pipeline bool
+	}{
+		{name: "allocate"},
+		{name: "pipeline", pipeline: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			ssn, _, task, node := newTestSession(t)
+			cleanupFailure := errors.New("device cleanup failed")
+			ssn.AddEventHandler(&EventHandler{DeallocateFunc: func(event *Event) {
+				event.Err = cleanupFailure
+			}})
+			stmt := NewStatement(ssn)
+			var err error
+			if test.pipeline {
+				err = stmt.Pipeline(task, node.Name, false)
+			} else {
+				err = stmt.Allocate(task, node)
+			}
+			if err != nil {
+				t.Fatalf("placement failed: %v", err)
+			}
+			if err := stmt.DiscardWithError(); !errors.Is(err, cleanupFailure) {
+				t.Fatalf("DiscardWithError = %v, want cleanup error", err)
+			}
+			if task.NodeName != "" || task.Pod.Spec.NodeName != "" {
+				t.Fatalf("task and Pod node fields retained after cleanup: %q %q", task.NodeName, task.Pod.Spec.NodeName)
+			}
+		})
 	}
 }
 
 func TestDiscardWithErrorReportsMissingNodeTask(t *testing.T) {
-	ssn, _, task, node := newTestSession(t)
-	stmt := NewStatement(ssn)
-	if err := stmt.Allocate(task, node); err != nil {
-		t.Fatalf("Allocate failed: %v", err)
-	}
-	delete(node.Tasks, api.PodKey(task.Pod))
-	if err := stmt.DiscardWithError(); err == nil {
-		t.Fatal("expected rollback to report the missing node task")
+	for _, test := range []struct {
+		name     string
+		pipeline bool
+	}{
+		{name: "allocate"},
+		{name: "pipeline", pipeline: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			ssn, _, task, node := newTestSession(t)
+			stmt := NewStatement(ssn)
+			var err error
+			if test.pipeline {
+				err = stmt.Pipeline(task, node.Name, false)
+			} else {
+				err = stmt.Allocate(task, node)
+			}
+			if err != nil {
+				t.Fatalf("placement failed: %v", err)
+			}
+			delete(node.Tasks, api.PodKey(task.Pod))
+			if err := stmt.DiscardWithError(); err == nil {
+				t.Fatal("expected rollback to report the missing node task")
+			}
+		})
 	}
 }
 

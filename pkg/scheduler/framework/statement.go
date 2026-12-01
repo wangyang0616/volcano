@@ -166,11 +166,16 @@ func (s *Statement) unevict(reclaimee *api.TaskInfo) error {
 
 // Pipeline the task for the node
 func (s *Statement) Pipeline(task *api.TaskInfo, hostname string, evictionOccurred bool) (err error) {
+	if node := s.ssn.Nodes[hostname]; node != nil {
+		if _, occupied := node.Tasks[api.PodKey(task.Pod)]; occupied {
+			return fmt.Errorf("task %s already exists on node %s", task.UID, hostname)
+		}
+	}
 	defer func() {
 		if err == nil {
 			return
 		}
-		if rollbackErr := s.unPipeline(task); rollbackErr != nil {
+		if rollbackErr := s.unPipeline(task, false); rollbackErr != nil {
 			err = errors.Join(err, ErrRollbackFailed, rollbackErr)
 			klog.Errorf("Failed to rollback pipeline for task <%v/%v> on node <%v> in Session <%v>: %v",
 				task.Namespace, task.Name, hostname, s.ssn.UID, rollbackErr)
@@ -237,24 +242,31 @@ func (s *Statement) pipeline(task *api.TaskInfo) {
 }
 
 func (s *Statement) UnPipeline(task *api.TaskInfo) error {
-	return s.unPipeline(task)
+	return s.unPipeline(task, true)
 }
 
-func (s *Statement) unPipeline(task *api.TaskInfo) error {
+func (s *Statement) unPipeline(task *api.TaskInfo, expectedOnNode bool) error {
+	var cleanupErrors []error
 	job, found := s.ssn.Jobs[task.Job]
 	if found {
 		job.UpdateTaskStatus(task, api.Pending)
 	} else {
 		klog.Errorf("Failed to find Job <%s> in Session <%s> index when unpipeline.", task.Job, s.ssn.UID)
+		cleanupErrors = append(cleanupErrors, fmt.Errorf("job %s missing while unpipelining task %s", task.Job, task.UID))
 	}
 
 	if node, found := s.ssn.Nodes[task.NodeName]; found {
-		node.RemoveTask(task)
-		klog.V(3).Infof("After unpipelined Task <%v/%v> to Node <%v>: idle <%v>, used <%v>, releasing <%v>",
-			task.Namespace, task.Name, node.Name, node.Idle, node.Used, node.Releasing)
-	} else {
+		if pipelinedTask, exists := node.Tasks[api.PodKey(task.Pod)]; exists && pipelinedTask.UID == task.UID {
+			node.RemoveTask(task)
+			klog.V(3).Infof("After unpipelined Task <%v/%v> to Node <%v>: idle <%v>, used <%v>, releasing <%v>",
+				task.Namespace, task.Name, node.Name, node.Idle, node.Used, node.Releasing)
+		} else if expectedOnNode {
+			cleanupErrors = append(cleanupErrors, fmt.Errorf("task %s missing from node %s during pipeline rollback", task.UID, task.NodeName))
+		}
+	} else if task.NodeName != "" {
 		klog.Errorf("Failed to find Node <%s> in Session <%s> index when unpipeline.",
 			task.NodeName, s.ssn.UID)
+		cleanupErrors = append(cleanupErrors, fmt.Errorf("node %s missing while unpipelining task %s", task.NodeName, task.UID))
 	}
 
 	for _, eh := range s.ssn.eventHandlers {
@@ -263,13 +275,16 @@ func (s *Statement) unPipeline(task *api.TaskInfo) error {
 				Task: task,
 			}
 			eh.DeallocateFunc(eventInfo)
+			if eventInfo.Err != nil {
+				cleanupErrors = append(cleanupErrors, eventInfo.Err)
+			}
 		}
 	}
 	task.NodeName = ""
 	task.EvictionOccurred = false
 	task.JobAllocatedHyperNode = ""
 
-	return nil
+	return errors.Join(cleanupErrors...)
 }
 
 // Allocate the task to node
@@ -447,7 +462,7 @@ func (s *Statement) discardFrom(start int) error {
 				cleanupErrors = append(cleanupErrors, err)
 			}
 		case Pipeline:
-			err := s.unPipeline(op.task)
+			err := s.unPipeline(op.task, true)
 			if err != nil {
 				klog.Errorf("Failed to unpipeline task: %s", err.Error())
 				cleanupErrors = append(cleanupErrors, err)
