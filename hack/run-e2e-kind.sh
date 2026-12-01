@@ -59,6 +59,10 @@ export KWOK_NODE_MEMORY=${KWOK_NODE_MEMORY:-8Gi}  # 8GB
 # create kwok node
 function create-kwok-node() {
   local node_index=$1
+  local npu_capacity=""
+  if [[ "${HYPERNODE_E2E_PROFILE:-full}" == "subjob-cache" ]]; then
+    npu_capacity='    example.com/npu: "8"'
+  fi
 
   kubectl apply -f - <<EOF
 apiVersion: v1
@@ -87,10 +91,12 @@ status:
     cpu: "${KWOK_NODE_CPU}"
     memory: "${KWOK_NODE_MEMORY}"
     pods: "110"
+${npu_capacity}
   allocatable:
     cpu: "${KWOK_NODE_CPU}"
     memory: "${KWOK_NODE_MEMORY}"
     pods: "110"
+${npu_capacity}
 EOF
 }
 

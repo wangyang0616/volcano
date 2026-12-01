@@ -562,7 +562,9 @@ NTA 的节点成员访问在插件内聚合，Session 关闭时写入独立的 `
 
 仓库的 `benchmark/testcases/gang/cases/subjob-hypernode-{2100,6000}.yaml` 与 `benchmark/README.md` 已给出两个规模的 KWOK 标量资源输入、三层 HyperNode 生成方法及开关 A/B 配置。2100 节点档位申请 16000 张 NPU，500 个四 Pod SubJob；6000 节点档位申请 40000 张 NPU，1250 个四 Pod SubJob。该输入用于先确认同一调度器实现的相对收益和热点。测试程序记录提交至全部 Pod 绑定以及最后一个 Pod 创建完成至全部绑定的墙钟时间，以 `spec.nodeName` 为绑定依据；建 Pod 与调度可重叠，后一个数不能解释为纯 scheduler 耗时。`collect-pod-latency` 基于 PodScheduled 条件；若 KWOK 保留旧的 False 条件，该脚本不能用作绑定时间依据。正式验收仍须按上文采集 scheduler 内部耗时和商用设备插件数据。KWOK 节点脚本已用假 `kubectl` 验证精确生成 2100/6000 节点及其 263/750 个一层域；2100 档位另验证了 33 个二层域和一个三层根域。本地 Kind/KWOK 2100 节点场景已完成两次开关 A/B，详情见 [实测记录](hypernode-subjob-placement-cache-2100-local-ab.md)；6000 节点与真实设备集群尚未压测。
 
-小规模自动看护用例位于 `test/e2e/hypernode/subjob_placement_cache_test.go`，使用 8 个 KWOK 节点与三层 HyperNode 验证同构组的拓扑落点、缓存建类和命中，以及 Pod 反亲和声明的原路径回退。`.github/workflows/e2e_hypernode.yaml` 为它提供独立的缓存开启配置。本地 Kind v0.33.0/Kubernetes v1.34.0 已运行该专项用例，2/2 通过；正向用例观测到 1 次建类和 3 次命中，反亲和用例走原路径。社区 CI 运行结果仍待流水线确认，且小规模正确性用例不能替代上述大规模商用性能验收。
+小规模自动看护用例位于 `test/e2e/hypernode/subjob_placement_cache_test.go`，使用 8 个 KWOK 节点与三层 HyperNode。现有四条专项用例分别验证同构组的拓扑落点与缓存建类/命中、Pod 反亲和声明的原路径回退、预占 4 卡后 2 卡 Pod 的碎片化放置，以及显式 PodTopologySpread 声明的原路径回退。碎片用例使用 KWOK 节点的 `example.com/npu` 标量资源，不代表真实设备插件验证。`.github/workflows/e2e_hypernode.yaml` 为它们提供独立的缓存开启配置。本地 Kind v0.33.0/Kubernetes v1.34.0 已运行原有两条专项用例，2/2 通过；新增两条已完成编译检查，但四条用例尚未在当前实现上重新运行。社区 CI 运行结果仍待流水线确认，且小规模正确性用例不能替代上述大规模商用性能验收。
+
+缓存专项 UT 补充了八组风险场景：1/2/4/8 卡标量资源与静态碎片的开关对照、命中后重新执行动态节点评分、其他 Pod 的反向 PodAntiAffinity、第二个 Pod 失败后的资源回滚、单域评分刷新异常的原路径回退、重叠 HyperNode 的脏域标记、根域与 Job 试算隔离，以及类别数/候选域上限。现有测试使用框架内置或测试回调；默认软 PodTopologySpread 的实际 `nodeorder` 评分、真实 NPU 设备插件和商用扩展插件仍需独立验证。
 
 ## 10. 实施顺序与代码落点
 

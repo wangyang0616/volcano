@@ -61,7 +61,7 @@ var _ = Describe("SubJob placement cache", Label("subjob-placement-cache"), func
 
 		job := e2eutil.CreateJob(testCtx, subJobCacheJobSpec("cache-fit", 8, 4, nil))
 		Expect(e2eutil.WaitJobReady(testCtx, job)).To(Succeed())
-		expectSubJobCacheTopology(testCtx, job, 4)
+		expectSubJobCacheTopology(testCtx, job, 4, 2)
 
 		expectSubJobCacheDecisionIncrease(testCtx, "build", "class", buildBefore)
 		expectSubJobCacheDecisionIncrease(testCtx, "hit", "winner_succeeded", hitBefore)
@@ -82,11 +82,89 @@ var _ = Describe("SubJob placement cache", Label("subjob-placement-cache"), func
 
 		job := e2eutil.CreateJob(testCtx, subJobCacheJobSpec("cache-bypass", 4, 2, affinity))
 		Expect(e2eutil.WaitJobReady(testCtx, job)).To(Succeed())
-		expectSubJobCacheTopology(testCtx, job, 2)
+		expectSubJobCacheTopology(testCtx, job, 2, 2)
+		expectSubJobCacheDecisionIncrease(testCtx, "bypass", "job_policy_or_state", bypassBefore)
+		Expect(subJobCacheDecisionValue(testCtx, "hit", "winner_succeeded")).To(Equal(hitBefore))
+	})
+
+	It("reuses a placement class with fragmented scalar NPU capacity", func() {
+		for i := 0; i < 8; i++ {
+			node, err := testCtx.Kubeclient.CoreV1().Nodes().Get(context.TODO(), fmt.Sprintf("kwok-node-%d", i), metav1.GetOptions{})
+			Expect(err).NotTo(HaveOccurred())
+			capacity, present := node.Status.Allocatable[corev1.ResourceName("example.com/npu")]
+			Expect(present).To(BeTrue(), "node %s must expose the scalar NPU resource", node.Name)
+			Expect(capacity.Cmp(resource.MustParse("8"))).To(Equal(0))
+			createSubJobCacheFragmentPod(testCtx, i)
+		}
+		buildBefore := subJobCacheDecisionValue(testCtx, "build", "class")
+		hitBefore := subJobCacheDecisionValue(testCtx, "hit", "winner_succeeded")
+		requests := corev1.ResourceList{
+			corev1.ResourceCPU: resource.MustParse("1"), corev1.ResourceMemory: resource.MustParse("1Gi"),
+			corev1.ResourceName("example.com/npu"): resource.MustParse("2"),
+		}
+		spec := subJobCacheJobSpecWithResources("cache-fragmented", 16, 4, 4, requests, nil)
+		spec.Tasks[0].Limit = requests
+		job := e2eutil.CreateJob(testCtx, spec)
+		Expect(e2eutil.WaitJobReady(testCtx, job)).To(Succeed())
+		pods := expectSubJobCacheTopology(testCtx, job, 4, 4)
+		byNode := make(map[string]int)
+		for _, pod := range pods {
+			byNode[pod.Spec.NodeName]++
+		}
+		Expect(byNode).To(HaveLen(8), "the four preoccupied NPU cards leave room for two training Pods per node")
+		for _, count := range byNode {
+			Expect(count).To(Equal(2))
+		}
+		expectSubJobCacheDecisionIncrease(testCtx, "build", "class", buildBefore)
+		expectSubJobCacheDecisionIncrease(testCtx, "hit", "winner_succeeded", hitBefore)
+	})
+
+	It("uses the original path for an explicit Pod topology spread constraint", func() {
+		bypassBefore := subJobCacheDecisionValue(testCtx, "bypass", "job_policy_or_state")
+		hitBefore := subJobCacheDecisionValue(testCtx, "hit", "winner_succeeded")
+		spec := subJobCacheJobSpec("cache-spread-bypass", 4, 2, nil)
+		spec.Tasks[0].TopologySpreadConstraints = []corev1.TopologySpreadConstraint{{
+			MaxSkew: 1, TopologyKey: corev1.LabelHostname,
+			WhenUnsatisfiable: corev1.ScheduleAnyway,
+			LabelSelector:     &metav1.LabelSelector{MatchLabels: map[string]string{"cache-e2e": "worker"}},
+		}}
+		job := e2eutil.CreateJob(testCtx, spec)
+		Expect(e2eutil.WaitJobReady(testCtx, job)).To(Succeed())
+		expectSubJobCacheTopology(testCtx, job, 2, 2)
 		expectSubJobCacheDecisionIncrease(testCtx, "bypass", "job_policy_or_state", bypassBefore)
 		Expect(subJobCacheDecisionValue(testCtx, "hit", "winner_succeeded")).To(Equal(hitBefore))
 	})
 })
+
+func createSubJobCacheFragmentPod(testCtx *e2eutil.TestContext, nodeIndex int) {
+	requests := corev1.ResourceList{
+		corev1.ResourceCPU:                     resource.MustParse("1"),
+		corev1.ResourceName("example.com/npu"): resource.MustParse("4"),
+	}
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: fmt.Sprintf("cache-fragment-%d", nodeIndex), Namespace: testCtx.Namespace},
+		Spec: corev1.PodSpec{
+			NodeName: fmt.Sprintf("kwok-node-%d", nodeIndex),
+			Containers: []corev1.Container{{
+				Name: "hold", Image: e2eutil.DefaultBusyBoxImage, Command: []string{"sleep", "3600"},
+				Resources: corev1.ResourceRequirements{Requests: requests, Limits: requests},
+			}},
+			Tolerations: []corev1.Toleration{{
+				Key: "kwok.x-k8s.io/node", Operator: corev1.TolerationOpEqual,
+				Value: "fake", Effect: corev1.TaintEffectNoSchedule,
+			}},
+		},
+	}
+	_, err := testCtx.Kubeclient.CoreV1().Pods(testCtx.Namespace).Create(context.TODO(), pod, metav1.CreateOptions{})
+	Expect(err).NotTo(HaveOccurred())
+	Eventually(func() corev1.PodPhase {
+		current, err := testCtx.Kubeclient.CoreV1().Pods(testCtx.Namespace).Get(context.TODO(), pod.Name, metav1.GetOptions{})
+		if err != nil {
+			return ""
+		}
+		return current.Status.Phase
+	}, 2*time.Minute, 500*time.Millisecond).Should(Equal(corev1.PodRunning))
+}
 
 func setupSubJobCacheTopology(testCtx *e2eutil.TestContext) {
 	// Four two-node racks, two spines, and one root mirror the production
@@ -124,6 +202,12 @@ func setupSubJobCacheTopology(testCtx *e2eutil.TestContext) {
 }
 
 func subJobCacheJobSpec(name string, replicas, partitions int32, affinity *corev1.Affinity) *e2eutil.JobSpec {
+	return subJobCacheJobSpecWithResources(name, replicas, partitions, 2, corev1.ResourceList{
+		corev1.ResourceCPU: resource.MustParse("7"), corev1.ResourceMemory: resource.MustParse("1Gi"),
+	}, affinity)
+}
+
+func subJobCacheJobSpecWithResources(name string, replicas, partitions, partitionSize int32, requests corev1.ResourceList, affinity *corev1.Affinity) *e2eutil.JobSpec {
 	return &e2eutil.JobSpec{
 		Name: name,
 		Min:  replicas,
@@ -137,7 +221,7 @@ func subJobCacheJobSpec(name string, replicas, partitions int32, affinity *corev
 			Command:  "sleep 300",
 			Rep:      replicas,
 			Min:      replicas,
-			Req:      corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("7"), corev1.ResourceMemory: resource.MustParse("1Gi")},
+			Req:      requests,
 			Labels:   map[string]string{"cache-e2e": "worker"},
 			Affinity: affinity,
 			Tolerations: []corev1.Toleration{{
@@ -146,7 +230,7 @@ func subJobCacheJobSpec(name string, replicas, partitions int32, affinity *corev
 			}},
 			PartitionPolicy: &batchv1alpha1.PartitionPolicySpec{
 				TotalPartitions: partitions,
-				PartitionSize:   2,
+				PartitionSize:   partitionSize,
 				MinPartitions:   partitions,
 				NetworkTopology: &batchv1alpha1.NetworkTopologySpec{
 					Mode:               batchv1alpha1.HardNetworkTopologyMode,
@@ -157,9 +241,9 @@ func subJobCacheJobSpec(name string, replicas, partitions int32, affinity *corev
 	}
 }
 
-func expectSubJobCacheTopology(testCtx *e2eutil.TestContext, job *batchv1alpha1.Job, partitions int) {
+func expectSubJobCacheTopology(testCtx *e2eutil.TestContext, job *batchv1alpha1.Job, partitions, partitionSize int) []*corev1.Pod {
 	pods := e2eutil.GetTasksOfJob(testCtx, job)
-	Expect(pods).To(HaveLen(partitions * 2))
+	Expect(pods).To(HaveLen(partitions * partitionSize))
 	byPartition := make(map[string][]*corev1.Pod, partitions)
 	for _, pod := range pods {
 		Expect(pod.Spec.NodeName).NotTo(BeEmpty())
@@ -169,11 +253,14 @@ func expectSubJobCacheTopology(testCtx *e2eutil.TestContext, job *batchv1alpha1.
 	}
 	Expect(byPartition).To(HaveLen(partitions))
 	for partition, group := range byPartition {
-		Expect(group).To(HaveLen(2), "partition %s", partition)
+		Expect(group).To(HaveLen(partitionSize), "partition %s", partition)
 		firstSpine := subJobCacheSpineForNode(group[0].Spec.NodeName)
 		Expect(firstSpine).NotTo(BeEmpty(), "partition %s", partition)
-		Expect(subJobCacheSpineForNode(group[1].Spec.NodeName)).To(Equal(firstSpine), "partition %s", partition)
+		for _, pod := range group[1:] {
+			Expect(subJobCacheSpineForNode(pod.Spec.NodeName)).To(Equal(firstSpine), "partition %s", partition)
+		}
 	}
+	return pods
 }
 
 func subJobCacheSpineForNode(node string) string {
