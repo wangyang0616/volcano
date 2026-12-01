@@ -18,6 +18,10 @@
 #   TOPOLOGY_RACKS    - Number of rack-level domains (tier 1). Default: 4
 #   TOPOLOGY_SPINES   - Number of spine-level domains (tier 2). Default: 2
 #   NODES_PER_RACK    - Nodes per rack. Default: KWOK_NODE_COUNT / TOPOLOGY_RACKS
+#   RACKS_PER_SPINE   - Racks per spine. Default: ceil(TOPOLOGY_RACKS / TOPOLOGY_SPINES)
+#   NPU_RESOURCE_NAME - Optional extended resource to advertise, e.g. example.com/npu
+#   NPUS_PER_NODE     - Quantity of the extended resource per node (default: 8)
+#   KWOK_READY_TIMEOUT - Timeout for all simulated nodes to become Ready (default: 120s)
 #
 # Custom labels (optional, can be combined with ENABLE_TOPOLOGY or used standalone):
 #   KWOK_NODE_LABELS  - Comma-separated key=value pairs to add as extra labels on ALL created nodes.
@@ -46,6 +50,13 @@ require_cmd kubectl
 ENABLE_TOPOLOGY="${ENABLE_TOPOLOGY:-false}"
 TOPOLOGY_RACKS="${TOPOLOGY_RACKS:-4}"
 TOPOLOGY_SPINES="${TOPOLOGY_SPINES:-2}"
+NPU_RESOURCE_NAME="${NPU_RESOURCE_NAME:-}"
+NPUS_PER_NODE="${NPUS_PER_NODE:-8}"
+
+if [[ -n "${NPU_RESOURCE_NAME}" && ! "${NPUS_PER_NODE}" =~ ^[1-9][0-9]*$ ]]; then
+    log_error "NPUS_PER_NODE must be a positive integer"
+    exit 1
+fi
 
 # Check if KWOK is already installed
 function check_kwok_installed() {
@@ -78,6 +89,32 @@ function compute_nodes_per_rack() {
         echo "${NODES_PER_RACK}"
     else
         echo $(( KWOK_NODE_COUNT / TOPOLOGY_RACKS ))
+    fi
+}
+
+function validate_topology_layout() {
+    if [[ ! "${KWOK_NODE_COUNT}" =~ ^[1-9][0-9]*$ || ! "${TOPOLOGY_RACKS}" =~ ^[1-9][0-9]*$ || ! "${TOPOLOGY_SPINES}" =~ ^[1-9][0-9]*$ ]]; then
+        log_error "KWOK_NODE_COUNT, TOPOLOGY_RACKS and TOPOLOGY_SPINES must be positive integers"
+        exit 1
+    fi
+    if (( TOPOLOGY_RACKS > KWOK_NODE_COUNT )); then
+        log_error "TOPOLOGY_RACKS cannot exceed KWOK_NODE_COUNT"
+        exit 1
+    fi
+    if [[ -z "${NODES_PER_RACK:-}" ]] && (( KWOK_NODE_COUNT % TOPOLOGY_RACKS != 0 )); then
+        log_error "KWOK_NODE_COUNT must divide evenly into TOPOLOGY_RACKS, or set NODES_PER_RACK"
+        exit 1
+    fi
+    local nodes_per_rack
+    nodes_per_rack=$(compute_nodes_per_rack)
+    if [[ ! "${nodes_per_rack}" =~ ^[1-9][0-9]*$ ]] || (( nodes_per_rack * TOPOLOGY_RACKS != KWOK_NODE_COUNT )); then
+        log_error "NODES_PER_RACK × TOPOLOGY_RACKS must equal KWOK_NODE_COUNT"
+        exit 1
+    fi
+    RACKS_PER_SPINE="${RACKS_PER_SPINE:-$(( (TOPOLOGY_RACKS + TOPOLOGY_SPINES - 1) / TOPOLOGY_SPINES ))}"
+    if [[ ! "${RACKS_PER_SPINE}" =~ ^[1-9][0-9]*$ ]] || (( (TOPOLOGY_RACKS + RACKS_PER_SPINE - 1) / RACKS_PER_SPINE != TOPOLOGY_SPINES )); then
+        log_error "TOPOLOGY_SPINES must equal ceil(TOPOLOGY_RACKS / RACKS_PER_SPINE)"
+        exit 1
     fi
 }
 
@@ -117,6 +154,12 @@ function create_single_node() {
     # Append custom labels from KWOK_NODE_LABELS
     extra_labels="${extra_labels}${CUSTOM_LABEL_YAML}"
 
+    local npu_resource=""
+    if [[ -n "${NPU_RESOURCE_NAME}" ]]; then
+        npu_resource="
+    ${NPU_RESOURCE_NAME}: \"${NPUS_PER_NODE}\""
+    fi
+
     cat <<EOF
 apiVersion: v1
 kind: Node
@@ -143,11 +186,11 @@ status:
   allocatable:
     cpu: "${CPU_PER_NODE}"
     memory: "${MEMORY_PER_NODE}"
-    pods: "110"
+    pods: "110"${npu_resource}
   capacity:
     cpu: "${CPU_PER_NODE}"
     memory: "${MEMORY_PER_NODE}"
-    pods: "110"
+    pods: "110"${npu_resource}
   conditions:
     - type: Ready
       status: "True"
@@ -177,12 +220,12 @@ function create_kwok_nodes_flat() {
 
 # Create KWOK nodes distributed across topology domains
 function create_kwok_nodes_with_topology() {
+    validate_topology_layout
     local nodes_per_rack
     nodes_per_rack=$(compute_nodes_per_rack)
-    local racks_per_spine=$(( TOPOLOGY_RACKS / TOPOLOGY_SPINES ))
     local total_nodes=$(( nodes_per_rack * TOPOLOGY_RACKS ))
 
-    log_info "Creating ${total_nodes} KWOK nodes with topology: ${TOPOLOGY_SPINES} spines × ${racks_per_spine} racks/spine × ${nodes_per_rack} nodes/rack"
+    log_info "Creating ${total_nodes} KWOK nodes with topology: ${TOPOLOGY_RACKS} racks, ${TOPOLOGY_SPINES} spines (up to ${RACKS_PER_SPINE} racks/spine), ${nodes_per_rack} nodes/rack"
 
     local existing_nodes
     existing_nodes=$(kubectl get nodes -l type=kwok --no-headers 2>/dev/null | wc -l | tr -d ' ')
@@ -192,14 +235,12 @@ function create_kwok_nodes_with_topology() {
     fi
 
     local node_idx=0
-    for spine in $(seq 0 $((TOPOLOGY_SPINES - 1))); do
-        for rack_in_spine in $(seq 0 $((racks_per_spine - 1))); do
-            local rack_idx=$(( spine * racks_per_spine + rack_in_spine ))
-            for _ in $(seq 1 "${nodes_per_rack}"); do
-                create_single_node "${node_idx}" "rack-${rack_idx}" "spine-${spine}"
-                echo "---"
-                node_idx=$((node_idx + 1))
-            done
+    for ((rack_idx = 0; rack_idx < TOPOLOGY_RACKS; rack_idx++)); do
+        local spine=$(( rack_idx / RACKS_PER_SPINE ))
+        for ((node_in_rack = 0; node_in_rack < nodes_per_rack; node_in_rack++)); do
+            create_single_node "${node_idx}" "rack-${rack_idx}" "spine-${spine}"
+            echo "---"
+            node_idx=$((node_idx + 1))
         done
     done | kubectl apply -f -
 
@@ -212,11 +253,11 @@ install_kwok_if_needed
 if [[ "${ENABLE_TOPOLOGY}" == "true" ]]; then
     create_kwok_nodes_with_topology
     log_info "Waiting for all KWOK nodes to be ready..."
-    kubectl wait --for=condition=Ready node -l type=kwok --timeout=120s
+    kubectl wait --for=condition=Ready node -l type=kwok --timeout="${KWOK_READY_TIMEOUT:-120s}"
 else
     create_kwok_nodes_flat
     log_info "Waiting for all KWOK nodes to be ready..."
-    kubectl wait --for=condition=Ready node -l type=kwok --timeout=120s
+    kubectl wait --for=condition=Ready node -l type=kwok --timeout="${KWOK_READY_TIMEOUT:-120s}"
 fi
 
 local_node_count=$(kubectl get nodes -l type=kwok --no-headers | wc -l | tr -d ' ')

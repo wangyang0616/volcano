@@ -244,9 +244,9 @@ capacity 的 `Allocatable` 可在 `Statement` 外写入预留缓存，
 4. 核对商用 NPU 插件的能力与失效条件，再逐步扩大
    可使用缓存的配置范围。
 
-曾讨论过实验性的“成功域试放缓存”，但当前检出分支
-未包含其实现；单独缓存成功结论仍对全部域计算梯度、
-资源粗过滤和评分，不能代表本提案已经实现。详细的
+当前开发分支已实现默认关闭的 SubJob 放置缓存、变化域刷新和
+分数索引；这与仅缓存成功域试放结论的早期实验不同。
+商用 NPU 插件契约与大规模性能尚未验收。详细的
 域状态边界、增量更新、事务回退及 NTA 回调反向索引见
 [实现设计](hypernode-subjob-placement-result-cache.md)。
 
@@ -267,10 +267,10 @@ capacity 的 `Allocatable` 可在 `Statement` 外写入预留缓存，
 至少三次不带 pprof 的计时，另做 CPU profile。
 报告 Pod 创建完成到全部绑定耗时、完整试放次数、
 独立的 HyperNode 评分次数、缓存适用率、回退率
-及调度器 CPU/内存。新增低基数 `attempts_total`、
-`winner_total`、`domain_work_total`、阶段耗时 Histogram
-及活动条目 Gauge，区分缓存路径完成、历史候选复验成功
-与真实减少的域试放；完整名称及统计口径见补充设计文档。
+及调度器 CPU/内存。当前实现记录低基数准入/命中/回退、
+域工作量 Counter，以及启用缓存时每次 allocate action 的
+总耗时 Histogram；计数在 action 结束时批量写入，避免
+逐 SubJob 更新指标。完整名称及统计口径见补充设计文档。
 KWOK 的标量 NPU 结果须再由
 商用设备插件路径验证。
 

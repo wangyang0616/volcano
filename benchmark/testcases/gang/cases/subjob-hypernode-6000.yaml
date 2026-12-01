@@ -1,0 +1,24 @@
+# 6000 KWOK nodes x 8 scalar NPU; 750 tier-1 racks, 94 tier-2 spines,
+# one tier-3 root. 93 spines contain 8 racks; the last contains 6.
+# Scalar NPU is for scheduler-side comparison, not device-plugin validation.
+jobs: 1
+jobTemplate:
+  name: subjob-hypernode-6000
+  minAvailable: 5000
+  queue: default
+  enableNetworkTopology: true
+  networkTopologyMode: hard
+  networkTopologyHighestTier: 3
+  tasks:
+    - name: worker
+      replicas: 5000
+      cpu: "1"
+      memory: "1Gi"
+      acceleratorResourceName: example.com/npu
+      acceleratorCount: 8
+      enablePartitionPolicy: true
+      partitionTotalPartitions: 1250
+      partitionSize: 4
+      enablePartitionNetworkTopology: true
+      partitionNetworkMode: hard
+      partitionHighestTier: 2

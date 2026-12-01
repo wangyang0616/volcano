@@ -61,10 +61,15 @@ this step when using real cluster nodes.
 | `KWOK_NODE_COUNT` | `100` | Number of simulated nodes |
 | `CPU_PER_NODE` | `32` | CPU capacity per node |
 | `MEMORY_PER_NODE` | `256Gi` | Memory capacity per node |
+| `NPU_RESOURCE_NAME` | *(empty)* | Optional scalar extended resource advertised by KWOK nodes |
+| `NPUS_PER_NODE` | `8` | Quantity of that resource per node |
+| `KWOK_READY_TIMEOUT` | `120s` | Timeout for all KWOK nodes to become Ready |
 | `KWOK_VERSION` | `v0.7.0` | KWOK controller version |
 | `ENABLE_TOPOLOGY` | `false` | Distribute nodes across topology domains and create HyperNode CRDs |
 | `TOPOLOGY_RACKS` | `4` | Number of rack-level domains (tier 1) |
 | `TOPOLOGY_SPINES` | `2` | Number of spine-level domains (tier 2) |
+| `RACKS_PER_SPINE` | ceil(racks / spines) | Maximum rack members per spine; the last spine may be smaller |
+| `TOPOLOGY_ROOT_NAME` | *(empty)* | Optional tier-3 HyperNode containing all spines |
 | `KWOK_NODE_LABELS` | *(empty)* | Comma-separated `key=value` labels for all nodes (e.g. auto-discovery) |
 
 Override example: `make create-nodes KWOK_NODE_COUNT=200 CPU_PER_NODE=64`
@@ -164,6 +169,63 @@ make test-config SCENARIO=pod CONFIG=testcases/pod/cases/my-profile.yaml
 ```
 
 For details on YAML profile parameters, see `testcases/<scenario>/cases/comprehensive.yaml`.
+
+### 6000-node SubJob / HyperNode comparison
+
+`testcases/gang/cases/subjob-hypernode-6000.yaml` creates one 5000-Pod VCJob:
+1250 SubJobs of four Pods, each requesting 8 `example.com/npu`. With 6000 KWOK
+nodes of 8 scalar NPU each, it models 750 tier-1 racks of eight nodes, 93
+full tier-2 spines plus one six-rack tail spine, and one tier-3 root. The
+Job allows tier 3 and each SubJob allows up to tier 2; the scheduler may
+choose a feasible tier-1 domain first.
+
+Use a dedicated benchmark cluster with Volcano built from this branch. Keep
+the node layout, actions, plugin tiers, resource limits, and scheduler QPS
+identical for both runs. The sample scheduler ConfigMaps differ only in
+`subjobPlacementCacheEnable`; for commercial tests, add that flag to the
+existing production scheduler configuration instead of replacing its plugins.
+
+```bash
+cd benchmark
+make create-nodes ENABLE_TOPOLOGY=true KWOK_NODE_COUNT=6000 KWOK_READY_TIMEOUT=20m \
+  TOPOLOGY_RACKS=750 TOPOLOGY_SPINES=94 RACKS_PER_SPINE=8 \
+  NPU_RESOURCE_NAME=example.com/npu NPUS_PER_NODE=8
+make create-hypernodes TOPOLOGY_RACKS=750 TOPOLOGY_SPINES=94 \
+  RACKS_PER_SPINE=8 TOPOLOGY_ROOT_NAME=training-root
+kubectl get nodes -l type=kwok --no-headers | wc -l  # must be 6000
+kubectl get hypernodes --no-headers | wc -l        # must be 845
+kubectl get node kwok-node-0 -o jsonpath='{.status.allocatable.example\.com/npu}'
+
+kubectl apply -f testcases/gang/config/subjob-hypernode-cache-off.yaml
+kubectl rollout restart deployment/volcano-scheduler -n volcano-system
+kubectl rollout status deployment/volcano-scheduler -n volcano-system
+BENCHMARK_CREATE_TIMEOUT=15m BENCHMARK_SCHEDULE_TIMEOUT=30m \
+  BENCHMARK_TEST_TIMEOUT=50m DRY_RUN=true \
+  make test-config SCENARIO=gang CONFIG=cases/subjob-hypernode-6000.yaml
+
+# Remove the previous benchmark Job and Pods before the second run.
+make clean-vcjobs
+for i in $(seq 1 120); do
+  remaining=$(kubectl get pods -n default -l volcano.sh/benchmark=true \
+    --no-headers 2>/dev/null | wc -l)
+  [ "$remaining" -eq 0 ] && break
+  sleep 5
+done
+test "$remaining" -eq 0
+kubectl apply -f testcases/gang/config/subjob-hypernode-cache-on.yaml
+kubectl rollout restart deployment/volcano-scheduler -n volcano-system
+kubectl rollout status deployment/volcano-scheduler -n volcano-system
+BENCHMARK_CREATE_TIMEOUT=15m BENCHMARK_SCHEDULE_TIMEOUT=30m \
+  BENCHMARK_TEST_TIMEOUT=50m DRY_RUN=true \
+  make test-config SCENARIO=gang CONFIG=cases/subjob-hypernode-6000.yaml
+```
+
+The test log reports submission-to-scheduled and creation-to-scheduled wall
+times. These include API server, controller, and binding effects; inspect the
+scheduler's placement metrics and CPU profile to isolate scheduler work. Run
+at least three clean repetitions per variant, alternate run order, and record
+CPU/memory limits, QPS/Burst, and peak memory. KWOK scalar resources do not
+exercise the commercial NPU device plugin or establish the 60-second target.
 
 #### 7. View Results
 

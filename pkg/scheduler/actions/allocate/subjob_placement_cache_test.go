@@ -24,6 +24,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/utils/ptr"
 
@@ -32,29 +33,81 @@ import (
 	"volcano.sh/volcano/pkg/scheduler/cache"
 	"volcano.sh/volcano/pkg/scheduler/conf"
 	"volcano.sh/volcano/pkg/scheduler/framework"
+	grouptopologyaffinity "volcano.sh/volcano/pkg/scheduler/plugins/group-topology-affinity"
 	networktopologyaware "volcano.sh/volcano/pkg/scheduler/plugins/network-topology-aware"
 	tasktopology "volcano.sh/volcano/pkg/scheduler/plugins/task-topology"
 	"volcano.sh/volcano/pkg/scheduler/util"
 )
 
+type subJobCacheTestOptions struct {
+	jobMode      schedulingv1beta1.NetworkTopologyMode
+	subJobMode   schedulingv1beta1.NetworkTopologyMode
+	cpuPerNode   string
+	domainCount  int
+	antiAffinity string
+}
+
 func newSubJobCacheTestSession(t *testing.T) (*framework.Session, *api.JobInfo, *Action, *JobWorksheet) {
+	return newSubJobCacheTestSessionWithOptions(t, subJobCacheTestOptions{})
+}
+
+func newSubJobCacheTestSessionWithOptions(t *testing.T, options subJobCacheTestOptions) (*framework.Session, *api.JobInfo, *Action, *JobWorksheet) {
 	t.Helper()
-	sc, tiers := newPlacementAllocationCache(t, 2, 0)
+	if options.jobMode == "" {
+		options.jobMode = schedulingv1beta1.HardNetworkTopologyMode
+	}
+	if options.subJobMode == "" {
+		options.subJobMode = schedulingv1beta1.HardNetworkTopologyMode
+	}
+	if options.cpuPerNode == "" {
+		options.cpuPerNode = "2"
+	}
+	if options.domainCount == 0 {
+		options.domainCount = 2
+	}
+	sc, tiers := newPlacementAllocationCache(t, options.domainCount, 0)
 	t.Cleanup(func() { cache.ShutdownMockSchedulerCache(sc) })
-	for i := 0; i < 2; i++ {
-		node := util.BuildNode(fmt.Sprintf("node-%d", i), api.BuildResourceList("2", "4Gi", api.ScalarResource{Name: "pods", Value: "20"}), nil)
+	for i := 0; i < options.domainCount; i++ {
+		node := util.BuildNode(fmt.Sprintf("node-%d", i), api.BuildResourceList(options.cpuPerNode, "4Gi", api.ScalarResource{Name: "pods", Value: "20"}), nil)
 		require.NoError(t, sc.AddOrUpdateNode(node))
 	}
 	pg := util.BuildPodGroup("peer", "ns", "q", 4, nil, schedulingv1beta1.PodGroupInqueue)
 	pg.Spec.NetworkTopology = &schedulingv1beta1.NetworkTopologySpec{
-		Mode: schedulingv1beta1.HardNetworkTopologyMode, HighestTierAllowed: ptr.To(2),
+		Mode: options.jobMode, HighestTierAllowed: ptr.To(2),
 	}
 	pg.Spec.SubGroupPolicy = []schedulingv1beta1.SubGroupPolicySpec{{
 		Name: "workers", MatchLabelKeys: []string{"partition"}, SubGroupSize: ptr.To(int32(2)),
 		MinSubGroups: ptr.To(int32(2)), NetworkTopology: &schedulingv1beta1.NetworkTopologySpec{
-			Mode: schedulingv1beta1.HardNetworkTopologyMode, HighestTierAllowed: ptr.To(1),
+			Mode: options.subJobMode, HighestTierAllowed: ptr.To(1),
 		},
 	}}
+	if options.antiAffinity != "" {
+		selected := util.BuildPodGroup("selected", "ns", "q", 1, nil, schedulingv1beta1.PodGroupRunning)
+		selected.Labels = map[string]string{"app": "selected"}
+		sc.AddPodGroupV1beta1(selected)
+		sc.AddPod(util.BuildPod("ns", "selected", "node-0", corev1.PodRunning,
+			api.BuildResourceList("1", "1Mi"), "selected", nil, nil))
+		term := schedulingv1beta1.PodGroupAffinityTerm{
+			TopologyTier:     ptr.To(int32(1)),
+			PodGroupSelector: &metav1.LabelSelector{MatchLabels: selected.Labels},
+			Weight:           100,
+		}
+		antiAffinity := &schedulingv1beta1.PodGroupAntiAffinity{}
+		switch options.antiAffinity {
+		case "required":
+			antiAffinity.Required = []schedulingv1beta1.PodGroupAffinityTerm{term}
+		case "preferred":
+			antiAffinity.Preferred = []schedulingv1beta1.PodGroupAffinityTerm{term}
+		default:
+			t.Fatalf("unknown anti-affinity mode %q", options.antiAffinity)
+		}
+		pg.Spec.TopologyAffinity = &schedulingv1beta1.TopologyAffinitySpec{PodGroupAntiAffinity: antiAffinity}
+		framework.RegisterPluginBuilder(grouptopologyaffinity.PluginName, grouptopologyaffinity.New)
+		tiers[0].Plugins = append(tiers[0].Plugins, conf.PluginOption{
+			Name:                     grouptopologyaffinity.PluginName,
+			EnabledHyperNodeGradient: ptr.To(true), EnabledHyperNodeOrder: ptr.To(true),
+		})
+	}
 	sc.AddPodGroupV1beta1(pg)
 	for i := 0; i < 4; i++ {
 		pod := util.BuildPod("ns", fmt.Sprintf("worker-%d", i), "", corev1.PodPending,
@@ -65,12 +118,17 @@ func newSubJobCacheTestSession(t *testing.T) (*framework.Session, *api.JobInfo, 
 	}
 	ready := &atomic.Bool{}
 	ready.Store(true)
-	sc.HyperNodesInfo = api.NewHyperNodesInfoWithCache(api.HyperNodeInfoMap{
-		"domain-a": newPlacementTestHyperNode("domain-a", 1, ""),
-		"domain-b": newPlacementTestHyperNode("domain-b", 1, ""),
-	}, map[int]sets.Set[string]{1: sets.New("domain-a", "domain-b")}, map[string]sets.Set[string]{
-		"domain-a": sets.New("node-0"), "domain-b": sets.New("node-1"),
-	}, ready)
+	hyperNodes := make(api.HyperNodeInfoMap)
+	domainsAtTier := sets.New[string]()
+	members := make(map[string]sets.Set[string])
+	for i := 0; i < options.domainCount; i++ {
+		name := fmt.Sprintf("domain-%c", 'a'+i)
+		hyperNodes[name] = newPlacementTestHyperNode(name, 1, "")
+		domainsAtTier.Insert(name)
+		members[name] = sets.New(fmt.Sprintf("node-%d", i))
+	}
+	sc.HyperNodesInfo = api.NewHyperNodesInfoWithCache(hyperNodes,
+		map[int]sets.Set[string]{1: domainsAtTier}, members, ready)
 	framework.RegisterPluginBuilder(networktopologyaware.PluginName, networktopologyaware.New)
 	tiers[0].Plugins = append(tiers[0].Plugins, conf.PluginOption{
 		Name:                     networktopologyaware.PluginName,
@@ -165,6 +223,79 @@ func TestSubJobPlacementCacheStopsAfterFirstSuccessfulUnknown(t *testing.T) {
 	require.NoError(t, secondStmt.DiscardWithError())
 }
 
+func TestSubJobPlacementCacheMatchesOriginalScoreAndTopology(t *testing.T) {
+	tests := []struct {
+		name          string
+		options       subJobCacheTestOptions
+		reuseDirtyFit bool
+	}{
+		{name: "hard job and subgroup"},
+		{name: "higher-score changed domain", options: subJobCacheTestOptions{cpuPerNode: "4"}, reuseDirtyFit: true},
+		{name: "soft job", options: subJobCacheTestOptions{jobMode: schedulingv1beta1.SoftNetworkTopologyMode}},
+		{name: "soft subgroup", options: subJobCacheTestOptions{subJobMode: schedulingv1beta1.SoftNetworkTopologyMode}},
+		{name: "soft job and subgroup", options: subJobCacheTestOptions{jobMode: schedulingv1beta1.SoftNetworkTopologyMode, subJobMode: schedulingv1beta1.SoftNetworkTopologyMode}},
+		{name: "required PodGroup anti-affinity", options: subJobCacheTestOptions{cpuPerNode: "4", antiAffinity: "required"}},
+		{name: "preferred PodGroup anti-affinity", options: subJobCacheTestOptions{cpuPerNode: "4", antiAffinity: "preferred"}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			ssn, job, alloc, worksheet := newSubJobCacheTestSessionWithOptions(t, test.options)
+			root := ssn.HyperNodes[framework.ClusterTopHyperNode]
+			require.True(t, alloc.placementCacheJobEligible(job, root))
+			require.True(t, alloc.placementCachePluginsEligible())
+			ids := make([]api.SubJobID, 0, len(job.SubJobs))
+			for id := range job.SubJobs {
+				ids = append(ids, id)
+			}
+			sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+			first, second := job.SubJobs[ids[0]], job.SubJobs[ids[1]]
+			firstHard, _ := first.IsHardTopologyMode()
+			secondHard, _ := second.IsHardTopologyMode()
+			require.True(t, firstHard, "Session must convert Soft topology before cache admission")
+			require.True(t, secondHard, "Session must convert Soft topology before cache admission")
+
+			alloc.placementMetrics = newPlacementMetricBuffer()
+			placementCache := newSubJobPlacementCache(job.UID, root.Name)
+			alloc.placementCache = placementCache
+			firstStmt, _ := alloc.allocateForSubJob(first, worksheet.subJobWorksheets[ids[0]], root, "")
+			require.NotNil(t, firstStmt)
+			require.Len(t, placementCache.classes, 1)
+			placementCache.markDirty(ssn, firstStmt)
+
+			placementBefore := captureHyperNodePlacement(job, second)
+			idleBefore := make(map[string]*api.Resource, len(ssn.Nodes))
+			for name, node := range ssn.Nodes {
+				idleBefore[name] = node.Idle.Clone()
+			}
+			cachedStmt, cachedScore := alloc.allocateForSubJob(second, worksheet.subJobWorksheets[ids[1]].Clone(), root, "")
+			require.NotNil(t, cachedStmt)
+			require.Len(t, cachedStmt.Operations(), 2)
+			require.Equal(t, 1, alloc.placementMetrics.decisions[placementDecisionMetric{result: "hit", reason: "winner_succeeded"}])
+			cachedDomain := second.AllocatedHyperNode
+			require.NotEmpty(t, cachedDomain)
+			if test.reuseDirtyFit {
+				require.Equal(t, first.AllocatedHyperNode, cachedDomain,
+					"a changed domain with a strictly higher score must be tried before an untouched historical fit")
+			}
+			require.NoError(t, cachedStmt.DiscardWithError())
+			restoreHyperNodePlacement(job, second, placementBefore)
+			for name, node := range ssn.Nodes {
+				require.True(t, idleBefore[name].Equal(node.Idle, api.Zero), "cache trial left resource changes on %s", name)
+			}
+
+			originalStmt, originalScore := alloc.allocateForSubJobOriginal(second, worksheet.subJobWorksheets[ids[1]].Clone(), root, "")
+			require.NotNil(t, originalStmt)
+			require.Equal(t, originalScore, cachedScore, "cached score must match a complete original search")
+			if test.options.antiAffinity != "" {
+				require.Equal(t, second.AllocatedHyperNode, cachedDomain)
+				require.Equal(t, "domain-b", cachedDomain, "PodGroup anti-affinity must avoid the occupied domain")
+			}
+			require.NoError(t, originalStmt.DiscardWithError())
+			require.NoError(t, firstStmt.DiscardWithError())
+		})
+	}
+}
+
 func TestSubJobPlacementCacheRejectsExplicitSpread(t *testing.T) {
 	ssn, job, alloc, _ := newSubJobCacheTestSession(t)
 	root := ssn.HyperNodes[framework.ClusterTopHyperNode]
@@ -257,6 +388,57 @@ func TestSubJobPlacementCacheDisablesCurrentRootAfterWinnerRetryFails(t *testing
 	require.Nil(t, alloc.fatalErr)
 	require.Nil(t, alloc.placementCache)
 	require.True(t, alloc.cacheDisabledRoots[job.UID].Has(root.Name))
+	require.NoError(t, firstStmt.DiscardWithError())
+}
+
+func TestSubJobPlacementCacheFallbackFindsPreviouslyUnknownDomain(t *testing.T) {
+	ssn, job, alloc, worksheet := newSubJobCacheTestSessionWithOptions(t, subJobCacheTestOptions{domainCount: 3})
+	root := ssn.HyperNodes[framework.ClusterTopHyperNode]
+	ids := make([]api.SubJobID, 0, len(job.SubJobs))
+	for id := range job.SubJobs {
+		ids = append(ids, id)
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	first, second := job.SubJobs[ids[0]], job.SubJobs[ids[1]]
+	ssn.Tiers[0].Plugins = append(ssn.Tiers[0].Plugins, conf.PluginOption{
+		Name: "cache-test-filter", EnabledPredicate: ptr.To(true),
+	})
+	rejectedForSecond := ""
+	ssn.AddPredicateFn("cache-test-filter", func(task *api.TaskInfo, node *api.NodeInfo) error {
+		if task.Pod.Labels["partition"] == "0" && node.Name == "node-2" {
+			return fmt.Errorf("first group cannot use %s", node.Name)
+		}
+		if task.Pod.Labels["partition"] == "1" && node.Name == rejectedForSecond {
+			return fmt.Errorf("second group cannot use %s", node.Name)
+		}
+		return nil
+	})
+	placementCache := newSubJobPlacementCache(job.UID, root.Name)
+	alloc.placementCache = placementCache
+	firstStmt, _ := alloc.allocateForSubJob(first, worksheet.subJobWorksheets[ids[0]], root, "")
+	require.NotNil(t, firstStmt)
+	require.NotEqual(t, "domain-c", first.AllocatedHyperNode)
+	placementCache.markDirty(ssn, firstStmt)
+	if first.AllocatedHyperNode == "domain-a" {
+		rejectedForSecond = "node-1"
+	} else {
+		rejectedForSecond = "node-0"
+	}
+
+	placementBefore := captureHyperNodePlacement(job, second)
+	cachedStmt, cachedScore := alloc.allocateForSubJob(second, worksheet.subJobWorksheets[ids[1]].Clone(), root, "")
+	require.NotNil(t, cachedStmt, "fallback should find the domain rejected only for the first group")
+	require.Equal(t, "domain-c", second.AllocatedHyperNode)
+	require.Nil(t, alloc.placementCache)
+	require.True(t, alloc.cacheDisabledRoots[job.UID].Has(root.Name))
+	require.NoError(t, cachedStmt.DiscardWithError())
+	restoreHyperNodePlacement(job, second, placementBefore)
+
+	originalStmt, originalScore := alloc.allocateForSubJobOriginal(second, worksheet.subJobWorksheets[ids[1]].Clone(), root, "")
+	require.NotNil(t, originalStmt)
+	require.Equal(t, "domain-c", second.AllocatedHyperNode)
+	require.Equal(t, originalScore, cachedScore)
+	require.NoError(t, originalStmt.DiscardWithError())
 	require.NoError(t, firstStmt.DiscardWithError())
 }
 

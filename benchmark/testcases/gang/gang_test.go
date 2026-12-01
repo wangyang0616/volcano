@@ -27,6 +27,7 @@ import (
 	"text/template"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/util/workqueue"
 	"sigs.k8s.io/yaml"
@@ -53,12 +54,14 @@ type VCJobConfig struct {
 
 // TaskConfig defines the configuration for a single Task within a VCJob.
 type TaskConfig struct {
-	Name     string
-	Replicas int32
-	Image    string   // default: busybox:1.36
-	Command  []string // default: ["/bin/sh", "-c", "sleep 30"]
-	CPU      string
-	Memory   string
+	Name                    string
+	Replicas                int32
+	Image                   string   // default: busybox:1.36
+	Command                 []string // default: ["/bin/sh", "-c", "sleep 30"]
+	CPU                     string
+	Memory                  string
+	AcceleratorResourceName string // optional extended resource, e.g. example.com/npu
+	AcceleratorCount        int32
 
 	// Task-level Partition Policy
 	EnablePartitionPolicy    bool
@@ -115,6 +118,11 @@ func withDefaultConfig(data *jobTemplateData) {
 
 // BuildVCJob constructs a Volcano Job from the vcjob-template.yaml file.
 func BuildVCJob(cfg VCJobConfig, index uint64) (*batchv1alpha1.Job, error) {
+	for _, task := range cfg.Tasks {
+		if (task.AcceleratorResourceName == "") != (task.AcceleratorCount == 0) || task.AcceleratorCount < 0 {
+			return nil, fmt.Errorf("task %q must set both acceleratorResourceName and a positive acceleratorCount", task.Name)
+		}
+	}
 	scenarioDir, err := getTestFileDir()
 	if err != nil {
 		return nil, fmt.Errorf("failed to get test file directory: %v", err)
@@ -199,33 +207,86 @@ func RunGangTest(t *testing.T, cfg VCJobConfig, jobCount int) {
 
 	t.Logf("Starting gang scheduling test: %d VCJobs, %d total pods", jobCount, totalPods)
 
+	start := time.Now()
 	err := CreateGangJobs(ctx, cfg, jobCount)
 	if err != nil {
 		t.Fatalf("Failed to create gang jobs: %v", err)
 	}
 	t.Logf("Submitted %d VCJobs", jobCount)
+	submittedAt := time.Now()
 
 	// Wait for all pods to be created by job controller
 	t.Log("Waiting for all pods to be created in API server...")
-	if err = util.WaitForPodsCreated(ctx, namespace, totalPods, 5*time.Minute); err != nil {
+	createTimeout := benchmarkTimeout(t, "BENCHMARK_CREATE_TIMEOUT", 5*time.Minute)
+	if err = util.WaitForPodsCreated(ctx, namespace, totalPods, createTimeout); err != nil {
 		t.Fatalf("Pods creation timeout (expected %d): %v", totalPods, err)
 	}
+	createdAt := time.Now()
 
 	// Wait for scheduler to schedule all pods
 	t.Log("Waiting for all pods to be scheduled...")
-	if err = util.WaitForPodsScheduled(ctx, namespace, totalPods, 10*time.Minute); err != nil {
+	scheduleTimeout := benchmarkTimeout(t, "BENCHMARK_SCHEDULE_TIMEOUT", 10*time.Minute)
+	if err = util.WaitForPodsScheduled(ctx, namespace, totalPods, scheduleTimeout); err != nil {
 		t.Fatalf("Pods scheduling timeout: %v", err)
 	}
+	scheduledAt := time.Now()
 
 	t.Logf("=== Results ===")
 	t.Logf("Total VCJobs: %d, Total pods: %d", jobCount, totalPods)
+	t.Logf("Submit-to-scheduled: %s; submission: %s; submission-to-created: %s; created-to-scheduled: %s", scheduledAt.Sub(start), submittedAt.Sub(start), createdAt.Sub(submittedAt), scheduledAt.Sub(createdAt))
 	t.Logf("Test finished. Latency metrics available via audit-exporter.")
+}
+
+func benchmarkTimeout(t *testing.T, variable string, fallback time.Duration) time.Duration {
+	t.Helper()
+	value := os.Getenv(variable)
+	if value == "" {
+		return fallback
+	}
+	timeout, err := time.ParseDuration(value)
+	if err != nil || timeout <= 0 {
+		t.Fatalf("%s must be a positive Go duration, got %q", variable, value)
+	}
+	return timeout
 }
 
 // BenchmarkProfile defines the structure of the YAML configuration for gang scheduling benchmarks.
 type BenchmarkProfile struct {
 	Jobs        int         // How many jobs to create
 	JobTemplate VCJobConfig // The template configuration for the jobs
+}
+
+func TestBuildSubJobHyperNode6000Profile(t *testing.T) {
+	dir, err := getTestFileDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "cases", "subjob-hypernode-6000.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var profile BenchmarkProfile
+	if err := yaml.Unmarshal(data, &profile); err != nil {
+		t.Fatal(err)
+	}
+	job, err := BuildVCJob(profile.JobTemplate, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if profile.Jobs != 1 || job.Spec.MinAvailable != 5000 || len(job.Spec.Tasks) != 1 {
+		t.Fatalf("unexpected job shape: jobs=%d minAvailable=%d tasks=%d", profile.Jobs, job.Spec.MinAvailable, len(job.Spec.Tasks))
+	}
+	task := job.Spec.Tasks[0]
+	if task.Replicas != 5000 || task.PartitionPolicy == nil || task.PartitionPolicy.PartitionSize != 4 || task.PartitionPolicy.TotalPartitions != 1250 {
+		t.Fatalf("unexpected partition policy: replicas=%d policy=%+v", task.Replicas, task.PartitionPolicy)
+	}
+	container := task.Template.Spec.Containers[0]
+	resource := corev1.ResourceName("example.com/npu")
+	request := container.Resources.Requests[resource]
+	limit := container.Resources.Limits[resource]
+	if request.Value() != 8 || limit.Value() != 8 {
+		t.Fatalf("unexpected NPU resources: %+v", container.Resources)
+	}
 }
 
 // TestFromConfig runs a gang scheduling test using a YAML configuration file.

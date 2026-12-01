@@ -133,7 +133,7 @@ fi
 
 cd "${VOLCANO_ROOT}"
 set +e
-go test -count=1 -v -timeout 1800s "./benchmark/testcases/${SCENE_DIR}/..." -run TestFromConfig 2>&1 | tee "${RESULT_FILE}"
+go test -count=1 -v -timeout "${BENCHMARK_TEST_TIMEOUT:-1800s}" "./benchmark/testcases/${SCENE_DIR}/..." -run TestFromConfig 2>&1 | tee "${RESULT_FILE}"
 TEST_EXIT_CODE=${PIPESTATUS[0]}
 set -e
 

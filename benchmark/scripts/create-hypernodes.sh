@@ -10,6 +10,8 @@
 # Environment variables:
 #   TOPOLOGY_RACKS    - Number of rack-level domains (tier 1). Default: 4
 #   TOPOLOGY_SPINES   - Number of spine-level domains (tier 2). Default: 2
+#   RACKS_PER_SPINE   - Racks per spine. Default: ceil(TOPOLOGY_RACKS / TOPOLOGY_SPINES)
+#   TOPOLOGY_ROOT_NAME - Optional tier-3 HyperNode containing all spines
 #
 # Topology layout (TOPOLOGY_RACKS=4, TOPOLOGY_SPINES=2):
 #   spine-0 (tier 2)
@@ -26,6 +28,17 @@
 source "$(dirname "$0")/common.sh"
 require_cmd kubectl
 
+if [[ ! "${TOPOLOGY_RACKS}" =~ ^[1-9][0-9]*$ || ! "${TOPOLOGY_SPINES}" =~ ^[1-9][0-9]*$ ]]; then
+    log_error "TOPOLOGY_RACKS and TOPOLOGY_SPINES must be positive integers"
+    exit 1
+fi
+RACKS_PER_SPINE="${RACKS_PER_SPINE:-$(( (TOPOLOGY_RACKS + TOPOLOGY_SPINES - 1) / TOPOLOGY_SPINES ))}"
+if [[ ! "${RACKS_PER_SPINE}" =~ ^[1-9][0-9]*$ ]] || (( (TOPOLOGY_RACKS + RACKS_PER_SPINE - 1) / RACKS_PER_SPINE != TOPOLOGY_SPINES )); then
+    log_error "TOPOLOGY_SPINES must equal ceil(TOPOLOGY_RACKS / RACKS_PER_SPINE)"
+    exit 1
+fi
+TOPOLOGY_ROOT_NAME="${TOPOLOGY_ROOT_NAME:-}"
+
 # Verify HyperNode CRD exists
 function verify_crd() {
     if ! kubectl get crd hypernodes.topology.volcano.sh >/dev/null 2>&1; then
@@ -37,15 +50,11 @@ function verify_crd() {
 
 # Create HyperNode CRs for topology-aware scheduling
 function create_hypernode_topology() {
-    local racks_per_spine=$(( TOPOLOGY_RACKS / TOPOLOGY_SPINES ))
-
     log_info "Creating HyperNode topology: ${TOPOLOGY_RACKS} rack HyperNodes + ${TOPOLOGY_SPINES} spine HyperNodes"
 
     # Create tier-1 HyperNodes (racks) — each groups nodes by label
-    for spine in $(seq 0 $((TOPOLOGY_SPINES - 1))); do
-        for rack_in_spine in $(seq 0 $((racks_per_spine - 1))); do
-            local rack_idx=$(( spine * racks_per_spine + rack_in_spine ))
-            cat <<EOF | kubectl apply -f -
+    for ((rack_idx = 0; rack_idx < TOPOLOGY_RACKS; rack_idx++)); do
+        cat <<EOF | kubectl apply -f -
 apiVersion: topology.volcano.sh/v1alpha1
 kind: HyperNode
 metadata:
@@ -61,14 +70,17 @@ spec:
             type: kwok
             topology-rack: "rack-${rack_idx}"
 EOF
-        done
     done
 
     # Create tier-2 HyperNodes (spines) — each groups racks
-    for spine in $(seq 0 $((TOPOLOGY_SPINES - 1))); do
+    for ((spine = 0; spine < TOPOLOGY_SPINES; spine++)); do
         local members=""
-        for rack_in_spine in $(seq 0 $((racks_per_spine - 1))); do
-            local rack_idx=$(( spine * racks_per_spine + rack_in_spine ))
+        local first_rack=$(( spine * RACKS_PER_SPINE ))
+        local last_rack=$(( first_rack + RACKS_PER_SPINE ))
+        if (( last_rack > TOPOLOGY_RACKS )); then
+            last_rack=${TOPOLOGY_RACKS}
+        fi
+        for ((rack_idx = first_rack; rack_idx < last_rack; rack_idx++)); do
             members="${members}
     - type: HyperNode
       selector:
@@ -86,6 +98,27 @@ spec:
   members:${members}
 EOF
     done
+
+    if [[ -n "${TOPOLOGY_ROOT_NAME}" ]]; then
+        local root_members=""
+        for ((spine = 0; spine < TOPOLOGY_SPINES; spine++)); do
+            root_members="${root_members}
+    - type: HyperNode
+      selector:
+        exactMatch:
+          name: spine-${spine}"
+        done
+        cat <<EOF | kubectl apply -f -
+apiVersion: topology.volcano.sh/v1alpha1
+kind: HyperNode
+metadata:
+  name: ${TOPOLOGY_ROOT_NAME}
+spec:
+  tier: 3
+  tierName: root
+  members:${root_members}
+EOF
+    fi
 
     log_info "HyperNode topology creation complete"
 }

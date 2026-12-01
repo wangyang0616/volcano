@@ -61,9 +61,15 @@ spec:
                 requests:
                   cpu: {{ .CPU }}
                   memory: {{ .Memory }}
+                  {{- if .AcceleratorResourceName }}
+                  {{ .AcceleratorResourceName }}: "{{ .AcceleratorCount }}"
+                  {{- end }}
                 limits:
                   cpu: {{ .CPU }}
                   memory: {{ .Memory }}
+                  {{- if .AcceleratorResourceName }}
+                  {{ .AcceleratorResourceName }}: "{{ .AcceleratorCount }}"
+                  {{- end }}
           nodeSelector:
             {{- if ne (env "SKIP_KWOK") "true" }}
             type: kwok
