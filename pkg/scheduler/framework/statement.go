@@ -35,6 +35,10 @@ import (
 // Operation type
 type Operation int8
 
+// ErrRollbackFailed marks a failed trial whose Session state may be uncertain.
+// Scheduling must not continue with another candidate after this error.
+var ErrRollbackFailed = errors.New("statement rollback failed")
+
 const (
 	// Evict op
 	Evict = iota
@@ -67,6 +71,18 @@ func NewStatement(ssn *Session) *Statement {
 // AddOperation adds operation to statement
 func (s *Statement) Operations() []operation {
 	return s.operations
+}
+
+// TouchedNodeNames returns the nodes whose Session state this statement changed.
+// Callers use the names to invalidate domain-local placement results.
+func (s *Statement) TouchedNodeNames() []string {
+	names := make([]string, 0, len(s.operations))
+	for _, op := range s.operations {
+		if op.task != nil && op.task.NodeName != "" {
+			names = append(names, op.task.NodeName)
+		}
+	}
+	return names
 }
 
 // HasEvictions returns whether the statement contains at least one eviction operation.
@@ -155,6 +171,7 @@ func (s *Statement) Pipeline(task *api.TaskInfo, hostname string, evictionOccurr
 			return
 		}
 		if rollbackErr := s.unPipeline(task); rollbackErr != nil {
+			err = errors.Join(err, ErrRollbackFailed, rollbackErr)
 			klog.Errorf("Failed to rollback pipeline for task <%v/%v> on node <%v> in Session <%v>: %v",
 				task.Namespace, task.Name, hostname, s.ssn.UID, rollbackErr)
 		}
@@ -267,7 +284,7 @@ func (s *Statement) Allocate(task *api.TaskInfo, nodeInfo *api.NodeInfo) (err er
 	defer func() {
 		if err != nil {
 			if rollbackErr := s.unallocate(task, false); rollbackErr != nil {
-				err = errors.Join(err, rollbackErr)
+				err = errors.Join(err, ErrRollbackFailed, rollbackErr)
 				klog.Errorf("Failed to rollback allocation for Task <%v/%v> on node <%v> in Session <%v>: %v",
 					task.Namespace, task.Name, nodeInfo.Name, s.ssn.UID, rollbackErr)
 			}

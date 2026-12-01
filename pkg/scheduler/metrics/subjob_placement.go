@@ -24,6 +24,11 @@ import (
 )
 
 var (
+	subJobPlacementCacheDecisions = promauto.NewCounterVec(prometheus.CounterOpts{
+		Subsystem: VolcanoSubSystemName,
+		Name:      "subjob_placement_cache_decisions_total",
+		Help:      "SubJob placement cache admission, reuse and fallback decisions.",
+	}, []string{"result", "reason"})
 	subJobPlacementDomainWork = promauto.NewCounterVec(prometheus.CounterOpts{
 		Subsystem: VolcanoSubSystemName,
 		Name:      "subjob_placement_cache_domain_work_total",
@@ -41,6 +46,11 @@ var (
 		Help:      "Number of HyperNode memberships updated by NTA task callbacks.",
 	}, []string{"event"})
 )
+
+// RecordSubJobPlacementCacheDecision accepts only fixed, code-defined labels.
+func RecordSubJobPlacementCacheDecision(result, reason string) {
+	subJobPlacementCacheDecisions.WithLabelValues(result, reason).Inc()
+}
 
 // RecordSubJobPlacementDomainWork takes only code-defined, low-cardinality labels.
 func RecordSubJobPlacementDomainWork(operation, path string, count int) {
