@@ -591,6 +591,12 @@ func (alloc *Action) allocateForSubJob(
 		klog.V(4).InfoS("Empty subJob worksheet", "job", subJob.Job, "subJob", subJob.UID)
 		return nil, 0
 	}
+	started := time.Now()
+	domainTrials := 0
+	defer func() {
+		metrics.RecordSubJobPlacementDomainWork("domain_trial", "original", domainTrials)
+		metrics.ObserveSubJobPlacementDuration("subjob_original", time.Since(started))
+	}()
 
 	klog.V(3).InfoS("Try to allocate resource for subJob", "job", subJob.Job, "subJob", subJob.UID,
 		"allocatedHyperNode", subJob.AllocatedHyperNode, "nominatedHyperNode", subJob.NominatedHyperNode,
@@ -603,7 +609,13 @@ func (alloc *Action) allocateForSubJob(
 	}
 
 	var failedCandidateRejections []unschedulable.Rejection
+	metrics.RecordSubJobPlacementDomainWork("gradient_build", "original", 1)
 	hyperNodeGradients, gradientStats := ssn.HyperNodeGradientForSubJobFn(subJob, hyperNodeForJob, api.PurposeAllocate)
+	resourceFilterDomains := 0
+	for _, gradient := range hyperNodeGradients {
+		resourceFilterDomains += len(gradient)
+	}
+	metrics.RecordSubJobPlacementDomainWork("resource_filter", "original", resourceFilterDomains)
 	minResource := subJob.GetMinResources()
 	hyperNodeGradients, resourceStats := FilterGradientsByMinResource(
 		ssn, hyperNodeGradients, minResource, subJob.AllocatedHyperNode,
@@ -621,6 +633,7 @@ func (alloc *Action) allocateForSubJob(
 		var candidateRejectionsByHyperNode map[string][]unschedulable.Rejection
 
 		for _, hyperNode := range hyperNodes {
+			domainTrials++
 			var stmt *framework.Statement
 			var subJobWorksheetCopy *SubJobWorksheet
 			placementBeforeTry := captureHyperNodePlacement(job, subJob)
@@ -755,6 +768,7 @@ func (alloc *Action) selectBestHyperNodeForSubJob(stmts map[string]*framework.St
 	for hyperNode := range stmts {
 		candidateHyperNodeGroups[hyperNode] = ssn.RealNodesList[hyperNode]
 	}
+	metrics.RecordSubJobPlacementDomainWork("domain_score", "original", len(candidateHyperNodeGroups))
 
 	hyperNodeScores, err := util.PrioritizeHyperNodes(candidateHyperNodeGroups, subJob, ssn.HyperNodeOrderMapFn)
 	if err != nil {

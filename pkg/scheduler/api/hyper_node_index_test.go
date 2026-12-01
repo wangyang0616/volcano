@@ -154,3 +154,55 @@ func TestHyperNodeIndexPreservesOverlappingMembership(t *testing.T) {
 		}
 	}
 }
+
+func TestHyperNodeIndexDomainsForNode(t *testing.T) {
+	hyperNodes := HyperNodeInfoMap{
+		"root": newTestHyperNode("root", 2, "cluster", ""),
+		"a":    newTestHyperNode("a", 1, "rack", "root"),
+		"b":    newTestHyperNode("b", 1, "rack", "root"),
+	}
+	tests := []struct {
+		name  string
+		nodes map[string]sets.Set[string]
+		node  string
+		want  sets.Set[string]
+	}{
+		{
+			name: "ordinary tree",
+			nodes: map[string]sets.Set[string]{
+				"root": sets.New("n1", "n2"), "a": sets.New("n1"), "b": sets.New("n2"),
+			},
+			node: "n1", want: sets.New("root", "a"),
+		},
+		{
+			name: "overlapping selector",
+			nodes: map[string]sets.Set[string]{
+				"root": sets.New("n1", "n2"), "a": sets.New("n1"), "b": sets.New("n1", "n2"),
+			},
+			node: "n1", want: sets.New("root", "a", "b"),
+		},
+		{
+			name: "missing ancestor membership",
+			nodes: map[string]sets.Set[string]{
+				"root": sets.New("n2"), "a": sets.New("n1"), "b": sets.New("n2"),
+			},
+			node: "n1", want: sets.New("a"),
+		},
+		{
+			name: "unmapped node",
+			nodes: map[string]sets.Set[string]{
+				"root": sets.New("n1"), "a": sets.New("n1"),
+			},
+			node: "missing", want: sets.New[string](),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			index := NewHyperNodeIndex(hyperNodes, tt.nodes)
+			got := sets.New(index.DomainsForNode(tt.node)...)
+			if !got.Equal(tt.want) {
+				t.Fatalf("domains for %q: got %v, want %v", tt.node, got, tt.want)
+			}
+		})
+	}
+}

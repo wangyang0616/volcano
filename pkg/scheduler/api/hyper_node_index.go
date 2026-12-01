@@ -16,7 +16,11 @@ limitations under the License.
 
 package api
 
-import "k8s.io/apimachinery/pkg/util/sets"
+import (
+	"sort"
+
+	"k8s.io/apimachinery/pkg/util/sets"
+)
 
 // HyperNodeIndex indexes an immutable topology snapshot. Task occupancy is not
 // cached here: allocation, pipelining and rollback change it within a Session.
@@ -27,6 +31,7 @@ type HyperNodeIndex struct {
 	ancestorByTier   map[string]map[int]string
 	nodesByHyperNode map[string]sets.Set[string]
 	overlappingNodes sets.Set[string]
+	overlapDomains   map[string][]string
 }
 
 // NewHyperNodeIndex builds reverse membership and ancestry for a topology snapshot.
@@ -84,7 +89,44 @@ func NewHyperNodeIndex(hyperNodes HyperNodeInfoMap, nodesByHyperNode map[string]
 			}
 		}
 	}
+	// A malformed or partial membership snapshot can also omit an ancestor.
+	// Preserve the exact membership semantics of callers that scanned every
+	// RealNodesSet, rather than assuming the inferred ancestry is complete.
+	for node, finest := range index.NodeToHyperNode {
+		for _, name := range index.ancestors[finest] {
+			if !nodesByHyperNode[name].Has(node) {
+				index.overlappingNodes.Insert(node)
+				break
+			}
+		}
+	}
+	if index.overlappingNodes.Len() > 0 {
+		index.overlapDomains = make(map[string][]string, index.overlappingNodes.Len())
+		for name, nodes := range nodesByHyperNode {
+			if hyperNodes[name] == nil {
+				continue
+			}
+			for node := range nodes {
+				if index.overlappingNodes.Has(node) {
+					index.overlapDomains[node] = append(index.overlapDomains[node], name)
+				}
+			}
+		}
+		for node := range index.overlapDomains {
+			sort.Strings(index.overlapDomains[node])
+		}
+	}
 	return index
+}
+
+// DomainsForNode returns every HyperNode whose real-node membership includes
+// node. Ordinary tree members reuse the ancestor slice; overlapping selectors
+// use an exact reverse list. The returned slice belongs to the index.
+func (index *HyperNodeIndex) DomainsForNode(node string) []string {
+	if index.overlappingNodes.Has(node) {
+		return index.overlapDomains[node]
+	}
+	return index.ancestors[index.NodeToHyperNode[node]]
 }
 
 // DomainsContaining returns only HyperNodes whose Node membership covers nodes.

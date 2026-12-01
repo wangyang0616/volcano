@@ -17,6 +17,7 @@ limitations under the License.
 package framework
 
 import (
+	"errors"
 	"testing"
 
 	v1 "k8s.io/api/core/v1"
@@ -360,6 +361,28 @@ func TestAllocateAutoRollbackOnError(t *testing.T) {
 			t.Errorf("expected 0 operations after rollback, got %d", len(stmt.operations))
 		}
 	})
+
+	t.Run("failed duplicate task keeps existing node assignment", func(t *testing.T) {
+		ssn, _, task, node := newTestSession(t)
+		if err := NewStatement(ssn).Allocate(task, node); err != nil {
+			t.Fatalf("setup allocation failed: %v", err)
+		}
+		idleBefore := node.Idle.Clone()
+		nodeTaskBefore := node.Tasks[api.PodKey(task.Pod)]
+		duplicate := task.Clone()
+		if err := NewStatement(ssn).Allocate(duplicate, node); err == nil {
+			t.Fatal("expected duplicate task allocation to fail")
+		}
+		if node.Tasks[api.PodKey(task.Pod)] != nodeTaskBefore {
+			t.Fatal("failed allocation removed the pre-existing node task")
+		}
+		if !node.Idle.Equal(idleBefore, api.Zero) {
+			t.Fatalf("failed allocation changed node idle: got %v, want %v", node.Idle, idleBefore)
+		}
+		if task.Pod.Spec.NodeName != node.Name {
+			t.Fatalf("failed allocation changed original Pod node: got %q, want %q", task.Pod.Spec.NodeName, node.Name)
+		}
+	})
 }
 
 func TestDiscardReversesOperations(t *testing.T) {
@@ -419,13 +442,18 @@ func TestDiscardReversesOperations(t *testing.T) {
 			t.Fatalf("expected Allocated status, got %v", task.Status)
 		}
 
-		stmt.Discard()
+		if err := stmt.DiscardWithError(); err != nil {
+			t.Fatalf("DiscardWithError failed: %v", err)
+		}
 
 		if task.Status != api.Pending {
 			t.Errorf("expected task status Pending after Discard, got %v", task.Status)
 		}
 		if task.NodeName != "" {
 			t.Errorf("expected empty NodeName after Discard, got %s", task.NodeName)
+		}
+		if task.Pod.Spec.NodeName != "" {
+			t.Errorf("expected empty Pod.Spec.NodeName after Discard, got %s", task.Pod.Spec.NodeName)
 		}
 	})
 
@@ -467,6 +495,75 @@ func TestDiscardReversesOperations(t *testing.T) {
 			t.Errorf("expected the allocate event of an unevicted task to be marked as a restore")
 		}
 	})
+}
+
+func TestRecoverOperationsRollsBackEarlierAllocations(t *testing.T) {
+	ssn, job, task, node := newTestSession(t)
+	idleBefore := node.Idle.Clone()
+	first := task.Clone()
+	first.NodeName = node.Name
+	second := task.Clone()
+	second.Pod = task.Pod.DeepCopy()
+	second.Pod.Name = "p2"
+	second.Pod.Spec.NodeName = ""
+	second.UID = "p2"
+	second.Name = "p2"
+	second.Job = "missing-job"
+	second.NodeName = node.Name
+
+	saved := &Statement{operations: []operation{
+		{name: Allocate, task: first},
+		{name: Allocate, task: second},
+	}}
+	recovered := NewStatement(ssn)
+	if err := recovered.RecoverOperations(saved); err == nil {
+		t.Fatal("expected the second allocation to fail")
+	}
+	if len(recovered.Operations()) != 0 {
+		t.Fatalf("partial recovery retained %d operations", len(recovered.Operations()))
+	}
+	if task.Status != api.Pending || task.NodeName != "" || task.Pod.Spec.NodeName != "" {
+		t.Fatalf("first task was not restored: status=%v taskNode=%q podNode=%q", task.Status, task.NodeName, task.Pod.Spec.NodeName)
+	}
+	if len(node.Tasks) != 0 {
+		t.Fatalf("node retained %d tasks after partial recovery", len(node.Tasks))
+	}
+	if current := job.Tasks[task.UID]; current == nil || current.Status != api.Pending {
+		t.Fatalf("job retained an allocated task after partial recovery: %+v", current)
+	}
+	if !node.Idle.Equal(idleBefore, api.Zero) {
+		t.Fatalf("node idle changed after partial recovery: got %v, want %v", node.Idle, idleBefore)
+	}
+}
+
+func TestDiscardWithErrorReportsDeallocateFailure(t *testing.T) {
+	ssn, _, task, node := newTestSession(t)
+	cleanupFailure := errors.New("device cleanup failed")
+	ssn.AddEventHandler(&EventHandler{DeallocateFunc: func(event *Event) {
+		event.Err = cleanupFailure
+	}})
+	stmt := NewStatement(ssn)
+	if err := stmt.Allocate(task, node); err != nil {
+		t.Fatalf("Allocate failed: %v", err)
+	}
+	if err := stmt.DiscardWithError(); !errors.Is(err, cleanupFailure) {
+		t.Fatalf("DiscardWithError = %v, want cleanup error", err)
+	}
+	if task.NodeName != "" || task.Pod.Spec.NodeName != "" {
+		t.Fatalf("task and Pod node fields retained after cleanup: %q %q", task.NodeName, task.Pod.Spec.NodeName)
+	}
+}
+
+func TestDiscardWithErrorReportsMissingNodeTask(t *testing.T) {
+	ssn, _, task, node := newTestSession(t)
+	stmt := NewStatement(ssn)
+	if err := stmt.Allocate(task, node); err != nil {
+		t.Fatalf("Allocate failed: %v", err)
+	}
+	delete(node.Tasks, api.PodKey(task.Pod))
+	if err := stmt.DiscardWithError(); err == nil {
+		t.Fatal("expected rollback to report the missing node task")
+	}
 }
 
 // TestTaskSchedulingReasonNominationLifecycle asserts the NominatedNodeName
