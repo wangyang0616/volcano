@@ -98,7 +98,7 @@ v1.16.0 的 `allocateForSubJob` 对每个 SubJob 重新执行梯度生成、`Fil
 | 当前 SubJob 有 nominated 节点或 `NominatedHyperNode` | `allocateForSubJob` 会先尝试 nomination 指定域和节点，成功时绕过普通梯度遍历；直接用缓存选域会覆盖这项优先路径 | 仅当前组先执行原 nomination 路径；失败并清除 nomination 后可重新判断缓存资格。成功后按实际变化节点刷新受影响的域，并核对 Job 级放置约束、梯度和评分输入是否改变；若改变则重建相关类别，若无法跟踪则失效根域缓存。其他未 nominated 的组无需因这个标记被整体禁用 |
 | 有 BestEffort Pod | Pending BestEffort 也计入 `SubJobReady`，且不计入 `GetMinResources` 的常规需求；“需要 `M` 个整卡节点”不再等于真实就绪门槛 | 用真实剩余就绪数和 BestEffort 规则重新证明，或走原路径 |
 | 使用 Pipeline / FutureIdle | `FutureIdle = Idle + Releasing - Pipelined`；调度器可在当前空闲资源不足时对将来释放的资源执行 Pipeline。只数当前空闲整卡节点会把可流水放置的域错判为不可行 | 分别建模 Idle 与 FutureIdle、Pipeline 就绪状态及相应失效事件；首版缓存不处理，走原路径 |
-| 当前 Job 有 `SchGated` Pod，或启用 `SchedulingGatesQueueAdmission` 且 Pod 带 `QueueAllocationGate` 注解 | `Allocatable` 成功时 capacity 可能写入 Queue 预留缓存；随后还可能异步移除 gate、跳过本次试放。这些动作发生在 `Statement.Allocate` 之外，不能仅靠试放 `Discard` 恢复 | 首版整个 Job 的当前候选根域走原路径；后续若支持，须单独证明 Queue 预留与异步 gate 状态的事务边界 |
+| 当前 Job 有 `SchGated` Pod（包括带 `QueueAllocationGate` 注解的 gated Pod） | `Allocatable` 成功时 capacity 可能写入 Queue 预留缓存；随后还可能异步移除 gate、跳过本次试放。这些动作发生在 `Statement.Allocate` 之外，不能仅靠试放 `Discard` 恢复 | 首版整个 Job 的当前候选根域走原路径；当前实现检查 `SchGated`，不单独用注解禁用缓存。后续若支持，须单独证明 Queue 预留与异步 gate 状态的事务边界 |
 | 当前 Job 的 Pod 声明 Pod 间亲和或反亲和 | 本 Job 新放置的 Pod 可能改变后续组在其他域的过滤或评分结果，单域资源版本不足以覆盖这种关系 | 首版不缓存该 Job；后续单独设计关系约束的失效规则 |
 | 不同组之间的亲和或反亲和 | 其他组的放置会改变候选梯度或分数；单域资源未变也不代表结果未变 | 首版不缓存这类 Job；后续单独设计组关系版本与增量失效 |
 | Pod 显式声明 `topologySpreadConstraints` | 硬约束的拓扑计数和全局最小值可跨 HyperNode 变化；首版不维护分布状态版本 | 当前 Job 的候选根域不建缓存，直接走原路径；软约束也按同一准入规则处理，保持实现简洁 |
@@ -159,7 +159,7 @@ Queue 的 `Overused` 在每次弹出 Queue 时检查，`Allocatable` 则在每�
 | --- | --- | --- |
 | 全局开关与作用域 | `subjobPlacementCacheEnable=false`；或不在同一 Job、候选根域、Session 内 | 走原路径；换根域或 Session 重新建索引。每个同构类的首组负责建索引，不算命中 |
 | Job × 根域准入 | 当前 Job 任一 Pod 显式声明 required/preferred Pod 间亲和或反亲和，或任一 Pod 显式声明硬/软 `topologySpreadConstraints` | 整个 Job 在该根域不建缓存；其他根域也须独立执行同样的准入检查 |
-| Job × 根域准入 | 将来出现 SubGroup 间亲和/反亲和；当前 Job 存在 `SchGated` Pod 或符合前述 `QueueAllocationGate` 条件；启用 `UnschedulableJobCache` 拒绝跟踪且当前 Job 在跟踪范围内 | 该 Job 在当前根域走原路径，不只排除单组 |
+| Job × 根域准入 | 当前 Job 存在 `SchGated` Pod；Session 启用拒绝跟踪；当前 Job 有被跳过的 Task。将来出现 SubGroup 间亲和/反亲和属于设计预留，当前版本无此字段 | 现有条件让该 Job 在当前根域走原路径，不只排除单组；`QueueAllocationGate` 注解本身没有单独检查 |
 | 插件与共享状态 | 被缓存的梯度、HyperNode 分数或资源证书依赖无法跟踪的域外状态；单域评分与完整路径不等价或分数非有限；商用设备试放/回滚契约无法确认 | 相关类别或根域走原路径。NodeGroup 共享限额、共享卷/DRA、实际使用 `task-topology` 桶评分及未审计的全局 extender 属于首版待排除路径 |
 | 当前 SubJob 准入 | 有效拓扑未形成可确定最高允许 tier 的 Hard 梯度路径，或不是完整 Gang（`K≠M`） | 当前组走原路径；原始 Soft 经 Session 转换后满足条件则可进入缓存 |
 | 当前 SubJob 准入 | 组内已有就绪/放置的 Pod、BestEffort Pod，或需要 Pipeline/FutureIdle | 仍需调度的当前组走原路径；已满足 `SubJobReady` 的组不进入待调度集合。其实际放置若改变域状态，仍须刷新已建缓存 |
@@ -571,6 +571,7 @@ NTA 的节点成员访问在插件内聚合，Session 关闭时写入独立的 `
 | --- | --- | --- |
 | 同构键与商用 NPU 插件契约 | 阶段 2、4：列出目标路径实际读取的 Pod/组字段及状态；验证 TaskOrder、过滤、设备选择、回调可逆性及节点随机并列时的胜出域真试放和失败回退；给出目标负载的准入率。无法证明的路径明确回退 | 内置路径的同构复用、标签差异及 ServiceAccount 投射卷名规范化测试已通过；本地 8 节点 Kind/KWOK 专项 e2e 2/2 通过。商用 NPU 字段依赖、设备回调和目标负载准入率待验证 |
 | 试放、回滚及部分重放失败 | 阶段 2：对照试放前后 Task、Pod、Node、Queue、设备及诊断/拒绝跟踪状态；在第 2 个及以后 Pod 的 `RecoverOperations` 注入失败，证明清理成功或停止后续试算 | 已增加 `DiscardWithError`、清理 Pod 节点字段和部分重放自动回滚；定向单测通过。设备私有状态与完整诊断隔离尚待商用路径验证 |
+| 混合卡数碎片场景的历史成功域复验失败 | 后续加固：定位 [静态碎片 A/B](hypernode-subjob-placement-cache-fragmented-local-ab.md) 中 35 次成功命中后的首次 `winner_retry_failed`；记录失败域、Pod、谓词、节点余量和此前候选域试放结果。重点比较原路径每次换域前 `ResetSubJobFitErr` 与缓存路径的失败记录清理，补“先失败的 Unknown 域、后可行的历史域”定向单测；修复后核对回滚、原路径等价和根域禁用边界 | 已确认聚合指标为 `class_lookup=36`、`cache_hit=35`、`winner_retry_failed=1`；静态代码发现失败记录串扰风险，但当前没有逐域证据，不能认定本次唯一根因。按用户要求暂不追加大规模压测 |
 | 梯度与评分索引等价 | 阶段 3：覆盖原始 Hard、原始 Soft 及混合模式的 Session 转换，以及 PodGroup required/preferred 反亲和；对照开关关闭路径的梯度顺序、域评分和确定性场景的最高分结果；随机场景验证最终胜出域真试放、失败回退及不跳过严格更高分候选；记录固定浮点累加顺序相对原 v1.16.0 的差异。不能精确分解评分的路径明确回退 | 已实现内置 NTA/GTA 限定路径；Hard/Soft 四种组合及 required/preferred PodGroup 反亲和在相同 Session 状态下与原路径评分差分通过；历史成功域真试放失败后回退原路径找到首组未知域的测试通过。更大拓扑与商用评分配置仍待验证 |
 | 重叠 HyperNode 的反向成员查询 | 阶段 1、3：覆盖祖先域与重叠域的成员、账本和失效差分测试；证明目标热路径不再因重叠成员逐次扫描全部 HyperNode | 阶段 1 已实现，普通树、重叠和缺失祖先成员单测通过；大规模 CPU 对照待测 |
 | Queue、gate 与缓存有效收益 | 阶段 4、5：在商用配置记录 `minResources`、Queue 余量、gate 使用情况、历史成功候选命中、胜出真试放失败及回退比例；分别报告准入率和实际加速组比例 | 待实测 |
