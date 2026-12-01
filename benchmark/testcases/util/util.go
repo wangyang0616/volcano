@@ -114,7 +114,9 @@ func waitForPods(ctx context.Context, namespace string, expectedCount int, timeo
 
 	// The outer loop handles watch expiration: API server closes watch connections
 	// after a timeout, so we need to re-list and re-watch when that happens.
+	// Bound the watch lifetime so a missed update cannot stall a large benchmark.
 	for {
+		matched = make(map[types.UID]struct{})
 		podList, err := KubeClient.CoreV1().Pods(namespace).List(ctx, listOpts)
 		if err != nil {
 			if ctx.Err() != nil {
@@ -133,6 +135,8 @@ func waitForPods(ctx context.Context, namespace string, expectedCount int, timeo
 
 		watchOpts := listOpts
 		watchOpts.ResourceVersion = podList.ResourceVersion
+		watchTimeoutSeconds := int64(15)
+		watchOpts.TimeoutSeconds = &watchTimeoutSeconds
 		watcher, err := KubeClient.CoreV1().Pods(namespace).Watch(ctx, watchOpts)
 		if err != nil {
 			if ctx.Err() != nil {
@@ -176,15 +180,12 @@ func WaitForPodsCreated(ctx context.Context, namespace string, expectedCount int
 	})
 }
 
-// WaitForPodsScheduled waits until all expected pods have a PodScheduled condition set to True.
+// WaitForPodsScheduled waits until all expected pods are bound to nodes.
+// KWOK may leave an earlier PodScheduled=False condition unchanged after bind,
+// while spec.nodeName records the API server's successful binding.
 func WaitForPodsScheduled(ctx context.Context, namespace string, expectedCount int, timeout time.Duration) error {
 	return waitForPods(ctx, namespace, expectedCount, timeout, func(pod *corev1.Pod) bool {
-		for _, cond := range pod.Status.Conditions {
-			if cond.Type == corev1.PodScheduled && cond.Status == corev1.ConditionTrue {
-				return true
-			}
-		}
-		return false
+		return pod.Spec.NodeName != ""
 	})
 }
 

@@ -230,18 +230,22 @@ BENCHMARK_CREATE_TIMEOUT=15m BENCHMARK_SCHEDULE_TIMEOUT=30m \
   make test-config SCENARIO=gang CONFIG="$PROFILE"
 ```
 
-The test log reports submission-to-scheduled and creation-to-scheduled wall
-times. Pod creation and scheduling overlap, so creation-to-scheduled is not a
-scheduler-only duration. With `DRY_RUN=true`, run `make collect-pod-latency`
-after each variant to get first-Pod-created to last-Pod-scheduled time; this
-still includes API server, controller, and binding effects. Compare the
+The test log labels these as submission-to-scheduled and creation-to-scheduled
+wall times, using `spec.nodeName` to detect binding. Pod creation and scheduling
+overlap, so creation-to-scheduled is not a scheduler-only duration. The
+`collect-pod-latency` script uses the `PodScheduled` condition; check that KWOK
+updates it before using the script, since a stale False condition can survive
+binding in a local cluster. Compare the
 existing `volcano_action_scheduling_latency_milliseconds{action="allocate"}`
 metric across both variants, then use the cache domain-work counters and CPU
 profile to explain the difference. The cache-specific duration histogram is
 only emitted when caching is enabled, so it is not an off/on comparator. Run
 at least three clean repetitions per variant, alternate run order, and record
-CPU/memory limits, QPS/Burst, and peak memory. KWOK scalar resources do not
-exercise the commercial NPU device plugin or establish the 60-second target.
+CPU/memory limits, QPS/Burst, and peak memory. The local 2100-node two-pair
+[A/B result](../docs/design/hypernode-subjob-placement-cache-2100-local-ab.md) shows
+115.1/134.7 s with caching off and 44.2/48.4 s with caching on from submission
+to all 2000 Pods bound. KWOK scalar resources do not exercise the commercial NPU
+device plugin or establish the commercial 60-second target.
 
 #### 7. View Results
 
