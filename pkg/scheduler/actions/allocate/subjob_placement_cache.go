@@ -201,11 +201,6 @@ func (alloc *Action) placementCacheJobEligible(job *api.JobInfo, root *api.Hyper
 				return false
 			}
 		}
-		for _, volume := range pod.Spec.Volumes {
-			if volume.PersistentVolumeClaim != nil || volume.CSI != nil || volume.Ephemeral != nil {
-				return false
-			}
-		}
 	}
 	return true
 }

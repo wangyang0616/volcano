@@ -154,6 +154,8 @@ Queue 的 `Overused` 在每次弹出 Queue 时检查，`Allocatable` 则在每�
 
 梯度是所有启用的 HyperNodeGradient 路径的交集，不能只缓存 NTA 的 BFS 结果。`group-topology-affinity` 的 required PodGroup 反亲和参与 Job/SubJob 候选梯度，preferred 反亲和参与域评分；缓存必须保留两者的结果。同一 Job 候选根域试算期间，该插件排除当前 Job 自身，只读取匹配的**其他 PodGroup** 的占用；正常串行调度下，当前 SubJob 的放置只改变本 Job，不改变这些对端占用，因此 PodGroup 反亲和不因组内连续放置而污染其他域的历史结果或分数。换根域或 Session 后重新建索引；内置路径按现有更新规则刷新。其他扩展回调不触发准入拒绝，其跨域状态变动需要另行验证。启用 `UnschedulableJobCache` 拒绝跟踪的 Job 在首版走原路径，避免改变完整拒绝原因的收集；商用验收须统计这个条件造成的准入损失。
 
+PVC、inline CSI 和 Ephemeral volume 默认允许进入缓存，不按卷类型或绑定状态增加准入拦截。共享 PV/PVC 的预留可能使未触及节点所在域的历史成功提示过时；缓存只保留成功提示，不复用卷过滤或预留结果，胜出域仍用当前 Pod 真试放，失败则禁用该 Job 当前根域缓存并走原路径。候选丢弃必须沿用原路径的 Unreserve 回滚；PreBind 和最终卷绑定仍按现有异步流程处理，不能由缓存命中代证成功。卷场景的回滚与最终绑定尚未专项验收。
+
 **首版缓存使用判定总览。** 下表是当前开发分支中默认关闭的缓存路径的设计边界；商用设备插件和大规模性能尚未验收，不能将它解读为正式版本已有的运行效果。“根域”指当前 Job 正在试算的候选根 HyperNode，不是 SubJob 最终选择的一层或二层域。前文给出各条件的原因和边界。
 
 | 判定范围 | 条件 | 对缓存的影响 |
@@ -161,7 +163,7 @@ Queue 的 `Overused` 在每次弹出 Queue 时检查，`Allocatable` 则在每�
 | 全局开关与作用域 | `subjobPlacementCacheEnable=false`；或不在同一 Job、候选根域、Session 内 | 走原路径；换根域或 Session 重新建索引。每个同构类的首组负责建索引，不算命中 |
 | Job × 根域准入 | 当前 Job 任一 Pod 显式声明 required/preferred Pod 间亲和或反亲和，或任一 Pod 显式声明硬/软 `topologySpreadConstraints` | 整个 Job 在该根域不建缓存；其他根域也须独立执行同样的准入检查 |
 | Job × 根域准入 | 当前 Job 存在 `SchGated` Pod；Session 启用拒绝跟踪；当前 Job 有被跳过的 Task。将来出现 SubGroup 间亲和/反亲和属于设计预留，当前版本无此字段 | 现有条件让该 Job 在当前根域走原路径，不只排除单组；`QueueAllocationGate` 注解本身没有单独检查 |
-| Job × 根域准入（待讨论） | 当前 Job 任一 Pod 使用 PVC、inline CSI 或 Ephemeral volume | 当前实现让该 Job 在此根域走原路径。是否按卷类型、绑定状态缩小范围，尚未定案 |
+| Job × 根域准入 | 当前 Job 任一 Pod 使用 PVC、inline CSI 或 Ephemeral volume | 不因卷声明拒绝建缓存；胜出域仍对当前 Pod 真实执行节点过滤与预留，失败时回退原路径 |
 | Job × 根域准入 | 候选根域任一节点的 `Idle` 与 `FutureIdle()` 不同 | 不因此拒绝缓存；真实试放仍按原路径选择 Allocate 或 Pipeline，实际操作触及的节点及其全部包含域标脏 |
 | 扩展插件与共享状态 | 通过框架注册的 HyperNodeGradient/HyperNodeOrder 回调 | 不按插件名拒绝建缓存；接入方须遵守硬梯度、域状态和回滚契约，并用实际配置验证。HyperNode 不支持 extender 实现 |
 | 当前 SubJob 准入 | 有效拓扑未形成可确定最高允许 tier 的 Hard 梯度路径，或不是完整 Gang（`K≠M`） | 当前组走原路径；原始 Soft 经 Session 转换后满足条件则可进入缓存 |
@@ -173,7 +175,7 @@ Queue 的 `Overused` 在每次弹出 Queue 时检查，`Allocatable` 则在每�
 | 运行中失败 | 历史成功域真试放失败 | 回滚后丢弃该 Job 当前根域缓存，本组走原路径；本次 Session 内该 Job 不再为该根域建缓存，其他根域仍可使用 |
 | 清理失败 | 候选试放或 `RecoverOperations` 的部分重放不能确认清理完成 | 停止当前 allocate 流程，不能带着不确定状态继续试其他域或 Job |
 
-以下情况**本身不禁用缓存**：Pod label 不同；其他 Job 的 Pod 声明亲和/反亲和；系统默认的软 `PodTopologySpread` 评分；当前 Job 的 `nodeSelector`/`nodeAffinity` 或对其他 PodGroup 的 required/preferred 反亲和；原始 Soft 拓扑经 Session 转换后形成有效梯度；Pod 申请 1/2/4 卡而不是独占 8 卡；根域内有 Releasing/Pipelined 资源或本组实际进入 Pipeline；已配置其他 HyperNode 框架插件。标签与默认软分数造成的节点级差异由胜出域真试放处理；不同 `nodeSelector` 等缓存输入则会拆成不同同构类，而不是让整个 Job 回退。插件作者须保证其实现满足上文接入契约。
+以下情况**本身不禁用缓存**：Pod label 不同；其他 Job 的 Pod 声明亲和/反亲和；系统默认的软 `PodTopologySpread` 评分；当前 Job 的 `nodeSelector`/`nodeAffinity` 或对其他 PodGroup 的 required/preferred 反亲和；原始 Soft 拓扑经 Session 转换后形成有效梯度；Pod 申请 1/2/4 卡而不是独占 8 卡；根域内有 Releasing/Pipelined 资源或本组实际进入 Pipeline；Pod 使用 PVC、inline CSI 或 Ephemeral volume；已配置其他 HyperNode 框架插件。标签与默认软分数造成的节点级差异由胜出域真试放处理；不同 `nodeSelector` 等缓存输入则会拆成不同同构类，而不是让整个 Job 回退。插件作者须保证其实现满足上文接入契约。
 
 能建缓存不等于每组都能有效命中：首组建索引、多个根域或多个 Session 重建、大量高分 `Unknown` 域、频繁变脏、类别分散、JobReady 提前结束，以及胜出域复验失败，都会降低实际节省的域试放次数。验收须分别报告准入率、建索引组数、历史成功候选覆盖率、真实试放失败/降级率与实际域试放减少量，不以缓存条目数代替加速效果。
 
