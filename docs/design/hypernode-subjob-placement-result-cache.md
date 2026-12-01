@@ -544,6 +544,8 @@ NTA 的节点成员访问在插件内聚合，Session 关闭时写入独立的 `
 
 仓库的 `benchmark/testcases/gang/cases/subjob-hypernode-6000.yaml` 与 `benchmark/README.md` 已给出可重复的 KWOK 标量资源输入、三层 HyperNode 生成方法及开关 A/B 配置。该输入用于先确认同一调度器实现的相对收益和热点；测试程序记录 Pod 创建完成到 PodScheduled 的观测值，正式验收仍须按上文额外采集全部绑定时间及商用设备插件数据。KWOK 脚本已用假 `kubectl` 验证精确生成 6000 节点、750 个一层域、93 个满员加 1 个尾二层域以及一个三层根域；尚未在真实集群执行 6000 节点压测。
 
+小规模自动看护用例位于 `test/e2e/hypernode/subjob_placement_cache_test.go`，使用 8 个 KWOK 节点与三层 HyperNode 验证同构组的拓扑落点、缓存建类和命中，以及 Pod 反亲和声明的原路径回退。`.github/workflows/e2e_hypernode.yaml` 为它提供独立的缓存开启配置。该用例已通过编译与 Ginkgo dry-run；实际 Kind/CI 执行结果须在流水线运行后记录，不能替代上述大规模商用性能验收。
+
 ## 10. 实施顺序与代码落点
 
 | 阶段 | 主要改动 | 完成标准 |
