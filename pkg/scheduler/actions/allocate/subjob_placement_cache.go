@@ -154,15 +154,14 @@ type subJobPlacementClassCache struct {
 }
 
 type subJobPlacementCache struct {
-	jobID             api.JobID
 	rootHyperNodeName string
 	classes           map[subJobPlacementKey]*subJobPlacementClassCache
 }
 
-func newSubJobPlacementCache(jobID api.JobID, root string) *subJobPlacementCache {
+func newSubJobPlacementCache(root string) *subJobPlacementCache {
 	return &subJobPlacementCache{
-		jobID: jobID, rootHyperNodeName: root,
-		classes: make(map[subJobPlacementKey]*subJobPlacementClassCache),
+		rootHyperNodeName: root,
+		classes:           make(map[subJobPlacementKey]*subJobPlacementClassCache),
 	}
 }
 
@@ -425,6 +424,15 @@ func (class *subJobPlacementClassCache) refresh(ssn *framework.Session, subJob *
 		placementMetrics.recordDomainWork("domain_refresh", "cache", refreshedDomains)
 		placementMetrics.recordDomainWork("domain_score", "cache", scoredDomains)
 	}()
+	// Keep the old index intact until every dirty domain has a valid score.
+	// A failed refresh cannot safely use a domain's old score bucket.
+	type refreshResult struct {
+		gradient    *subJobGradientCache
+		name        string
+		resourceFit bool
+		score       float64
+	}
+	updates := make([]refreshResult, 0, len(class.dirty)*len(class.gradients))
 	for name := range class.dirty {
 		for _, gradient := range class.gradients {
 			entry := gradient.entries[name]
@@ -432,12 +440,10 @@ func (class *subJobPlacementClassCache) refresh(ssn *framework.Session, subJob *
 				continue
 			}
 			refreshedDomains++
-			if entry.resourceFit {
-				gradient.removeScore(name, entry.baseScore)
-			}
-			entry.resourceFit = class.minRes == nil || hyperNodeSatisfiesMinResource(ssn, name, class.minRes)
-			entry.status = placementUnknown
-			if !entry.resourceFit {
+			update := refreshResult{gradient: gradient, name: name,
+				resourceFit: class.minRes == nil || hyperNodeSatisfiesMinResource(ssn, name, class.minRes)}
+			if !update.resourceFit {
+				updates = append(updates, update)
 				continue
 			}
 			scores, err := util.PrioritizeHyperNodes(map[string][]*api.NodeInfo{name: ssn.RealNodesList[name]}, subJob, ssn.HyperNodeOrderMapFn)
@@ -452,9 +458,21 @@ func (class *subJobPlacementClassCache) refresh(ssn *framework.Session, subJob *
 				if math.IsNaN(score) || math.IsInf(score, 0) {
 					return fmt.Errorf("non-finite HyperNode score")
 				}
-				entry.baseScore = score
-				gradient.insertScore(name, score)
+				update.score = score
 			}
+			updates = append(updates, update)
+		}
+	}
+	for _, update := range updates {
+		entry := update.gradient.entries[update.name]
+		if entry.resourceFit {
+			update.gradient.removeScore(update.name, entry.baseScore)
+		}
+		entry.resourceFit = update.resourceFit
+		entry.status = placementUnknown
+		if update.resourceFit {
+			entry.baseScore = update.score
+			update.gradient.insertScore(update.name, update.score)
 		}
 	}
 	class.dirty = sets.New[string]()
@@ -493,10 +511,9 @@ func (alloc *Action) allocateForSubJob(subJob *api.SubJobInfo, worksheet *SubJob
 		return stmt, score
 	}
 	if err := class.refresh(alloc.session, subJob, alloc.placementMetrics); err != nil {
-		klog.ErrorS(err, "Cannot refresh SubJob placement cache; use original search for this root",
+		klog.ErrorS(err, "Cannot refresh SubJob placement cache; use original search for this SubJob",
 			"job", subJob.Job, "subJob", subJob.UID, "rootHyperNode", root.Name)
 		alloc.recordSubJobCacheDecision("fallback", "refresh_error")
-		alloc.disablePlacementCacheRoot(cache)
 		return alloc.allocateForSubJobOriginal(subJob, worksheet, root, fitErrorBaseline)
 	}
 	alloc.recordSubJobDomainWork("class_lookup", "cache", 1)
@@ -505,18 +522,6 @@ func (alloc *Action) allocateForSubJob(subJob *api.SubJobInfo, worksheet *SubJob
 		return stmt, score
 	}
 	return alloc.allocateForSubJobOriginalWithCache(subJob, worksheet, root, fitErrorBaseline, class)
-}
-
-func (alloc *Action) disablePlacementCacheRoot(cache *subJobPlacementCache) {
-	if alloc.cacheDisabledRoots == nil {
-		alloc.cacheDisabledRoots = make(map[api.JobID]sets.Set[string])
-	}
-	if alloc.cacheDisabledRoots[cache.jobID] == nil {
-		alloc.cacheDisabledRoots[cache.jobID] = sets.New[string]()
-	}
-	alloc.cacheDisabledRoots[cache.jobID].Insert(cache.rootHyperNodeName)
-	alloc.placementCache = nil
-	alloc.recordSubJobDomainWork("cache_disable", "cache", 1)
 }
 
 // placeSubJobFromCache preserves gradient and score order, but stops at the

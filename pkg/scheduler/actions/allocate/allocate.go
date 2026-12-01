@@ -123,7 +123,6 @@ type Action struct {
 	placementCacheEnable   bool
 	placementCache         *subJobPlacementCache
 	buildingPlacementClass *subJobPlacementClassCache
-	cacheDisabledRoots     map[api.JobID]sets.Set[string]
 	placementMetrics       *placementMetricBuffer
 	// configured flag for error cache
 	enablePredicateErrorCache bool
@@ -177,13 +176,11 @@ func (alloc *Action) Execute(ssn *framework.Session) {
 	alloc.fatalErr = nil
 	alloc.placementCache = nil
 	alloc.buildingPlacementClass = nil
-	alloc.cacheDisabledRoots = nil
 	alloc.queueNodes = make(map[queueNodeCacheKey][]*api.NodeInfo)
 	defer func() {
 		alloc.queueNodes = nil
 		alloc.placementCache = nil
 		alloc.buildingPlacementClass = nil
-		alloc.cacheDisabledRoots = nil
 	}()
 	logHyperNodeTiers(ssn)
 	alloc.recorder = NewRecorder()
@@ -532,12 +529,10 @@ func (alloc *Action) allocateForJob(job *api.JobInfo, jobWorksheet *JobWorksheet
 				// Plugins using HyperNode placement hooks must honor the cache's
 				// class-key and domain-invalidation contract. Admission is based on
 				// workload state, not a plugin-name allowlist.
-				if alloc.cacheDisabledRoots[job.UID].Has(hyperNode.Name) {
-					alloc.recordSubJobCacheDecision("bypass", "root_disabled")
-				} else if reason := alloc.placementCacheJobBypassReason(job, hyperNode); reason != "" {
+				if reason := alloc.placementCacheJobBypassReason(job, hyperNode); reason != "" {
 					alloc.recordSubJobCacheDecision("bypass", reason)
 				} else {
-					alloc.placementCache = newSubJobPlacementCache(job.UID, hyperNode.Name)
+					alloc.placementCache = newSubJobPlacementCache(hyperNode.Name)
 					alloc.recordSubJobCacheDecision("admit", "root")
 				}
 			}
