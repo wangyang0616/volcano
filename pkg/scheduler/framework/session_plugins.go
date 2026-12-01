@@ -32,6 +32,7 @@ import (
 	"volcano.sh/apis/pkg/apis/scheduling"
 	"volcano.sh/volcano/pkg/controllers/job/helpers"
 	"volcano.sh/volcano/pkg/scheduler/api"
+	"volcano.sh/volcano/pkg/scheduler/conf"
 	"volcano.sh/volcano/pkg/scheduler/unschedulable"
 	"volcano.sh/volcano/pkg/scheduler/util"
 )
@@ -123,6 +124,17 @@ func (ssn *Session) AddNodeOrderFn(name string, pf api.NodeOrderFn) {
 // AddHyperNodeOrderFn add hyperNode order function
 func (ssn *Session) AddHyperNodeOrderFn(name string, fn api.HyperNodeOrderFn) {
 	ssn.hyperNodeOrderFns[name] = fn
+}
+
+// HasActiveHyperNodePlacementFn reports whether an enabled plugin registered a
+// gradient or order callback used during HyperNode placement. Plugin options
+// default these hooks to enabled even when the plugin does not implement them.
+func (ssn *Session) HasActiveHyperNodePlacementFn(option conf.PluginOption) bool {
+	if isEnabled(option.EnabledHyperNodeGradient) &&
+		(ssn.hyperNodeGradientForJobFns[option.Name] != nil || ssn.hyperNodeGradientForSubJobFns[option.Name] != nil) {
+		return true
+	}
+	return isEnabled(option.EnabledHyperNodeOrder) && ssn.hyperNodeOrderFns[option.Name] != nil
 }
 
 // AddBatchNodeOrderFn add Batch Node order function

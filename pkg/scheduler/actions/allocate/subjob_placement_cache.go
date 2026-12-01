@@ -21,11 +21,11 @@ import (
 	"fmt"
 	"math"
 	"math/rand"
+	"strings"
 
 	"github.com/google/btree"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/util/sets"
-	"k8s.io/utils/ptr"
 
 	schedulingv1 "volcano.sh/apis/pkg/apis/scheduling/v1beta1"
 	"volcano.sh/volcano/pkg/scheduler/api"
@@ -226,7 +226,7 @@ func (alloc *Action) placementCachePluginsEligible() bool {
 			if plugin.Name == "extender" {
 				return false
 			}
-			if !ptr.Deref(plugin.EnabledHyperNodeGradient, false) && !ptr.Deref(plugin.EnabledHyperNodeOrder, false) {
+			if !alloc.session.HasActiveHyperNodePlacementFn(plugin) {
 				continue
 			}
 			if plugin.Name != "network-topology-aware" && plugin.Name != "group-topology-affinity" {
@@ -284,7 +284,7 @@ func (alloc *Action) placementKey(subJob *api.SubJobInfo, worksheet *SubJobWorks
 			Namespace: task.Namespace, Role: task.TaskRole, Priority: task.Priority,
 			Revocable: task.RevocableZone, Preemptable: task.Preemptable,
 			VolumeReady: task.VolumeReady, Resreq: task.Resreq, InitResreq: task.InitResreq,
-			Spec: task.Pod.Spec, Annotations: annotations,
+			Spec: placementPodSpec(task.Pod.Spec), Annotations: annotations,
 		})
 	}
 	encoded, err := json.Marshal(key)
@@ -292,6 +292,55 @@ func (alloc *Action) placementKey(subJob *api.SubJobInfo, worksheet *SubJobWorks
 		return "", false
 	}
 	return subJobPlacementKey(encoded), true
+}
+
+// placementPodSpec removes the random name of the API server's projected
+// service-account volume from the class key. Its source and mount paths remain
+// in the key; only the generated reference name differs between otherwise
+// identical Pods.
+func placementPodSpec(spec corev1.PodSpec) corev1.PodSpec {
+	var normalized *corev1.PodSpec
+	for i, volume := range spec.Volumes {
+		if !strings.HasPrefix(volume.Name, "kube-api-access-") || volume.Projected == nil {
+			continue
+		}
+		serviceAccountToken := false
+		for _, source := range volume.Projected.Sources {
+			if source.ServiceAccountToken != nil {
+				serviceAccountToken = true
+				break
+			}
+		}
+		if !serviceAccountToken {
+			continue
+		}
+		if normalized == nil {
+			normalized = spec.DeepCopy()
+		}
+		name := fmt.Sprintf("__kube_api_access_%d__", i)
+		normalized.Volumes[i].Name = name
+		for j := range normalized.InitContainers {
+			normalizeVolumeMountName(normalized.InitContainers[j].VolumeMounts, volume.Name, name)
+		}
+		for j := range normalized.Containers {
+			normalizeVolumeMountName(normalized.Containers[j].VolumeMounts, volume.Name, name)
+		}
+		for j := range normalized.EphemeralContainers {
+			normalizeVolumeMountName(normalized.EphemeralContainers[j].VolumeMounts, volume.Name, name)
+		}
+	}
+	if normalized != nil {
+		return *normalized
+	}
+	return spec
+}
+
+func normalizeVolumeMountName(mounts []corev1.VolumeMount, original, normalized string) {
+	for i := range mounts {
+		if mounts[i].Name == original {
+			mounts[i].Name = normalized
+		}
+	}
 }
 
 func (class *subJobPlacementClassCache) initialize(ssn *framework.Session, subJob *api.SubJobInfo, gradients [][]*api.HyperNodeInfo, placementMetrics *placementMetricBuffer) error {

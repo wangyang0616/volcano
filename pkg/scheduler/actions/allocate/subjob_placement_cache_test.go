@@ -51,6 +51,59 @@ func newSubJobCacheTestSession(t *testing.T) (*framework.Session, *api.JobInfo, 
 	return newSubJobCacheTestSessionWithOptions(t, subJobCacheTestOptions{})
 }
 
+func TestPlacementCachePluginContractChecksRegisteredHooks(t *testing.T) {
+	ssn, _, alloc, _ := newSubJobCacheTestSession(t)
+	require.True(t, alloc.placementCachePluginsEligible())
+
+	// A plugin's HyperNode hooks are enabled by default, but an unregistered
+	// callback has no effect on the placement path.
+	ssn.Tiers[0].Plugins = append(ssn.Tiers[0].Plugins, conf.PluginOption{
+		Name: "other", EnabledHyperNodeGradient: ptr.To(true), EnabledHyperNodeOrder: ptr.To(true),
+	})
+	require.True(t, alloc.placementCachePluginsEligible())
+
+	ssn.AddHyperNodeOrderFn("other", func(*api.SubJobInfo, map[string][]*api.NodeInfo) (map[string]float64, error) {
+		return nil, nil
+	})
+	require.False(t, alloc.placementCachePluginsEligible())
+
+	ssn.Tiers[0].Plugins[len(ssn.Tiers[0].Plugins)-1].EnabledHyperNodeOrder = ptr.To(false)
+	require.True(t, alloc.placementCachePluginsEligible())
+}
+
+func TestPlacementKeyIgnoresGeneratedServiceAccountVolumeNames(t *testing.T) {
+	_, job, alloc, worksheet := newSubJobCacheTestSession(t)
+	ids := make([]api.SubJobID, 0, len(job.SubJobs))
+	for id, subJob := range job.SubJobs {
+		ids = append(ids, id)
+		for _, task := range subJob.Tasks {
+			name := "kube-api-access-" + task.Name
+			task.Pod.Spec.Volumes = append(task.Pod.Spec.Volumes, corev1.Volume{
+				Name: name,
+				VolumeSource: corev1.VolumeSource{Projected: &corev1.ProjectedVolumeSource{
+					Sources: []corev1.VolumeProjection{{ServiceAccountToken: &corev1.ServiceAccountTokenProjection{Path: "token"}}},
+				}},
+			})
+			task.Pod.Spec.Containers[0].VolumeMounts = append(task.Pod.Spec.Containers[0].VolumeMounts,
+				corev1.VolumeMount{Name: name, MountPath: "/var/run/secrets/kubernetes.io/serviceaccount", ReadOnly: true})
+		}
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	first, firstOK := alloc.placementKey(job.SubJobs[ids[0]], worksheet.subJobWorksheets[ids[0]])
+	second, secondOK := alloc.placementKey(job.SubJobs[ids[1]], worksheet.subJobWorksheets[ids[1]])
+	require.True(t, firstOK)
+	require.True(t, secondOK)
+	require.Equal(t, first, second)
+
+	for _, task := range job.SubJobs[ids[1]].Tasks {
+		task.Pod.Spec.Containers[0].VolumeMounts[0].MountPath = "/different/path"
+		break
+	}
+	changed, changedOK := alloc.placementKey(job.SubJobs[ids[1]], worksheet.subJobWorksheets[ids[1]])
+	require.True(t, changedOK)
+	require.NotEqual(t, first, changed)
+}
+
 func newSubJobCacheTestSessionWithOptions(t *testing.T, options subJobCacheTestOptions) (*framework.Session, *api.JobInfo, *Action, *JobWorksheet) {
 	t.Helper()
 	if options.jobMode == "" {
