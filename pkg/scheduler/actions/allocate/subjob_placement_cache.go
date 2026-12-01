@@ -21,8 +21,10 @@ import (
 	"fmt"
 	"math"
 	"math/rand"
+	"sort"
 
 	"github.com/google/btree"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/util/sets"
 
 	schedulingv1 "volcano.sh/apis/pkg/apis/scheduling/v1beta1"
@@ -202,12 +204,14 @@ func (alloc *Action) placementCacheJobEligible(job *api.JobInfo, root *api.Hyper
 	return true
 }
 
-// Only inputs to the cached HyperNode gradient, resource filter and order
-// belong here. Pod and Task fields used by node-level plugins are checked by
-// the winning domain's real placement trial.
+// Keep the domain inputs and the Pod's node eligibility declarations here.
+// Other Pod and Task fields are checked by the winning domain's real trial.
 type placementTaskKey struct {
-	Resreq     *api.Resource
-	InitResreq *api.Resource
+	Resreq       *api.Resource
+	InitResreq   *api.Resource
+	NodeSelector map[string]string
+	NodeAffinity *corev1.NodeAffinity
+	Tolerations  []corev1.Toleration
 }
 
 func (alloc *Action) placementKey(subJob *api.SubJobInfo, worksheet *SubJobWorksheet) (subJobPlacementKey, bool) {
@@ -229,8 +233,19 @@ func (alloc *Action) placementKey(subJob *api.SubJobInfo, worksheet *SubJobWorks
 		if task == nil || task.Pod == nil || task.Status != api.Pending || task.NodeName != "" || task.Pod.Spec.NodeName != "" || task.Pod.Status.NominatedNodeName != "" || task.BestEffort || task.SchGated || len(task.DRAResreq) > 0 || len(task.ResourceClaimKeys) > 0 || task.InitResreq == nil || task.Resreq == nil {
 			return "", false
 		}
+		spec := &task.Pod.Spec
+		var nodeAffinity *corev1.NodeAffinity
+		if spec.Affinity != nil {
+			nodeAffinity = spec.Affinity.NodeAffinity
+		}
+		nodeSelector := spec.NodeSelector
+		if len(nodeSelector) == 0 {
+			nodeSelector = nil
+		}
 		key.Tasks = append(key.Tasks, placementTaskKey{
 			Resreq: task.Resreq, InitResreq: task.InitResreq,
+			NodeSelector: nodeSelector, NodeAffinity: nodeAffinity,
+			Tolerations: placementTolerations(spec.Tolerations),
 		})
 	}
 	encoded, err := json.Marshal(key)
@@ -238,6 +253,35 @@ func (alloc *Action) placementKey(subJob *api.SubJobInfo, worksheet *SubJobWorks
 		return "", false
 	}
 	return subJobPlacementKey(encoded), true
+}
+
+// Toleration order does not change scheduling semantics. Sort a copy so API
+// list order does not create different placement classes.
+func placementTolerations(tolerations []corev1.Toleration) []corev1.Toleration {
+	if len(tolerations) == 0 {
+		return nil
+	}
+	ordered := append([]corev1.Toleration(nil), tolerations...)
+	sort.Slice(ordered, func(i, j int) bool {
+		a, b := ordered[i], ordered[j]
+		if a.Key != b.Key {
+			return a.Key < b.Key
+		}
+		if a.Operator != b.Operator {
+			return a.Operator < b.Operator
+		}
+		if a.Value != b.Value {
+			return a.Value < b.Value
+		}
+		if a.Effect != b.Effect {
+			return a.Effect < b.Effect
+		}
+		if a.TolerationSeconds == nil || b.TolerationSeconds == nil {
+			return a.TolerationSeconds == nil && b.TolerationSeconds != nil
+		}
+		return *a.TolerationSeconds < *b.TolerationSeconds
+	})
+	return ordered
 }
 
 func (class *subJobPlacementClassCache) initialize(ssn *framework.Session, subJob *api.SubJobInfo, gradients [][]*api.HyperNodeInfo, placementMetrics *placementMetricBuffer) error {

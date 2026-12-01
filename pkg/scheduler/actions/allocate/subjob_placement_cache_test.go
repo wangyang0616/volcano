@@ -104,20 +104,41 @@ func TestSubJobPlacementCacheReusesPipelinedPlacement(t *testing.T) {
 	}
 }
 
-func TestPlacementKeyUsesDomainInputsOnly(t *testing.T) {
+func TestPlacementKeyUsesPlacementInputs(t *testing.T) {
 	tests := []struct {
 		name     string
 		change   func(*api.SubJobInfo)
 		wantSame bool
 	}{
-		{name: "pod and node-level differences", wantSame: true, change: func(subJob *api.SubJobInfo) {
+		{name: "other pod and task differences", wantSame: true, change: func(subJob *api.SubJobInfo) {
 			for _, task := range subJob.Tasks {
 				task.Pod.Spec.Containers[0].Image = "different-image"
-				task.Pod.Spec.NodeSelector = map[string]string{"pool": "training"}
 				task.Pod.Spec.Volumes = []corev1.Volume{{Name: "data", VolumeSource: corev1.VolumeSource{PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: "different-claim"}}}}
 				task.Pod.Annotations = map[string]string{"example.com/device-topology": "different"}
 				task.TaskRole = "different-role"
 				task.Priority++
+				break
+			}
+		}},
+		{name: "node selector", change: func(subJob *api.SubJobInfo) {
+			for _, task := range subJob.Tasks {
+				task.Pod.Spec.NodeSelector = map[string]string{"pool": "training"}
+				break
+			}
+		}},
+		{name: "node affinity", change: func(subJob *api.SubJobInfo) {
+			for _, task := range subJob.Tasks {
+				task.Pod.Spec.Affinity = &corev1.Affinity{NodeAffinity: &corev1.NodeAffinity{
+					RequiredDuringSchedulingIgnoredDuringExecution: &corev1.NodeSelector{
+						NodeSelectorTerms: []corev1.NodeSelectorTerm{{MatchExpressions: []corev1.NodeSelectorRequirement{{Key: "pool", Operator: corev1.NodeSelectorOpIn, Values: []string{"training"}}}}},
+					},
+				}}
+				break
+			}
+		}},
+		{name: "tolerations", change: func(subJob *api.SubJobInfo) {
+			for _, task := range subJob.Tasks {
+				task.Pod.Spec.Tolerations = []corev1.Toleration{{Key: "training", Operator: corev1.TolerationOpExists, Effect: corev1.TaintEffectNoSchedule}}
 				break
 			}
 		}},
@@ -157,6 +178,30 @@ func TestPlacementKeyUsesDomainInputsOnly(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPlacementKeyIgnoresTolerationOrder(t *testing.T) {
+	_, job, alloc, worksheet := newSubJobCacheTestSession(t)
+	ids := make([]api.SubJobID, 0, len(job.SubJobs))
+	for id := range job.SubJobs {
+		ids = append(ids, id)
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	firstTolerations := []corev1.Toleration{
+		{Key: "pool", Operator: corev1.TolerationOpEqual, Value: "training", Effect: corev1.TaintEffectNoSchedule},
+		{Key: "maintenance", Operator: corev1.TolerationOpExists, Effect: corev1.TaintEffectNoExecute},
+	}
+	for _, task := range job.SubJobs[ids[0]].Tasks {
+		task.Pod.Spec.Tolerations = append([]corev1.Toleration(nil), firstTolerations...)
+	}
+	for _, task := range job.SubJobs[ids[1]].Tasks {
+		task.Pod.Spec.Tolerations = []corev1.Toleration{firstTolerations[1], firstTolerations[0]}
+	}
+	first, ok := alloc.placementKey(job.SubJobs[ids[0]], worksheet.subJobWorksheets[ids[0]])
+	require.True(t, ok)
+	second, ok := alloc.placementKey(job.SubJobs[ids[1]], worksheet.subJobWorksheets[ids[1]])
+	require.True(t, ok)
+	require.Equal(t, first, second)
 }
 
 func newSubJobCacheTestSessionWithOptions(t *testing.T, options subJobCacheTestOptions) (*framework.Session, *api.JobInfo, *Action, *JobWorksheet) {
