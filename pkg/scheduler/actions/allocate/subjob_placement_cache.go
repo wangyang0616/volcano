@@ -21,10 +21,8 @@ import (
 	"fmt"
 	"math"
 	"math/rand"
-	"strings"
 
 	"github.com/google/btree"
-	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/util/sets"
 
 	schedulingv1 "volcano.sh/apis/pkg/apis/scheduling/v1beta1"
@@ -35,9 +33,8 @@ import (
 )
 
 const (
-	maxSubJobPlacementClasses    = 32
-	maxSubJobPlacementDomains    = 4096
-	partitionTaskIndexAnnotation = "volcano.sh/task-index"
+	maxSubJobPlacementClasses = 32
+	maxSubJobPlacementDomains = 4096
 )
 
 type subJobPlacementKey string
@@ -205,17 +202,12 @@ func (alloc *Action) placementCacheJobEligible(job *api.JobInfo, root *api.Hyper
 	return true
 }
 
+// Only inputs to the cached HyperNode gradient, resource filter and order
+// belong here. Pod and Task fields used by node-level plugins are checked by
+// the winning domain's real placement trial.
 type placementTaskKey struct {
-	Namespace   string
-	Role        string
-	Priority    int32
-	Revocable   string
-	Preemptable bool
-	VolumeReady bool
-	Resreq      *api.Resource
-	InitResreq  *api.Resource
-	Spec        corev1.PodSpec
-	Annotations map[string]string
+	Resreq     *api.Resource
+	InitResreq *api.Resource
 }
 
 func (alloc *Action) placementKey(subJob *api.SubJobInfo, worksheet *SubJobWorksheet) (subJobPlacementKey, bool) {
@@ -237,22 +229,8 @@ func (alloc *Action) placementKey(subJob *api.SubJobInfo, worksheet *SubJobWorks
 		if task == nil || task.Pod == nil || task.Status != api.Pending || task.NodeName != "" || task.Pod.Spec.NodeName != "" || task.Pod.Status.NominatedNodeName != "" || task.BestEffort || task.SchGated || len(task.DRAResreq) > 0 || len(task.ResourceClaimKeys) > 0 || task.InitResreq == nil || task.Resreq == nil {
 			return "", false
 		}
-		annotations := make(map[string]string, len(task.Pod.Annotations)+len(task.PodAnnotations))
-		for name, value := range task.Pod.Annotations {
-			if name != partitionTaskIndexAnnotation {
-				annotations[name] = value
-			}
-		}
-		for name, value := range task.PodAnnotations {
-			if name != partitionTaskIndexAnnotation {
-				annotations[name] = value
-			}
-		}
 		key.Tasks = append(key.Tasks, placementTaskKey{
-			Namespace: task.Namespace, Role: task.TaskRole, Priority: task.Priority,
-			Revocable: task.RevocableZone, Preemptable: task.Preemptable,
-			VolumeReady: task.VolumeReady, Resreq: task.Resreq, InitResreq: task.InitResreq,
-			Spec: placementPodSpec(task.Pod.Spec), Annotations: annotations,
+			Resreq: task.Resreq, InitResreq: task.InitResreq,
 		})
 	}
 	encoded, err := json.Marshal(key)
@@ -260,55 +238,6 @@ func (alloc *Action) placementKey(subJob *api.SubJobInfo, worksheet *SubJobWorks
 		return "", false
 	}
 	return subJobPlacementKey(encoded), true
-}
-
-// placementPodSpec removes the random name of the API server's projected
-// service-account volume from the class key. Its source and mount paths remain
-// in the key; only the generated reference name differs between otherwise
-// identical Pods.
-func placementPodSpec(spec corev1.PodSpec) corev1.PodSpec {
-	var normalized *corev1.PodSpec
-	for i, volume := range spec.Volumes {
-		if !strings.HasPrefix(volume.Name, "kube-api-access-") || volume.Projected == nil {
-			continue
-		}
-		serviceAccountToken := false
-		for _, source := range volume.Projected.Sources {
-			if source.ServiceAccountToken != nil {
-				serviceAccountToken = true
-				break
-			}
-		}
-		if !serviceAccountToken {
-			continue
-		}
-		if normalized == nil {
-			normalized = spec.DeepCopy()
-		}
-		name := fmt.Sprintf("__kube_api_access_%d__", i)
-		normalized.Volumes[i].Name = name
-		for j := range normalized.InitContainers {
-			normalizeVolumeMountName(normalized.InitContainers[j].VolumeMounts, volume.Name, name)
-		}
-		for j := range normalized.Containers {
-			normalizeVolumeMountName(normalized.Containers[j].VolumeMounts, volume.Name, name)
-		}
-		for j := range normalized.EphemeralContainers {
-			normalizeVolumeMountName(normalized.EphemeralContainers[j].VolumeMounts, volume.Name, name)
-		}
-	}
-	if normalized != nil {
-		return *normalized
-	}
-	return spec
-}
-
-func normalizeVolumeMountName(mounts []corev1.VolumeMount, original, normalized string) {
-	for i := range mounts {
-		if mounts[i].Name == original {
-			mounts[i].Name = normalized
-		}
-	}
 }
 
 func (class *subJobPlacementClassCache) initialize(ssn *framework.Session, subJob *api.SubJobInfo, gradients [][]*api.HyperNodeInfo, placementMetrics *placementMetricBuffer) error {

@@ -104,37 +104,59 @@ func TestSubJobPlacementCacheReusesPipelinedPlacement(t *testing.T) {
 	}
 }
 
-func TestPlacementKeyIgnoresGeneratedServiceAccountVolumeNames(t *testing.T) {
-	_, job, alloc, worksheet := newSubJobCacheTestSession(t)
-	ids := make([]api.SubJobID, 0, len(job.SubJobs))
-	for id, subJob := range job.SubJobs {
-		ids = append(ids, id)
-		for _, task := range subJob.Tasks {
-			name := "kube-api-access-" + task.Name
-			task.Pod.Spec.Volumes = append(task.Pod.Spec.Volumes, corev1.Volume{
-				Name: name,
-				VolumeSource: corev1.VolumeSource{Projected: &corev1.ProjectedVolumeSource{
-					Sources: []corev1.VolumeProjection{{ServiceAccountToken: &corev1.ServiceAccountTokenProjection{Path: "token"}}},
-				}},
-			})
-			task.Pod.Spec.Containers[0].VolumeMounts = append(task.Pod.Spec.Containers[0].VolumeMounts,
-				corev1.VolumeMount{Name: name, MountPath: "/var/run/secrets/kubernetes.io/serviceaccount", ReadOnly: true})
-		}
+func TestPlacementKeyUsesDomainInputsOnly(t *testing.T) {
+	tests := []struct {
+		name     string
+		change   func(*api.SubJobInfo)
+		wantSame bool
+	}{
+		{name: "pod and node-level differences", wantSame: true, change: func(subJob *api.SubJobInfo) {
+			for _, task := range subJob.Tasks {
+				task.Pod.Spec.Containers[0].Image = "different-image"
+				task.Pod.Spec.NodeSelector = map[string]string{"pool": "training"}
+				task.Pod.Spec.Volumes = []corev1.Volume{{Name: "data", VolumeSource: corev1.VolumeSource{PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: "different-claim"}}}}
+				task.Pod.Annotations = map[string]string{"example.com/device-topology": "different"}
+				task.TaskRole = "different-role"
+				task.Priority++
+				break
+			}
+		}},
+		{name: "running request", change: func(subJob *api.SubJobInfo) {
+			for _, task := range subJob.Tasks {
+				task.Resreq.MilliCPU++
+				break
+			}
+		}},
+		{name: "initial request", change: func(subJob *api.SubJobInfo) {
+			for _, task := range subJob.Tasks {
+				task.InitResreq.MilliCPU++
+				break
+			}
+		}},
+		{name: "effective topology", change: func(subJob *api.SubJobInfo) {
+			subJob.NetworkTopology.HighestTierAllowed = ptr.To(*subJob.NetworkTopology.HighestTierAllowed + 1)
+		}},
 	}
-	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
-	first, firstOK := alloc.placementKey(job.SubJobs[ids[0]], worksheet.subJobWorksheets[ids[0]])
-	second, secondOK := alloc.placementKey(job.SubJobs[ids[1]], worksheet.subJobWorksheets[ids[1]])
-	require.True(t, firstOK)
-	require.True(t, secondOK)
-	require.Equal(t, first, second)
-
-	for _, task := range job.SubJobs[ids[1]].Tasks {
-		task.Pod.Spec.Containers[0].VolumeMounts[0].MountPath = "/different/path"
-		break
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			_, job, alloc, worksheet := newSubJobCacheTestSession(t)
+			ids := make([]api.SubJobID, 0, len(job.SubJobs))
+			for id := range job.SubJobs {
+				ids = append(ids, id)
+			}
+			sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+			first, ok := alloc.placementKey(job.SubJobs[ids[0]], worksheet.subJobWorksheets[ids[0]])
+			require.True(t, ok)
+			test.change(job.SubJobs[ids[1]])
+			second, ok := alloc.placementKey(job.SubJobs[ids[1]], worksheet.subJobWorksheets[ids[1]])
+			require.True(t, ok)
+			if test.wantSame {
+				require.Equal(t, first, second)
+			} else {
+				require.NotEqual(t, first, second)
+			}
+		})
 	}
-	changed, changedOK := alloc.placementKey(job.SubJobs[ids[1]], worksheet.subJobWorksheets[ids[1]])
-	require.True(t, changedOK)
-	require.NotEqual(t, first, changed)
 }
 
 func newSubJobCacheTestSessionWithOptions(t *testing.T, options subJobCacheTestOptions) (*framework.Session, *api.JobInfo, *Action, *JobWorksheet) {
@@ -199,7 +221,7 @@ func newSubJobCacheTestSessionWithOptions(t *testing.T, options subJobCacheTestO
 		pod := util.BuildPod("ns", fmt.Sprintf("worker-%d", i), "", corev1.PodPending,
 			api.BuildResourceList("1", "1Mi"), "peer",
 			map[string]string{"partition": fmt.Sprintf("%d", i/2), "volcano.sh/task-index": fmt.Sprintf("%d", i)}, nil)
-		pod.Annotations[partitionTaskIndexAnnotation] = fmt.Sprintf("%d", i)
+		pod.Annotations["volcano.sh/task-index"] = fmt.Sprintf("%d", i)
 		sc.AddPod(pod)
 	}
 	ready := &atomic.Bool{}
@@ -243,6 +265,10 @@ func TestSubJobPlacementCacheReusesOtherGroupWithoutGradientSearch(t *testing.T)
 	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
 	first, second := job.SubJobs[ids[0]], job.SubJobs[ids[1]]
 	firstWorksheet, secondWorksheet := worksheet.subJobWorksheets[ids[0]], worksheet.subJobWorksheets[ids[1]]
+	for _, task := range second.Tasks {
+		task.Pod.Spec.Containers[0].Image = "different-image"
+		break
+	}
 	firstKey, ok := alloc.placementKey(first, firstWorksheet)
 	require.True(t, ok)
 	secondKey, ok := alloc.placementKey(second, secondWorksheet)
