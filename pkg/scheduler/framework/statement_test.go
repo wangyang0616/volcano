@@ -536,6 +536,37 @@ func TestRecoverOperationsRollsBackEarlierAllocations(t *testing.T) {
 	}
 }
 
+func TestRecoverOperationsPreservesExistingOperationsOnFailure(t *testing.T) {
+	ssn, _, task, node := newTestSession(t)
+	stmt := NewStatement(ssn)
+	if err := stmt.Allocate(task, node); err != nil {
+		t.Fatalf("allocate existing task: %v", err)
+	}
+	idleAfterExistingAllocation := node.Idle.Clone()
+
+	invalid := task.Clone()
+	invalid.Pod = task.Pod.DeepCopy()
+	invalid.Pod.Name = "another-pod"
+	invalid.Pod.Spec.NodeName = ""
+	invalid.UID = "another-pod"
+	invalid.Name = "another-pod"
+	invalid.Job = "missing-job"
+	invalid.NodeName = node.Name
+	plan := &Statement{operations: []operation{{name: Allocate, task: invalid}}}
+	if err := stmt.RecoverOperations(plan); err == nil {
+		t.Fatal("expected recovery to fail for missing job")
+	}
+	if len(stmt.Operations()) != 1 || stmt.Operations()[0].task != task {
+		t.Fatalf("recovery failure discarded preexisting operation: %+v", stmt.Operations())
+	}
+	if task.Status != api.Allocated || task.NodeName != node.Name || task.Pod.Spec.NodeName != node.Name {
+		t.Fatalf("existing task changed after recovery failure: status=%v taskNode=%q podNode=%q", task.Status, task.NodeName, task.Pod.Spec.NodeName)
+	}
+	if !node.Idle.Equal(idleAfterExistingAllocation, api.Zero) {
+		t.Fatalf("existing allocation changed node idle: got %v, want %v", node.Idle, idleAfterExistingAllocation)
+	}
+}
+
 func TestDiscardWithErrorReportsDeallocateFailure(t *testing.T) {
 	ssn, _, task, node := newTestSession(t)
 	cleanupFailure := errors.New("device cleanup failed")

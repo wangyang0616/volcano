@@ -221,7 +221,8 @@ func (index *HyperNodeIndex) allocatedHyperNode(tasks []*TaskInfo) string {
 }
 
 // OccupiedHyperNodes reads live task placement, deduplicating Nodes before
-// looking up ancestors. Persisted placement is only a fallback for missing data.
+// looking up their tier domains. Overlapping selectors may occupy multiple
+// domains at the same tier. Persisted placement is only a fallback for missing data.
 func (index *HyperNodeIndex) OccupiedHyperNodes(job *JobInfo, tier int) sets.Set[string] {
 	occupied := sets.New[string]()
 	if job == nil {
@@ -233,7 +234,13 @@ func (index *HyperNodeIndex) OccupiedHyperNodes(job *JobInfo, tier int) sets.Set
 			continue
 		}
 		seen.Insert(task.NodeName)
-		if hn := index.NodeToHyperNode[task.NodeName]; hn != "" {
+		if index.overlappingNodes.Has(task.NodeName) {
+			for _, domain := range index.overlapDomains[task.NodeName] {
+				if index.HyperNodes[domain].Tier() == tier {
+					occupied.Insert(domain)
+				}
+			}
+		} else if hn := index.NodeToHyperNode[task.NodeName]; hn != "" {
 			if ancestor := index.AncestorAtTier(hn, tier); ancestor != "" {
 				occupied.Insert(ancestor)
 			}

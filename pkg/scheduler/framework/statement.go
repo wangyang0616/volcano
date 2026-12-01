@@ -411,9 +411,15 @@ func (s *Statement) Discard() {
 // DiscardWithError reverses operations and reports cleanup failures to callers
 // that must not retry scheduling from an uncertain state.
 func (s *Statement) DiscardWithError() error {
+	return s.discardFrom(0)
+}
+
+// discardFrom only reverses operations added after start. Recovery can be
+// attempted on a statement that already owns earlier operations.
+func (s *Statement) discardFrom(start int) error {
 	klog.V(3).Info("Discarding operations ...")
 	var cleanupErrors []error
-	for i := len(s.operations) - 1; i >= 0; i-- {
+	for i := len(s.operations) - 1; i >= start; i-- {
 		op := s.operations[i]
 		op.task.GenerateLastTxContext()
 		switch op.name {
@@ -440,7 +446,11 @@ func (s *Statement) DiscardWithError() error {
 			}
 		}
 	}
-	s.operations = nil
+	if start == 0 {
+		s.operations = nil
+	} else {
+		s.operations = s.operations[:start]
+	}
 	return errors.Join(cleanupErrors...)
 }
 
@@ -508,9 +518,10 @@ func (s *Statement) RecoverOperations(stmt *Statement) (err error) {
 	if stmt == nil {
 		return errors.New("statement is nil")
 	}
+	start := len(s.operations)
 	defer func() {
-		if err != nil && len(s.operations) > 0 {
-			err = errors.Join(err, s.DiscardWithError())
+		if err != nil && len(s.operations) > start {
+			err = errors.Join(err, s.discardFrom(start))
 		}
 	}()
 	s.outputOperations("Recover operations: ", 4)

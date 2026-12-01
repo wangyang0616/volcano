@@ -137,6 +137,9 @@ func TestHyperNodeIndexPreservesOverlappingMembership(t *testing.T) {
 	if got := index.JobAllocatedHyperNode(job); got != "b" {
 		t.Fatalf("common membership must not be widened to root: %s", got)
 	}
+	if got := index.OccupiedHyperNodes(job, 1); !got.Equal(sets.New("a", "b")) {
+		t.Fatalf("overlapping node must occupy every matching tier-1 domain: %v", got)
+	}
 	for _, tt := range []struct {
 		nodes sets.Set[string]
 		want  sets.Set[string]
