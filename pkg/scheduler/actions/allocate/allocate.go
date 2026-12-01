@@ -529,6 +529,9 @@ func (alloc *Action) allocateForJob(job *api.JobInfo, jobWorksheet *JobWorksheet
 			}
 			alloc.placementCache = nil
 			if alloc.placementCacheEnable {
+				// Plugins using HyperNode placement hooks must honor the cache's
+				// class-key and domain-invalidation contract. Admission is based on
+				// workload state, not a plugin-name allowlist.
 				switch {
 				case alloc.cacheDisabledRoots[job.UID].Has(hyperNode.Name):
 					alloc.recordSubJobCacheDecision("bypass", "root_disabled")

@@ -51,10 +51,9 @@ func newSubJobCacheTestSession(t *testing.T) (*framework.Session, *api.JobInfo, 
 	return newSubJobCacheTestSessionWithOptions(t, subJobCacheTestOptions{})
 }
 
-func TestSubJobPlacementCacheAllowsExtenderAndAdditionalHyperNodeHooks(t *testing.T) {
+func TestSubJobPlacementCacheAllowsAdditionalHyperNodeHooks(t *testing.T) {
 	ssn, job, alloc, worksheet := newSubJobCacheTestSession(t)
 	ssn.Tiers[0].Plugins = append(ssn.Tiers[0].Plugins,
-		conf.PluginOption{Name: "extender"},
 		conf.PluginOption{Name: "additional-hooks", EnabledHyperNodeGradient: ptr.To(true), EnabledHyperNodeOrder: ptr.To(true)},
 	)
 	ssn.AddHyperNodeGradientForSubJobFn("additional-hooks", func(_ *api.SubJobInfo, _ *api.HyperNodeInfo, _ api.SearchPurpose) api.HyperNodeGradientResult {
