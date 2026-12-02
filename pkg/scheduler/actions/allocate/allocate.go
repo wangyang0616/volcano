@@ -509,7 +509,6 @@ func (alloc *Action) allocateForJob(job *api.JobInfo, jobWorksheet *JobWorksheet
 			var stmtList []*framework.Statement
 			var subJobsAllocationScore float64
 			var jobWorksheetCopy *JobWorksheet
-			var trialErr error
 
 			candidateRejections := ssn.CollectJobRejections(job.UID, func() {
 				// Clone jobWorksheet and rest job's fit err to make sure it's a clean cache when everytime filter a hyperNode and do not affect each other between hyperNodes.
@@ -524,8 +523,8 @@ func (alloc *Action) allocateForJob(job *api.JobInfo, jobWorksheet *JobWorksheet
 
 					stmt, allocationScore, err := alloc.allocateForSubJob(subJob, subJobWorksheet, hyperNode, jobHyperNodeFitErrorBaseline)
 					if err != nil {
-						trialErr = err
-						break
+						klog.ErrorS(err, "Failed to try SubJob in HyperNode", "job", job.UID, "subJob", subJob.UID, "hyperNode", hyperNode.Name)
+						continue
 					}
 
 					if stmt != nil && len(stmt.Operations()) > 0 {
@@ -545,10 +544,6 @@ func (alloc *Action) allocateForJob(job *api.JobInfo, jobWorksheet *JobWorksheet
 				// reset the subJobs to initial status
 				alloc.recorder.RecoverSubJobStatus(job)
 			})
-			if trialErr != nil {
-				klog.ErrorS(errors.Join(trialErr, discardTrialStatements(stmtList)), "Failed to try SubJob in HyperNode", "job", job.UID, "hyperNode", hyperNode.Name)
-				return nil
-			}
 			if len(candidateRejections) > 0 {
 				if candidateRejectionsByHyperNode == nil {
 					candidateRejectionsByHyperNode = make(map[string][]unschedulable.Rejection)
@@ -574,7 +569,6 @@ func (alloc *Action) allocateForJob(job *api.JobInfo, jobWorksheet *JobWorksheet
 			alloc.placement.finishRoot()
 			if err != nil {
 				klog.ErrorS(err, "Failed to discard Job trial", "job", job.UID, "hyperNode", hyperNode.Name)
-				return nil
 			}
 		}
 

@@ -40,7 +40,7 @@ var _ = Describe("SubJob placement cache", Label("subjob-placement-cache"), func
 	var testCtx *e2eutil.TestContext
 
 	BeforeEach(func() {
-		// The regular HyperNode suite uses the default-disabled scheduler config.
+		// This profile supplies the scalar NPU capacity used by these tests.
 		if os.Getenv("HYPERNODE_E2E_PROFILE") != "subjob-cache" {
 			Skip("requires the dedicated cache-enabled scheduler profile")
 		}

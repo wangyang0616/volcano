@@ -147,18 +147,172 @@ func TestSubJobPlacementCacheSkipsJobsWithoutReusableTopology(t *testing.T) {
 	}
 }
 
-func TestAllocateForJobSkipsOnTrialDiscardFailure(t *testing.T) {
+func TestAllocateForJobContinuesAfterSubJobFailure(t *testing.T) {
+	tests := []struct {
+		name         string
+		cleanupFails bool
+		minSubJobs   int32
+	}{
+		{name: "replay failure with remaining gang", minSubJobs: 1},
+		{name: "replay failure with full gang", minSubJobs: 2},
+		{name: "cleanup failure with remaining gang", cleanupFails: true, minSubJobs: 1},
+		{name: "cleanup failure with full gang", cleanupFails: true, minSubJobs: 2},
+	}
 	for _, cacheEnabled := range []bool{false, true} {
 		t.Run(fmt.Sprintf("cache=%t", cacheEnabled), func(t *testing.T) {
-			ssn, job, alloc, worksheet := newSubJobCacheTestSession(t)
-			cleanupErr := errors.New("device cleanup failed")
-			ssn.AddEventHandler(&framework.EventHandler{DeallocateFunc: func(event *framework.Event) {
-				event.Err = cleanupErr
-			}})
+			for _, test := range tests {
+				t.Run(test.name, func(t *testing.T) {
+					ssn, job, alloc, worksheet := newSubJobCacheTestSessionWithOptions(t, subJobCacheTestOptions{
+						domainCount: 1, groupCount: 2, podsPerGroup: 1,
+					})
+					job.MinAvailable = test.minSubJobs
+					for gid := range job.MinSubJobs {
+						job.MinSubJobs[gid] = test.minSubJobs
+					}
+					worksheet.subJobs = util.NewPriorityQueue(func(left, right interface{}) bool {
+						return left.(*api.SubJobInfo).UID < right.(*api.SubJobInfo).UID
+					})
+					for _, subJob := range job.SubJobs {
+						worksheet.subJobs.Push(subJob)
+					}
+					alloc.placement.enabled = cacheEnabled
+					failedAllocations, laterAllocations, cleanupFailures := 0, 0, 0
+					ssn.AddEventHandler(&framework.EventHandler{
+						AllocateFunc: func(event *framework.Event) {
+							if event.Task.Pod.Labels["partition"] == "0" {
+								failedAllocations++
+								// Each root has one node. The second Allocate is its replay.
+								if test.cleanupFails || failedAllocations%2 == 0 {
+									event.Err = errors.New("device reserve failed")
+								}
+							} else {
+								laterAllocations++
+							}
+						},
+						DeallocateFunc: func(event *framework.Event) {
+							if test.cleanupFails && event.Task.Pod.Labels["partition"] == "0" {
+								event.Err = errors.New("device cleanup failed")
+								cleanupFailures++
+							}
+						},
+					})
+
+					stmt := alloc.allocateForJob(job, worksheet, ssn.HyperNodes[framework.ClusterTopHyperNode])
+					require.Positive(t, laterAllocations, "a failed SubJob must not stop the next SubJob")
+					if test.cleanupFails {
+						require.Positive(t, cleanupFailures)
+					} else {
+						require.GreaterOrEqual(t, failedAllocations, 2, "the first SubJob must reach replay")
+					}
+					if test.minSubJobs == 2 {
+						require.Nil(t, stmt, "the failed SubJob is required by Gang")
+						require.False(t, ssn.JobReady(job))
+					} else {
+						require.NotNil(t, stmt)
+						require.True(t, ssn.JobReady(job))
+						require.Len(t, stmt.Operations(), 1)
+						require.NoError(t, stmt.DiscardWithError())
+					}
+					for _, node := range ssn.Nodes {
+						require.Empty(t, node.Tasks)
+						require.True(t, node.Idle.Equal(node.Allocatable, api.Zero))
+					}
+				})
+			}
+		})
+	}
+}
+
+func TestSubJobPlacementCacheKeepsRootAfterSubJobError(t *testing.T) {
+	ssn, job, alloc, worksheet := newSubJobCacheTestSessionWithOptions(t, subJobCacheTestOptions{
+		domainCount: 3, groupCount: 3,
+	})
+	job.MinAvailable = 4
+	minResources := api.BuildResourceList("4", "4Mi")
+	job.PodGroup.Spec.MinResources = &minResources
+	for gid := range job.MinSubJobs {
+		job.MinSubJobs[gid] = 2
+	}
+	worksheet.subJobs = util.NewPriorityQueue(func(left, right interface{}) bool {
+		return left.(*api.SubJobInfo).UID < right.(*api.SubJobInfo).UID
+	})
+	for _, subJob := range job.SubJobs {
+		worksheet.subJobs.Push(subJob)
+	}
+	alloc.placement.enabled = true
+	alloc.placement.metrics = newPlacementMetricBuffer()
+	var rootCache *subJobPlacementCache
+	var class *subJobPlacementClassCache
+	var failedDomain string
+	laterGroupUsedCache := false
+	ssn.AddEventHandler(&framework.EventHandler{
+		AllocateFunc: func(event *framework.Event) {
+			switch event.Task.Pod.Labels["partition"] {
+			case "1":
+				rootCache = alloc.placement.cache
+				require.NotNil(t, rootCache)
+				require.Len(t, rootCache.classes, 1)
+				for _, candidate := range rootCache.classes {
+					class = candidate
+				}
+				failedDomain = ssn.HyperNodeIndex().NodeToHyperNode[event.Task.NodeName]
+				event.Err = errors.New("device reserve failed")
+			case "2":
+				if alloc.placement.cache != nil {
+					require.Same(t, rootCache, alloc.placement.cache)
+					require.Equal(t, placementUnknown, class.gradients[0].entries[failedDomain].status)
+					laterGroupUsedCache = true
+				}
+			}
+		},
+		DeallocateFunc: func(event *framework.Event) {
+			if event.Task.Pod.Labels["partition"] == "1" {
+				event.Err = errors.New("device cleanup failed")
+			}
+		},
+	})
+
+	stmt := alloc.allocateForJob(job, worksheet, ssn.HyperNodes[framework.ClusterTopHyperNode])
+	require.NotNil(t, stmt)
+	require.Len(t, stmt.Operations(), 4)
+	require.True(t, ssn.JobReady(job))
+	require.True(t, laterGroupUsedCache)
+	require.Positive(t, alloc.placement.metrics.decisions[placementDecisionMetric{result: "hit", reason: "winner_succeeded"}])
+	for _, task := range job.Tasks {
+		if task.Pod.Labels["partition"] == "1" {
+			require.Equal(t, api.Pending, task.Status)
+		}
+	}
+	require.NoError(t, stmt.DiscardWithError())
+}
+
+func TestAllocateForJobContinuesAfterRootDiscardFailure(t *testing.T) {
+	for _, cacheEnabled := range []bool{false, true} {
+		t.Run(fmt.Sprintf("cache=%t", cacheEnabled), func(t *testing.T) {
+			ssn, job, alloc, worksheet := newSubJobCacheTestSessionWithOptions(t, subJobCacheTestOptions{
+				groupCount: 1, podsPerGroup: 1,
+			})
 			alloc.placement.enabled = cacheEnabled
+			allocations := 0
+			cleanupFailed := false
+			ssn.AddEventHandler(&framework.EventHandler{
+				AllocateFunc: func(_ *framework.Event) { allocations++ },
+				DeallocateFunc: func(event *framework.Event) {
+					// The first Allocate trials the SubJob, the second restores it
+					// into the Job's first root. Fail that root's cleanup only.
+					if allocations == 2 {
+						event.Err = errors.New("root trial cleanup failed")
+						cleanupFailed = true
+					}
+				},
+			})
 
 			stmt := alloc.allocateForJob(job, worksheet, ssn.HyperNodes[framework.ClusterTopHyperNode])
-			require.Nil(t, stmt)
+			require.True(t, cleanupFailed)
+			require.Greater(t, allocations, 2, "root cleanup errors must not stop candidate evaluation")
+			require.NotNil(t, stmt)
+			require.True(t, ssn.JobReady(job))
+			require.NoError(t, stmt.DiscardWithError())
 		})
 	}
 }
@@ -1570,6 +1724,79 @@ func TestSubJobPlacementCacheDoesNotRebuildFailedClassInRoot(t *testing.T) {
 	require.Equal(t, 3, scoreCalls, "the second SubJob should score only through the original path")
 	require.Equal(t, 1, alloc.placement.metrics.decisions[placementDecisionMetric{result: "bypass", reason: "class_initialization_failed"}])
 	require.Len(t, placementCache.classes, 1)
+}
+
+func TestSubJobPlacementCacheRetainsClassAfterNoFitTrial(t *testing.T) {
+	for _, laterGroupsFit := range []bool{false, true} {
+		t.Run(fmt.Sprintf("laterGroupsFit=%t", laterGroupsFit), func(t *testing.T) {
+			ssn, job, alloc, worksheet := newSubJobCacheTestSessionWithOptions(t, subJobCacheTestOptions{groupCount: 3})
+			root := ssn.HyperNodes[framework.ClusterTopHyperNode]
+			const plugin = "no-fit-class-test"
+			ssn.Tiers[0].Plugins = append(ssn.Tiers[0].Plugins, conf.PluginOption{
+				Name: plugin, EnabledPredicate: ptr.To(true), EnabledHyperNodeOrder: ptr.To(true),
+			})
+			ssn.AddPredicateFn(plugin, func(task *api.TaskInfo, _ *api.NodeInfo) error {
+				if !laterGroupsFit || task.Pod.Labels["partition"] == "0" {
+					return errors.New("no eligible node for this Pod")
+				}
+				return nil
+			})
+			scoreCalls := 0
+			ssn.AddHyperNodeOrderFn(plugin, func(_ *api.SubJobInfo, _ map[string][]*api.NodeInfo) (map[string]float64, error) {
+				scoreCalls++
+				return nil, nil
+			})
+			ids := make([]api.SubJobID, 0, len(job.SubJobs))
+			for id := range job.SubJobs {
+				ids = append(ids, id)
+			}
+			sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+			alloc.placement.metrics = newPlacementMetricBuffer()
+			placementCache := newSubJobPlacementCache(root.Name)
+			alloc.placement.cache = placementCache
+			var class *subJobPlacementClassCache
+			var statements []*framework.Statement
+			defer func() {
+				for i := len(statements) - 1; i >= 0; i-- {
+					require.NoError(t, statements[i].DiscardWithError())
+				}
+			}()
+			for i, id := range ids {
+				subJob := job.SubJobs[id]
+				key, eligible := alloc.placementKey(subJob, worksheet.subJobWorksheets[id])
+				require.True(t, eligible)
+				stmt, _, err := alloc.allocateForSubJob(subJob, worksheet.subJobWorksheets[id], root, "")
+				require.NoError(t, err)
+				require.Len(t, placementCache.classes, 1, "a no-fit trial must retain the initialized index")
+				if i == 0 {
+					require.Nil(t, stmt)
+					class = placementCache.classes[key]
+					require.NotNil(t, class)
+					require.True(t, class.valid)
+					for _, gradient := range class.gradients {
+						for _, entry := range gradient.entries {
+							require.Equal(t, placementUnknown, entry.status)
+						}
+					}
+					continue
+				}
+				require.Same(t, class, placementCache.classes[key])
+				if laterGroupsFit {
+					require.NotNil(t, stmt, "a first-group failure must not exclude later peers")
+					statements = append(statements, stmt)
+					alloc.placement.markDirty(ssn, stmt)
+				} else {
+					require.Nil(t, stmt)
+				}
+			}
+			require.Equal(t, 1, scoreCalls, "no-fit peers must not rebuild the full score index")
+			require.Equal(t, 1, alloc.placement.metrics.domainWork[placementDomainWorkMetric{operation: "class_build", path: "cache"}])
+			require.Equal(t, 2, alloc.placement.metrics.domainWork[placementDomainWorkMetric{operation: "class_lookup", path: "cache"}])
+			if laterGroupsFit {
+				require.Equal(t, 2, alloc.placement.metrics.decisions[placementDecisionMetric{result: "hit", reason: "winner_succeeded"}])
+			}
+		})
+	}
 }
 
 func TestSubJobPlacementScoreBucketMovesAndRemovesHistoricalFit(t *testing.T) {

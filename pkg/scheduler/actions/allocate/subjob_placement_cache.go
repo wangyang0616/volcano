@@ -574,7 +574,9 @@ func (alloc *Action) allocateForSubJob(subJob *api.SubJobInfo, worksheet *SubJob
 			// all-domain score build for every peer SubJob cannot help this root.
 			cache.classes[key] = &subJobPlacementClassCache{initializationFailed: true}
 			alloc.recordSubJobCacheDecision("fallback", "class_initialization_failed")
-		} else if err == nil && stmt != nil && class.valid {
+		} else if err == nil && class.valid {
+			// A no-fit trial still produced a reusable gradient and score index.
+			// Domains without a successful observation remain Unknown.
 			cache.classes[key] = class
 			alloc.recordSubJobDomainWork("class_build", "cache", 1)
 			alloc.recordSubJobCacheDecision("build", "class")
@@ -638,6 +640,7 @@ func (alloc *Action) placeSubJobFromCache(class *subJobPlacementClassCache, subJ
 				alloc.recordSubJobDomainWork("winner_trial", "cache", 1)
 				stmt, err := alloc.allocateResourcesForTasks(subJob, trialWorksheet.tasks, name)
 				if err != nil {
+					class.markUnknown(gradientIndex, name)
 					trialErr = err
 					restoreHyperNodePlacement(job, subJob, placementBefore)
 					return false
