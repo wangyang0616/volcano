@@ -915,9 +915,9 @@ func TestSubJobPlacementCacheReevaluatesNodeOrderOnHit(t *testing.T) {
 	ssn.Tiers[0].Plugins = append(ssn.Tiers[0].Plugins, conf.PluginOption{
 		Name: "cache-test-nodeorder", EnabledNodeOrder: ptr.To(true),
 	})
-	scoreCalls := 0
+	var scoreCalls atomic.Int64
 	ssn.AddNodeOrderFn("cache-test-nodeorder", func(_ *api.TaskInfo, node *api.NodeInfo) (float64, error) {
-		scoreCalls++
+		scoreCalls.Add(1)
 		return node.Idle.MilliCPU, nil
 	})
 	ids := make([]api.SubJobID, 0, len(job.SubJobs))
@@ -930,12 +930,12 @@ func TestSubJobPlacementCacheReevaluatesNodeOrderOnHit(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, firstStmt)
 	alloc.placement.cache.markDirty(ssn, firstStmt)
-	callsAfterFirst := scoreCalls
+	callsAfterFirst := scoreCalls.Load()
 
 	secondStmt, _, err := alloc.allocateForSubJob(job.SubJobs[ids[1]], worksheet.subJobWorksheets[ids[1]], root, "")
 	require.NoError(t, err)
 	require.NotNil(t, secondStmt)
-	require.Greater(t, scoreCalls, callsAfterFirst, "the current Pods must be scored on a cache hit")
+	require.Greater(t, scoreCalls.Load(), callsAfterFirst, "the current Pods must be scored on a cache hit")
 	require.Len(t, secondStmt.Operations(), 2)
 	placedNodes := sets.New[string]()
 	for _, task := range job.SubJobs[ids[1]].Tasks {
