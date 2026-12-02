@@ -6,10 +6,6 @@ metadata:
 data:
   volcano-scheduler.conf: |
     actions: "enqueue, allocate, backfill"
-    configurations:
-      - name: allocate
-        arguments:
-          subjobPlacementCacheEnable: true
     tiers:
       - plugins:
           - name: priority

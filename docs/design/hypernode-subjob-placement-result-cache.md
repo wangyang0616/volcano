@@ -3,7 +3,7 @@
 | 项目 | 内容 |
 | --- | --- |
 | 基线 | Volcano v1.16.0 正式版本 |
-| 状态 | 实施中；反向成员索引、原路径基础指标、回滚加固和默认关闭的 SubJob 结果缓存已落地；商用 NPU 契约和 60 秒目标尚未验收 |
+| 状态 | 实施中；反向成员索引、原路径基础指标、回滚加固和默认开启的 SubJob 结果缓存已落地；商用 NPU 契约和 60 秒目标尚未验收 |
 | 范围 | `volcano-scheduler` 的 `allocate` 路径 |
 | 配套提案 | [同构 SubJob 的 HyperNode 调度结果缓存](hypernode-subjob-scheduling-cache-proposal.md) |
 
@@ -58,7 +58,7 @@ v1.16.0 的 `allocateForSubJob` 对每个 SubJob 重新执行梯度生成、`Fil
 2. 对遵守缓存接入契约的插件，保持硬梯度约束；内置 NTA/GTA 路径还保持原梯度顺序和最高分选择能力。胜出域必须用当前 Pod 真试放成功；同分抽签分布允许因乐观成功候选而变化。外部插件不按名称拦截，软评分是否要求与原路径完全等价由接入契约和业务配置确定。
 3. 在缓存契约成立的前提下，无法确认有效的历史成功候选由胜出域真试放及回退处理；不得因缓存产生误调度、误判不可调度或残留试放状态。插件接入时须验证其梯度、评分和试放副作用符合契约。
 4. 在正式商用配置下测量“Pod 创建完成到全部绑定 < 60 秒”能否达成，同时独立报告调度器内部耗时、CPU、内存和缓存覆盖率。
-5. 保持默认行为不变，允许调度员通过 `allocate` action 参数逐步启用和回滚。
+5. 默认开启；无实际 HyperNode 或无显式 SubGroup 策略时不建立缓存，不分配缓存指标缓冲；允许调度员通过 `allocate` action 参数显式关闭和回滚。
 
 ### 2.2 非目标
 
@@ -170,11 +170,12 @@ Queue 的 `Overused` 在每次弹出 Queue 时检查，`Allocatable` 则在每�
 
 PVC、inline CSI 和 Ephemeral volume 默认允许进入缓存，不按卷类型或绑定状态增加准入拦截。共享 PV/PVC 的预留可能使未触及节点所在域的历史成功提示过时；缓存只保留成功提示，不复用卷过滤或预留结果，胜出域仍用当前 Pod 真试放，失败则将该域降为 `Unknown` 并让当前组走原路径。候选丢弃必须沿用原路径的 Unreserve 回滚；PreBind 和最终卷绑定仍按现有异步流程处理，不能由缓存命中代证成功。卷场景的回滚与最终绑定尚未专项验收。
 
-**首版缓存使用判定总览。** 下表是当前开发分支中默认关闭的缓存路径的设计边界；商用设备插件和大规模性能尚未验收，不能将它解读为正式版本已有的运行效果。“根域”指当前 Job 正在试算的候选根 HyperNode，不是 SubJob 最终选择的一层或二层域。前文给出各条件的原因和边界。
+**首版缓存使用判定总览。** 下表是当前开发分支中默认开启的缓存路径的设计边界；商用设备插件和大规模性能尚未验收，不能将它解读为正式版本已有的运行效果。“根域”指当前 Job 正在试算的候选根 HyperNode，不是 SubJob 最终选择的一层或二层域。前文给出各条件的原因和边界。
 
 | 判定范围 | 条件 | 对缓存的影响 |
 | --- | --- | --- |
 | `allocate` 开关与作用域 | `subjobPlacementCacheEnable=false`；或不在同一 Job、候选根域、Session 内 | 走原路径；换根域或 Session 重新建索引。每个同构类的首组负责建索引，不算命中 |
+| 基础适用范围 | Job 未声明 `SubGroupPolicy`，或 Session 只有虚拟 `ClusterTopHyperNode`、没有实际 HyperNode | 不创建缓存与指标缓冲；沿用既有调度路径。没有显式 SubGroup 的 Job 只有一个默认 SubJob，跨组复用没有收益 |
 | 当前 SubJob 准入 | 本组任一 Pod 显式声明 required/preferred Pod 间亲和或反亲和，或显式声明硬/软 `topologySpreadConstraints` | 仅当前组走原路径，不使用、不建立、不学习缓存；其他普通组仍可命中。旁路组成功放置后标脏实际触及的全部包含域 |
 | Job × 根域准入 | 当前 Job 存在 `SchGated` Pod、DRA/ResourceClaim；Session 启用拒绝跟踪；当前 Job 有被跳过的 Task；Queue 有 NodeGroup 资源上限，或 PodGroup 有 task-topology 注解。将来出现 SubGroup 间亲和/反亲和属于设计预留，当前版本无此字段 | 现有条件让该 Job 在当前根域走原路径，不只排除单组；`QueueAllocationGate` 注解本身没有单独检查 |
 | Job × 根域准入 | 当前 Job 任一 Pod 使用 PVC、inline CSI 或 Ephemeral volume | 不因卷声明拒绝建缓存；胜出域仍对当前 Pod 真实执行节点过滤与预留，失败时回退原路径 |
@@ -387,7 +388,7 @@ run_original_path_for_complete_failure_diagnostics()
 
 1. **尚未试放就发现准入、键或索引失效。** 直接调用原 `allocateForSubJob`，无需事务恢复。
 2. **历史成功候选选中的域真试放失败。** `Unknown` 域试放失败是正常候选结果，恢复该次临时状态后继续搜索；`ReusableFit` 胜出域失败时，复用 `allocateResourcesForTasks` 的失败 `DiscardWithError`，恢复 Job/SubJob 放置字段，并把该域的状态降为 `Unknown`。当前组不沿旧索引改选，至多一次执行原 `allocateForSubJob`，以保留完整选域和失败诊断。缓存路径在每次换域前与原路径一样清理当前 SubJob 的 `NodesFitErrors`；回退前恢复入口的 `NodesFitErrors` 和 `JobFitErrors`，避免失败记录污染原路径。原路径对每个候选域做真实试放；成功域可重新标记为 `ReusableFit`，失败域保持 `Unknown`，不能把一次失败缓存为永久不可行。原路径选中的域在实际放置后按触及节点标脏，下组查询前刷新。当前 Job/根域的其他缓存项及其他根域均继续可用。若回滚不能确认完成，不重试并停止当前 allocate 流程；`Pipeline` 的 Deallocate 回调错误也必须由 `unPipeline` 上报，不能当作清理成功。Queue 拒绝也可能导致域级降级，但不证明该域资源或节点条件永久不可行。
-3. **原路径的 `RecoverOperations` 在恢复胜出操作时失败。** 缓存命中路径直接保留当前成功的 `Statement`，不新增重放；但首组建表和缓存回退仍会进入原路径。重放失败可能已处理前几个 Pod，不能直接重试。`Statement.Allocate` 会上报自身回滚错误，`RecoverOperations` 自动丢弃本次恢复新增的操作，`DiscardWithError` 返回清理结果；外层调用链把清理失败记录为 `fatalErr` 并停止本次 allocate。回归测试须在第 2 个及以后 Pod 的重放中注入 Allocate 回调失败，核对后续候选隔离。
+3. **原路径的 `RecoverOperations` 在恢复胜出操作时失败。** 缓存命中路径直接保留当前成功的 `Statement`，不新增重放；但首组建表和缓存回退仍会进入原路径。重放失败可能已处理前几个 Pod，不能直接重试。`Statement.Allocate` 会上报自身回滚错误，`RecoverOperations` 自动丢弃本次恢复新增的操作，`DiscardWithError` 返回清理结果；`allocateResourcesForTasks`、`allocateForSubJob`、`allocateForJob` 向上显式返回不可恢复的试放错误，`Execute` 停止本次 allocate。普通候选不适配仍返回空结果并允许继续搜索。回归测试须在第 2 个及以后 Pod 的重放中注入 Allocate 回调失败，核对后续候选隔离。
 
 `Unknown` 表示可行性尚未由当前组证实，仍要求有当前有效的基础分，不能用它掩盖刷新评分失败。刷新采用先计算、后提交：所有待刷新域的粗过滤和分数均成功后，才批量替换该类别的旧分数桶并清空待刷新集合。若任一域刷新失败，旧索引及待刷新集合保持原样；当前组直接走完整原路径，不从旧索引选域，也不学习本次原路径的成功观测。原路径实际放置后仍按触及节点标脏所有类别，下个同构组可重试刷新。其他类别及其他根域的缓存不受影响。若同一插件持续失败，该类别会持续回退，不能把旧分数当作有效分数继续使用；若原路径也失败，沿用原路径错误语义。失败试放必须完整回滚；若回滚不能确认完成，停止本次 allocate 流程。
 
@@ -455,14 +456,14 @@ sequenceDiagram
 
 ## 7. 用户行为与用法
 
-本能力是调度器侧的可选优化。工作负载用户仍按现有 VCJob 拓扑与 partitionPolicy 声明 Job/SubJob 约束；不添加新的 Job 字段。当前开发分支可在 `volcano-scheduler.conf` 的 `allocate` action 参数中开启，默认关闭；该参数**仅影响 `allocate`**，不会开启 `gangpreempt` 或 `gangreclaim` 的缓存，也不会改变其他 Action 的配置。正式 v1.16.0 不识别该参数：
+本能力是调度器侧的优化。工作负载用户仍按现有 VCJob 拓扑与 partitionPolicy 声明 Job/SubJob 约束；不添加新的 Job 字段。当前开发分支的 `allocate` action **默认开启**缓存，无需增加配置；需要关闭时，在 `volcano-scheduler.conf` 的 `allocate` action 参数中显式设置 `subjobPlacementCacheEnable: false`。该参数**仅影响 `allocate`**，不会开启 `gangpreempt` 或 `gangreclaim` 的缓存，也不会改变其他 Action 的配置。正式 v1.16.0 不识别该参数：
 
 ```yaml
 actions: "enqueue, allocate, backfill"
 configurations:
   - name: allocate
     arguments:
-      subjobPlacementCacheEnable: true
+      subjobPlacementCacheEnable: false
 tiers:
   - plugins:
       - name: priority
@@ -474,7 +475,7 @@ tiers:
       - name: network-topology-aware
 ```
 
-管理员应保留商用环境原有 actions、tiers 和插件配置，仅在对应 `allocate` 配置中增加参数；启用布尔值不代表所有 Job 都能命中。调度器按当前 Job 的有效 Pod/PodGroup 声明、同构键和状态边界判断是否适用；不适用的负载自动走原路径。关闭参数后，新 Session 不再建缓存；配置变更不在已有根域试算中途改变语义。
+管理员应保留商用环境原有 actions、tiers 和插件配置；需要关闭时仅在对应 `allocate` 配置中增加上述参数。默认开启不代表所有 Job 都能命中：调度器按当前 Job 的有效 Pod/PodGroup 声明、同构键和状态边界判断是否适用；不适用的负载自动走原路径。若商用插件不满足前述梯度、失效与回滚契约，应显式关闭缓存，直到完成接入验证。关闭参数后，新 Session 不再建缓存；配置变更不在已有根域试算中途改变语义。
 
 下面是**使用现有 VCJob 字段的负载片段**，说明目标场景的用户声明方式；具体 NPU 扩展资源名和 tier 编号由集群实际配置决定。完整压测需生成相应 HyperNode、节点和 5000 个 Pod，并核对各组确实为 4 Pod。
 
@@ -565,9 +566,9 @@ UC1 是性能主场景；UC2–UC8 用于证明“计算减少”没有改变调
 | --- | --- |
 | `volcano_subjob_placement_cache_decisions_total{result,reason}`（Counter） | `result` 为 `admit`、`build`、`hit`、`bypass` 或 `fallback`；`reason` 为代码内固定枚举，见下文。它记录决策事件，不等于每组恰好一条。 |
 | `volcano_subjob_placement_cache_domain_work_total{operation,path}`（Counter） | `path` 为 `original` 或 `cache`。原路径统计梯度构建、资源过滤、域试放、域评分；缓存路径统计建类、查类、脏域刷新、历史成功提示、未知域试放、胜出复验及失效。对照 `domain_trial` 时还要加上缓存的 `winner_trial`。 |
-| `volcano_subjob_placement_cache_duration_seconds{phase}`（Histogram） | 只在开启缓存时记录一次 `allocate_session`，覆盖本次 allocate action 的总耗时；SubJob 细分用独立 CPU profile 分析。 |
+| `volcano_subjob_placement_cache_duration_seconds{phase}`（Histogram） | 开启缓存且本次 action 实际进入可建缓存的 Job 根域时记录一次 `allocate_session`，覆盖本次 allocate action 的总耗时；SubJob 细分用独立 CPU profile 分析。 |
 
-热点循环只更新 Action 内的低基数计数表，在本次 allocate action 结束时批量写入 Counter；单个 SubJob 结束时不会立即体现在 Prometheus 中，且开关关闭时不采集本组缓存指标。不对每个节点、候选域或 SubJob 调用 `WithLabelValues`。根据准入、建类、命中和回退事件计算缓存覆盖，再用域试放数、耗时和 CPU profile 判断**实际收益**；单看候选命中率不能证明加速。常态不增设逐 Job 指标；调试个案用已有事件/日志关联 Job，并用 HeapAlloc/HeapInuse、每周期分配与 GC/RSS 分析剩余热点。端到端“最后一个 Pod 创建完成至全部绑定”由压测工具计时，不能用 scheduler 内部直方图代替。活动缓存条目 Gauge 与胜出域来源细分指标留待商用压测确认是否需要，不能把未实现的指标当作现有能力。
+热点循环只更新 Action 内的低基数计数表，在本次 allocate action 结束时批量写入 Counter；单个 SubJob 结束时不会立即体现在 Prometheus 中。默认开启时也仅在首次尝试有显式 SubGroup 且存在实际 HyperNode 的 Job 根域时分配指标缓冲；没有实际 HyperNode、没有显式 SubGroup 或显式关闭时不采集本组缓存指标。不对每个节点、候选域或 SubJob 调用 `WithLabelValues`。根据准入、建类、命中和回退事件计算缓存覆盖，再用域试放数、耗时和 CPU profile 判断**实际收益**；单看候选命中率不能证明加速。常态不增设逐 Job 指标；调试个案用已有事件/日志关联 Job，并用 HeapAlloc/HeapInuse、每周期分配与 GC/RSS 分析剩余热点。端到端“最后一个 Pod 创建完成至全部绑定”由压测工具计时，不能用 scheduler 内部直方图代替。活动缓存条目 Gauge 与胜出域来源细分指标留待商用压测确认是否需要，不能把未实现的指标当作现有能力。
 
 原 `bypass/job_policy_or_state` 已拆成固定原因，便于区分优化覆盖损失；同一根域只记录一个按固定优先级选择的 Job 级原因，Pod 级原因则按实际进入的 SubJob 记录；同组有多项策略时也按固定优先级记录一项。`bypass` 的 `reason` 包括：Job/根域级 `invalid_context`、`rejection_tracking`、`skipped_tasks`、`queue_nodegroup_limit`、`task_topology_affinity`、`task_topology_anti_affinity`、`task_topology_order`、`missing_task`、`scheduling_gate`、`dra_request`、`resource_claim`；SubJob 级 `pod_affinity`、`pod_anti_affinity`、`topology_spread`、`subjob_state_or_key`、`class_limit`。其余决策保持 `admit/root`、`build/class`、`hit/winner_succeeded`，以及 `fallback/refresh_error`、`winner_retry_failed`、`no_candidate`。这些标签不携带对象名或错误文本；刷新错误详情只进日志。
 
@@ -579,7 +580,7 @@ NTA 的节点成员访问在插件内聚合，Session 关闭时写入独立的 `
 
 仓库的 `benchmark/testcases/gang/cases/subjob-hypernode-{2100,6000}.yaml` 与 `benchmark/README.md` 已给出两个规模的 KWOK 标量资源输入、三层 HyperNode 生成方法及开关 A/B 配置。2100 节点档位申请 16000 张 NPU，500 个四 Pod SubJob；6000 节点档位申请 40000 张 NPU，1250 个四 Pod SubJob。该输入用于先确认同一调度器实现的相对收益和热点。测试程序记录提交至全部 Pod 绑定以及最后一个 Pod 创建完成至全部绑定的墙钟时间，以 `spec.nodeName` 为绑定依据；建 Pod 与调度可重叠，后一个数不能解释为纯 scheduler 耗时。`collect-pod-latency` 基于 PodScheduled 条件；若 KWOK 保留旧的 False 条件，该脚本不能用作绑定时间依据。正式验收仍须按上文采集 scheduler 内部耗时和商用设备插件数据。KWOK 节点脚本已用假 `kubectl` 验证精确生成 2100/6000 节点及其 263/750 个一层域；2100 档位另验证了 33 个二层域和一个三层根域。本地 Kind/KWOK 2100 节点场景已完成两次开关 A/B，详情见 [实测记录](hypernode-subjob-placement-cache-2100-local-ab.md)；6000 节点与真实设备集群尚未压测。
 
-小规模自动看护用例位于 `test/e2e/hypernode/subjob_placement_cache_test.go`，使用 8 个 KWOK 节点与三层 HyperNode。现有四条专项用例分别验证同构组的拓扑落点与缓存建类/命中、Pod 反亲和声明的原路径回退、预占 4 卡后 2 卡 Pod 的碎片化放置，以及显式 PodTopologySpread 声明的原路径回退。碎片用例使用 KWOK 节点的 `example.com/npu` 标量资源，不代表真实设备插件验证。`.github/workflows/e2e_hypernode.yaml` 为它们提供独立的缓存开启配置。本地 Kind v0.33.0/Kubernetes v1.34.0 已运行原有两条专项用例，2/2 通过；新增两条已完成编译检查，但四条用例尚未在当前实现上重新运行。社区 CI 运行结果仍待流水线确认，且小规模正确性用例不能替代上述大规模商用性能验收。
+小规模自动看护用例位于 `test/e2e/hypernode/subjob_placement_cache_test.go`，使用 8 个 KWOK 节点与三层 HyperNode。现有四条专项用例分别验证同构组的拓扑落点与缓存建类/命中、Pod 反亲和声明的原路径回退、预占 4 卡后 2 卡 Pod 的碎片化放置，以及显式 PodTopologySpread 声明的原路径回退。碎片用例使用 KWOK 节点的 `example.com/npu` 标量资源，不代表真实设备插件验证。`.github/workflows/e2e_hypernode.yaml` 使用不显式设置该开关的配置来验证默认开启路径。本地 Kind v0.33.0/Kubernetes v1.34.0 已运行原有两条专项用例，2/2 通过；新增两条已完成编译检查，但四条用例尚未在当前实现上重新运行。社区 CI 运行结果仍待流水线确认，且小规模正确性用例不能替代上述大规模商用性能验收。
 
 缓存专项 UT 原有八组风险场景覆盖 1/2/4/8 卡标量资源与静态碎片的开关对照、命中后重新执行动态节点评分、其他 Pod 的反向 PodAntiAffinity、第二个 Pod 失败后的资源回滚、单域评分刷新异常的原路径回退、重叠 HyperNode 的脏域标记、根域与 Job 试算隔离，以及类别数/候选域上限。本次再补 Job 级指标原因、三类 Pod 策略的 SubJob 级旁路、普通组跨过旁路组继续复用、同 Session 新放置的 required 反亲和和快照索引回滚。现有测试使用框架内置或测试回调；默认软 PodTopologySpread 的实际 `nodeorder` 评分、真实 NPU 设备插件和商用扩展插件仍需独立验证。
 
@@ -594,11 +595,11 @@ NTA 的节点成员访问在插件内聚合，Session 关闭时写入独立的 `
 | 4. 商用负载覆盖 | 验证负载声明准入、真实 NPU 试放及回调可逆性 | 适用率、历史成功候选覆盖率、回退率可观测 |
 | 5. 大规模验收 | 2100/6000 节点压测及 CPU profile | 有证据判断是否达到 60 秒及剩余瓶颈 |
 
-当前实现由 `pkg/scheduler/actions/allocate/subjob_placement_cache.go` 封装类别键、域记录与分数索引；`subjob_placement_context.go` 管理候选根域和 Session 生命周期；`subjob_placement_metrics.go` 负责指标缓冲；`allocate.go` 保留少量接入点并继续掌握真实试放与原路径回退。反向成员查询位于现有 `HyperNodeIndex`，`pkg/scheduler/metrics` 提供低基数指标。NTA 现有批量评分在完整 Pending SubJob 上的任务数并列加分恒为 0，因此当前缓存对内置 NTA/GTA 评分按域刷新；其他 HyperNode 框架插件可按相同缓存接口进入，但接入方须验证硬梯度与状态失效契约。配置参数 `subjobPlacementCacheEnable` 默认 `false`，只在 `allocate` 的配置项中读取；首版不暴露候选置信度阈值或搜索预算。后续若 `gangpreempt` / `gangreclaim` 接入，应由各自 Action 独立控制，并在验证试放语义后再抽取可共享的键与失效机制，不能隐式读取 `allocate` 的参数。
+当前实现由 `pkg/scheduler/actions/allocate/subjob_placement_cache.go` 封装类别键、域记录与分数索引；`subjob_placement_context.go` 管理候选根域和 Session 生命周期；`subjob_placement_metrics.go` 负责指标缓冲；`allocate.go` 保留少量接入点并继续掌握真实试放与原路径回退。反向成员查询位于现有 `HyperNodeIndex`，`pkg/scheduler/metrics` 提供低基数指标。NTA 现有批量评分在完整 Pending SubJob 上的任务数并列加分恒为 0，因此当前缓存对内置 NTA/GTA 评分按域刷新；其他 HyperNode 框架插件可按相同缓存接口进入，但接入方须验证硬梯度与状态失效契约。配置参数 `subjobPlacementCacheEnable` 默认 `true`，只在 `allocate` 的配置项中读取；显式设为 `false` 可关闭。首版不暴露候选置信度阈值或搜索预算。后续若 `gangpreempt` / `gangreclaim` 接入，应由各自 Action 独立控制，并在验证试放语义后再抽取可共享的键与失效机制，不能隐式读取 `allocate` 的参数。
 
 ### 10.1 实现期验证与结论记录
 
-以下事项随对应阶段实现验证，不在设计阶段推定为已满足。每项完成后在本节写明**结论（通过、限定回退或未通过）、代码与测试证据**；性能项还需附商用配置和 A/B 数据。正确性项未通过时保持缓存默认关闭，或使受影响负载走原路径，不能仅凭理论分析放宽准入。
+以下事项随对应阶段实现验证，不在设计阶段推定为已满足。每项完成后在本节写明**结论（通过、限定回退或未通过）、代码与测试证据**；性能项还需附商用配置和 A/B 数据。正确性项未通过时须修复或使受影响负载走原路径；若无法可靠隔离，发布前应重新评估默认开启的决定，不能仅凭理论分析放宽准入。
 
 | 待验证事项 | 对应阶段与明确结论所需证据 | 当前状态 |
 | --- | --- | --- |

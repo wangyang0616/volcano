@@ -479,7 +479,7 @@ func (class *subJobPlacementClassCache) refresh(ssn *framework.Session, subJob *
 	return nil
 }
 
-func (alloc *Action) allocateForSubJob(subJob *api.SubJobInfo, worksheet *SubJobWorksheet, root *api.HyperNodeInfo, fitErrorBaseline string) (*framework.Statement, float64) {
+func (alloc *Action) allocateForSubJob(subJob *api.SubJobInfo, worksheet *SubJobWorksheet, root *api.HyperNodeInfo, fitErrorBaseline string) (*framework.Statement, float64, error) {
 	cache := alloc.placement.cache
 	if cache == nil || root == nil || cache.rootHyperNodeName != root.Name {
 		return alloc.allocateForSubJobOriginal(subJob, worksheet, root, fitErrorBaseline)
@@ -501,14 +501,14 @@ func (alloc *Action) allocateForSubJob(subJob *api.SubJobInfo, worksheet *SubJob
 		}
 		class = &subJobPlacementClassCache{}
 		alloc.placement.buildingClass = class
-		stmt, score := alloc.allocateForSubJobOriginal(subJob, worksheet, root, fitErrorBaseline)
+		stmt, score, err := alloc.allocateForSubJobOriginal(subJob, worksheet, root, fitErrorBaseline)
 		alloc.placement.buildingClass = nil
-		if stmt != nil && class.valid && alloc.fatalErr == nil {
+		if err == nil && stmt != nil && class.valid {
 			cache.classes[key] = class
 			alloc.recordSubJobDomainWork("class_build", "cache", 1)
 			alloc.recordSubJobCacheDecision("build", "class")
 		}
-		return stmt, score
+		return stmt, score, err
 	}
 	if err := class.refresh(alloc.session, subJob, alloc.placement.metrics); err != nil {
 		klog.ErrorS(err, "Cannot refresh SubJob placement cache; use original search for this SubJob",
@@ -517,9 +517,12 @@ func (alloc *Action) allocateForSubJob(subJob *api.SubJobInfo, worksheet *SubJob
 		return alloc.allocateForSubJobOriginal(subJob, worksheet, root, fitErrorBaseline)
 	}
 	alloc.recordSubJobDomainWork("class_lookup", "cache", 1)
-	stmt, score, handled := alloc.placeSubJobFromCache(class, subJob, worksheet, root)
+	stmt, score, handled, err := alloc.placeSubJobFromCache(class, subJob, worksheet, root)
+	if err != nil {
+		return nil, 0, err
+	}
 	if handled {
-		return stmt, score
+		return stmt, score, nil
 	}
 	return alloc.allocateForSubJobOriginalWithCache(subJob, worksheet, root, fitErrorBaseline, class)
 }
@@ -527,7 +530,7 @@ func (alloc *Action) allocateForSubJob(subJob *api.SubJobInfo, worksheet *SubJob
 // placeSubJobFromCache preserves gradient and score order, but stops at the
 // first successful candidate within a score bucket. A historical fit is only
 // a hint: the current Pods must still pass a real trial before it can win.
-func (alloc *Action) placeSubJobFromCache(class *subJobPlacementClassCache, subJob *api.SubJobInfo, worksheet *SubJobWorksheet, root *api.HyperNodeInfo) (*framework.Statement, float64, bool) {
+func (alloc *Action) placeSubJobFromCache(class *subJobPlacementClassCache, subJob *api.SubJobInfo, worksheet *SubJobWorksheet, root *api.HyperNodeInfo) (*framework.Statement, float64, bool, error) {
 	historicalFits, domainTrials := 0, 0
 	defer func() {
 		alloc.recordSubJobDomainWork("historical_fit", "cache", historicalFits)
@@ -552,6 +555,7 @@ func (alloc *Action) placeSubJobFromCache(class *subJobPlacementClassCache, subJ
 		var winnerName string
 		var winnerScore float64
 		fallback := false
+		var trialErr error
 		gradient.scores.Descend(func(score float64) bool {
 			bucket := gradient.scoreBuckets[score]
 			historicalFits += len(bucket.fit)
@@ -561,8 +565,9 @@ func (alloc *Action) placeSubJobFromCache(class *subJobPlacementClassCache, subJ
 				placementBefore := captureHyperNodePlacement(job, subJob)
 				job.ResetSubJobFitErr(subJob.UID)
 				alloc.recordSubJobDomainWork("winner_trial", "cache", 1)
-				stmt := alloc.allocateResourcesForTasks(subJob, trialWorksheet.tasks, name)
-				if alloc.fatalErr != nil {
+				stmt, err := alloc.allocateResourcesForTasks(subJob, trialWorksheet.tasks, name)
+				if err != nil {
+					trialErr = err
 					restoreHyperNodePlacement(job, subJob, placementBefore)
 					return false
 				}
@@ -591,8 +596,9 @@ func (alloc *Action) placeSubJobFromCache(class *subJobPlacementClassCache, subJ
 				placementBefore := captureHyperNodePlacement(job, subJob)
 				job.ResetSubJobFitErr(subJob.UID)
 				domainTrials++
-				stmt := alloc.allocateResourcesForTasks(subJob, trialWorksheet.tasks, name)
-				if alloc.fatalErr != nil {
+				stmt, err := alloc.allocateResourcesForTasks(subJob, trialWorksheet.tasks, name)
+				if err != nil {
+					trialErr = err
 					restoreHyperNodePlacement(job, subJob, placementBefore)
 					return false
 				}
@@ -606,11 +612,11 @@ func (alloc *Action) placeSubJobFromCache(class *subJobPlacementClassCache, subJ
 			}
 			return true
 		})
-		if alloc.fatalErr != nil {
-			return nil, 0, true
+		if trialErr != nil {
+			return nil, 0, true, trialErr
 		}
 		if fallback {
-			return nil, 0, false
+			return nil, 0, false, nil
 		}
 		if winnerName == "" {
 			continue
@@ -622,9 +628,9 @@ func (alloc *Action) placeSubJobFromCache(class *subJobPlacementClassCache, subJ
 		alloc.recorder.SaveSubJobDecision(subJob.Job, root.Name, subJob.UID, newAllocatedHyperNode)
 		alloc.recordSubJobDomainWork("cache_hit", "cache", 1)
 		alloc.recordSubJobCacheDecision("hit", "winner_succeeded")
-		return winnerStmt, winnerScore, true
+		return winnerStmt, winnerScore, true, nil
 	}
 	// The original path owns complete failure diagnostics.
 	alloc.recordSubJobCacheDecision("fallback", "no_candidate")
-	return nil, 0, false
+	return nil, 0, false, nil
 }

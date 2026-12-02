@@ -227,8 +227,8 @@ capacity 的 `Allocatable` 可在 `Statement` 外写入预留缓存，
 扩展回调修改的设备状态或注解仍需在商用路径验证回滚。
 缓存命中路径直接保留本组真试放成功的 `Statement`，无需为同分
 选优先丢弃再重放；原路径仍有 `RecoverOperations`，若其清理失败，
-必须阻止继续使用污染的 Session。`subjobPlacementCacheEnable` 默认关闭，
-首版只从 `allocate` Action 的参数读取；Gang Action 不隐式继承该开关。
+必须阻止继续使用污染的 Session。`subjobPlacementCacheEnable` 默认开启，
+可在 `allocate` Action 的参数中显式设为 `false` 关闭；Gang Action 不隐式继承该开关。
 
 ## 实施计划
 
@@ -243,7 +243,7 @@ capacity 的 `Allocatable` 可在 `Statement` 外写入预留缓存，
 4. 核对商用 NPU 插件的能力与失效条件，再逐步扩大
    可使用缓存的配置范围。
 
-当前开发分支已实现默认关闭的 SubJob 放置缓存、变化域刷新和
+当前开发分支已实现默认开启的 SubJob 放置缓存、变化域刷新和
 分数索引；这与仅缓存成功域试放结论的早期实验不同。
 商用 NPU 插件契约与大规模性能尚未验收。详细的
 域状态边界、增量更新、事务回退及 NTA 回调反向索引见

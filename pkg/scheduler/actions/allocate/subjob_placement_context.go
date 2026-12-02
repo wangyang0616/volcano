@@ -41,7 +41,6 @@ func (placement *subJobPlacementContext) startSession() {
 	placement.metrics = nil
 	placement.startedAt = time.Time{}
 	if placement.enabled {
-		placement.metrics = newPlacementMetricBuffer()
 		placement.startedAt = time.Now()
 	}
 }
@@ -60,6 +59,19 @@ func (alloc *Action) startPlacementRoot(job *api.JobInfo, root *api.HyperNodeInf
 	alloc.placement.finishRoot()
 	if !alloc.placement.enabled {
 		return
+	}
+	// A Job without an explicit SubGroup policy has only one default SubJob,
+	// so there is no placement result to reuse within this Job. A Session
+	// without real HyperNodes has no topology domains to index either.
+	if job != nil && !job.ContainsSubJobPolicy() {
+		return
+	}
+	if alloc.session != nil && len(alloc.session.HyperNodes) <= 1 {
+		return
+	}
+	// Allocate metric maps only when a Job root can use the cache.
+	if alloc.placement.metrics == nil {
+		alloc.placement.metrics = newPlacementMetricBuffer()
 	}
 	// Plugins using HyperNode placement hooks must honor the cache's key and
 	// invalidation contract. Admission depends on workload state, not plugin names.

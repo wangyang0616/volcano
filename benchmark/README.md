@@ -184,10 +184,11 @@ tier 2. Each KWOK node advertises 8 scalar NPU.
 
 Use a dedicated benchmark cluster with Volcano built from this branch. Keep
 the node layout, actions, plugin tiers, resource limits, and scheduler QPS
-identical for both runs. The sample scheduler ConfigMaps differ only in
-`subjobPlacementCacheEnable` under the `allocate` action; for commercial tests,
-add that argument to the existing production scheduler configuration instead of
-replacing its plugins. It does not enable caching in gang actions.
+identical for both runs. The cache-on sample omits the switch and exercises the
+default-on behavior; the cache-off sample sets `subjobPlacementCacheEnable: false`
+under the `allocate` action. For commercial tests, add the disabling argument to
+the existing production scheduler configuration instead of replacing its plugins.
+The switch does not control caching in gang actions.
 
 ```bash
 cd benchmark
