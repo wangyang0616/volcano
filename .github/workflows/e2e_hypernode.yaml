@@ -26,7 +26,6 @@ jobs:
           - name: subjob-cache
             mode: controller-manager
             profile: subjob-cache
-            scheduler_config_file: config/volcano-scheduler-ci-subjob-cache.conf
     steps:
       - name: Free Disk Space
         uses: jlumbroso/free-disk-space@54081f138730dfa15788a46383842cd2f914a1be # v1.3.1
@@ -71,7 +70,6 @@ jobs:
         env:
           HYPERNODE_CONTROLLER_MODE: ${{ matrix.mode }}
           HYPERNODE_E2E_PROFILE: ${{ matrix.profile }}
-          SCHEDULER_CONFIG_FILE: ${{ matrix.scheduler_config_file }}
         run: |
           export ARTIFACTS_PATH=${{ github.workspace }}/e2e-hypernode-logs
           make e2e-test-hypernode FORCE_REBUILD=false
