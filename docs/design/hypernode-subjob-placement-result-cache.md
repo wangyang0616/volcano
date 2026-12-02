@@ -585,7 +585,7 @@ NTA 的节点成员访问在插件内聚合，Session 关闭时写入独立的 `
 
 仓库的 `benchmark/testcases/gang/cases/subjob-hypernode-{2100,6000}.yaml` 与 `benchmark/README.md` 已给出两个规模的 KWOK 标量资源输入、三层 HyperNode 生成方法及开关 A/B 配置。2100 节点档位申请 16000 张 NPU，500 个四 Pod SubJob；6000 节点档位申请 40000 张 NPU，1250 个四 Pod SubJob。该输入用于先确认同一调度器实现的相对收益和热点。测试程序记录提交至全部 Pod 绑定以及最后一个 Pod 创建完成至全部绑定的墙钟时间，以 `spec.nodeName` 为绑定依据；建 Pod 与调度可重叠，后一个数不能解释为纯 scheduler 耗时。`collect-pod-latency` 基于 PodScheduled 条件；若 KWOK 保留旧的 False 条件，该脚本不能用作绑定时间依据。正式验收仍须按上文采集 scheduler 内部耗时和商用设备插件数据。KWOK 节点脚本已用假 `kubectl` 验证精确生成 2100/6000 节点及其 263/750 个一层域；2100 档位另验证了 33 个二层域和一个三层根域。本地 Kind/KWOK 2100 节点场景已完成两次开关 A/B，详情见 [实测记录](hypernode-subjob-placement-cache-2100-local-ab.md)；6000 节点与真实设备集群尚未压测。
 
-小规模自动看护用例位于 `test/e2e/hypernode/subjob_placement_cache_test.go`，使用 8 个 KWOK 节点与三层 HyperNode。现有四条专项用例分别验证同构组的拓扑落点与缓存建类/命中、Pod 反亲和声明的原路径回退、预占 4 卡后 2 卡 Pod 的碎片化放置，以及显式 PodTopologySpread 声明的原路径回退。碎片用例使用 KWOK 节点的 `example.com/npu` 标量资源，不代表真实设备插件验证。`.github/workflows/e2e_hypernode.yaml` 使用不显式设置该开关的配置来验证默认开启路径。本地 Kind v0.33.0/Kubernetes v1.34.0 已运行原有两条专项用例，2/2 通过；新增两条已完成编译检查，但四条用例尚未在当前实现上重新运行。社区 CI 运行结果仍待流水线确认，且小规模正确性用例不能替代上述大规模商用性能验收。
+小规模自动看护用例位于 `test/e2e/hypernode/subjob_placement_cache_test.go`，使用 8 个 KWOK 节点与三层 HyperNode。现有四条专项用例分别验证同构组的拓扑落点与缓存建类/命中、Pod 反亲和声明的原路径回退、预占 4 卡后 2 卡 Pod 的碎片化放置，以及显式 PodTopologySpread 声明的原路径回退。碎片用例使用 KWOK 节点的 `example.com/npu` 标量资源，不代表真实设备插件验证。`.github/workflows/e2e_hypernode.yaml` 使用不显式设置该开关的配置来验证默认开启路径。本地 Kind v0.33.0/Kubernetes v1.34.0 已基于提交 `fba6c0921` 运行四条专项用例，4/4 通过。社区 CI 运行结果仍待流水线确认，且小规模正确性用例不能替代上述大规模商用性能验收。
 
 缓存专项 UT 原有八组风险场景覆盖 1/2/4/8 卡标量资源与静态碎片的开关对照、命中后重新执行动态节点评分、其他 Pod 的反向 PodAntiAffinity、第二个 Pod 失败后的资源回滚、单域评分刷新异常的原路径回退、重叠 HyperNode 的脏域标记、根域与 Job 试算隔离，以及类别数/候选域上限。本次再补 Job 级指标原因、三类 Pod 策略的 SubJob 级旁路、普通组跨过旁路组继续复用、同 Session 新放置的 required 反亲和和快照索引回滚。现有测试使用框架内置或测试回调；默认软 PodTopologySpread 的实际 `nodeorder` 评分、真实 NPU 设备插件和商用扩展插件仍需独立验证。
 
@@ -608,7 +608,7 @@ NTA 的节点成员访问在插件内聚合，Session 关闭时写入独立的 `
 
 | 待验证事项 | 对应阶段与明确结论所需证据 | 当前状态 |
 | --- | --- | --- |
-| 同构键与商用 NPU 插件契约 | 阶段 2、4：列出目标路径实际读取的 Pod/组字段及状态；验证 TaskOrder、过滤、设备选择、回调可逆性及节点随机并列时的胜出域真试放和失败回退；给出目标负载的准入率。扩展回调的域级差异单独报告 | 内置路径的同构复用和标签差异测试已通过；原先 ServiceAccount 投射卷名规范化测试由更宽的 PodSpec 差异共类测试取代。既有本地 8 节点 Kind/KWOK 专项 e2e 2/2 通过，但尚未针对收窄后的键重跑。商用 NPU 字段依赖、设备回调和目标负载准入率待验证 |
+| 同构键与商用 NPU 插件契约 | 阶段 2、4：列出目标路径实际读取的 Pod/组字段及状态；验证 TaskOrder、过滤、设备选择、回调可逆性及节点随机并列时的胜出域真试放和失败回退；给出目标负载的准入率。扩展回调的域级差异单独报告 | 内置路径的同构复用和标签差异测试已通过；原先 ServiceAccount 投射卷名规范化测试由更宽的 PodSpec 差异共类测试取代。本地 8 节点 Kind/KWOK 四条专项 e2e 基于 `fba6c0921` 全部通过。商用 NPU 字段依赖、设备回调和目标负载准入率待验证 |
 | 试放、回滚及部分重放失败 | 阶段 2：对照试放前后 Task、Pod、Node、Queue、设备及诊断/拒绝跟踪状态；在第 2 个及以后 Pod 的 `RecoverOperations` 注入失败，证明清理成功或停止后续试算 | 已增加 `DiscardWithError`、清理 Pod 节点字段和部分重放自动回滚；定向单测通过。设备私有状态与完整诊断隔离尚待商用路径验证 |
 | 混合卡数碎片场景的历史成功域复验失败 | 后续加固：定位 [静态碎片 A/B](hypernode-subjob-placement-cache-fragmented-local-ab.md) 中 35 次成功命中后的首次 `winner_retry_failed`；记录失败域、Pod、谓词、节点余量和此前候选域试放结果。比较修正后的域级降级与旧版根域禁用在后续组上的命中率；补“先失败的 Unknown 域、后可行的历史域”定向单测 | 已确认旧版聚合指标为 `class_lookup=36`、`cache_hit=35`、`winner_retry_failed=1`，没有逐域证据，不能认定唯一根因。现已在缓存路径每次试放前清理当前组 `NodesFitErrors`，历史成功失败仅降级该域，原路径成功域可更新观测；三组定向单测通过，混合卡数大规模复测按用户要求暂缓 |
 | 梯度与评分索引等价 | 阶段 3：覆盖原始 Hard、原始 Soft 及混合模式的 Session 转换，以及 PodGroup required/preferred 反亲和；对照开关关闭路径的梯度顺序、域评分和确定性场景的最高分结果；随机场景验证最终胜出域真试放、失败回退及不跳过严格更高分候选；记录固定浮点累加顺序相对原 v1.16.0 的差异。扩展插件不按插件名拦截，单独记录其域级差异 | 已实现内置 NTA/GTA 路径；Hard/Soft 四种组合及 required/preferred PodGroup 反亲和在相同 Session 状态下与原路径评分差分通过；历史成功域真试放失败后回退原路径找到首组未知域的测试通过。其他梯度/评分插件的域级等价性未验证，商用配置仍待验证 |

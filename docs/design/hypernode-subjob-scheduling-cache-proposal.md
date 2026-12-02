@@ -221,13 +221,15 @@ capacity 的 `Allocatable` 可在 `Statement` 外写入预留缓存，
 当前候选根域的其他缓存项及后续同构组继续可用。脏域刷新失败时，
 当前组走原路径，保留该类的待刷新集合供后续组重试；其他类别不受影响。
 普通 `Unknown` 域失败仅影响本组候选。
-回滚不能确认完成时停止当前 allocate 流程，不能重试。
+回滚不能确认完成时停止当前 Job 的候选试算，不能在该 Job 内继续重试；
+外层 allocate 仍按既有方式处理后续 Job。
 `Discard` 不等于所有 Pod 字段自动恢复；本分支已让
 `Statement.Allocate` 记录并恢复原 `Pod.Spec.NodeName`，
 扩展回调修改的设备状态或注解仍需在商用路径验证回滚。
 缓存命中路径直接保留本组真试放成功的 `Statement`，无需为同分
 选优先丢弃再重放；原路径仍有 `RecoverOperations`，若其清理失败，
-必须阻止继续使用污染的 Session。`subjobPlacementCacheEnable` 默认开启，
+本次 Job 不再重放该方案；通用 Session 中止策略不在本特性中新增。
+`subjobPlacementCacheEnable` 默认开启，
 可在 `allocate` Action 的参数中显式设为 `false` 关闭；Gang Action 不隐式继承该开关。
 
 ## 实施计划

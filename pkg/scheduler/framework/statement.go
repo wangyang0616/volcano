@@ -35,8 +35,8 @@ import (
 // Operation type
 type Operation int8
 
-// ErrRollbackFailed marks a failed trial whose Session state may be uncertain.
-// Scheduling must not continue with another candidate after this error.
+// ErrRollbackFailed marks a trial whose rollback did not complete. Callers must
+// stop using that trial's candidate state and handle the error at their own scope.
 var ErrRollbackFailed = errors.New("statement rollback failed")
 
 const (
