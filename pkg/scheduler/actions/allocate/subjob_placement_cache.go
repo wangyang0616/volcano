@@ -149,10 +149,11 @@ func (gradient *subJobGradientCache) insertScore(name string, score float64) {
 }
 
 type subJobPlacementClassCache struct {
-	gradients []*subJobGradientCache
-	dirty     sets.Set[string]
-	minRes    *api.Resource
-	valid     bool
+	gradients            []*subJobGradientCache
+	dirty                sets.Set[string]
+	minRes               *api.Resource
+	valid                bool
+	initializationFailed bool
 }
 
 type subJobPlacementCache struct {
@@ -471,7 +472,9 @@ func (cache *subJobPlacementCache) markDirty(ssn *framework.Session, stmt *frame
 	for _, node := range stmt.TouchedNodeNames() {
 		for _, domain := range ssn.HyperNodeIndex().DomainsForNode(node) {
 			for _, class := range cache.classes {
-				class.dirty.Insert(domain)
+				if class.valid {
+					class.dirty.Insert(domain)
+				}
 			}
 		}
 	}
@@ -553,6 +556,10 @@ func (alloc *Action) allocateForSubJob(subJob *api.SubJobInfo, worksheet *SubJob
 		return alloc.allocateForSubJobOriginal(subJob, worksheet, root, fitErrorBaseline)
 	}
 	class := cache.classes[key]
+	if class != nil && class.initializationFailed {
+		alloc.recordSubJobCacheDecision("bypass", "class_initialization_failed")
+		return alloc.allocateForSubJobOriginal(subJob, worksheet, root, fitErrorBaseline)
+	}
 	if class == nil {
 		if len(cache.classes) >= maxSubJobPlacementClasses {
 			alloc.recordSubJobCacheDecision("bypass", "class_limit")
@@ -562,7 +569,12 @@ func (alloc *Action) allocateForSubJob(subJob *api.SubJobInfo, worksheet *SubJob
 		alloc.placement.buildingClass = class
 		stmt, score, err := alloc.allocateForSubJobOriginal(subJob, worksheet, root, fitErrorBaseline)
 		alloc.placement.buildingClass = nil
-		if err == nil && stmt != nil && class.valid {
+		if class.initializationFailed {
+			// Retain only a small marker for this key. Repeating a failed
+			// all-domain score build for every peer SubJob cannot help this root.
+			cache.classes[key] = &subJobPlacementClassCache{initializationFailed: true}
+			alloc.recordSubJobCacheDecision("fallback", "class_initialization_failed")
+		} else if err == nil && stmt != nil && class.valid {
 			cache.classes[key] = class
 			alloc.recordSubJobDomainWork("class_build", "cache", 1)
 			alloc.recordSubJobCacheDecision("build", "class")

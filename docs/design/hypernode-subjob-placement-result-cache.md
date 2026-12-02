@@ -185,6 +185,7 @@ PVC、inline CSI 和 Ephemeral volume 默认允许进入缓存，不按卷类型
 | 当前 SubJob 准入 | 组内已有就绪/放置的 Pod，或 BestEffort Pod | 仍需调度的当前组走原路径；已满足 `SubJobReady` 的组不进入待调度集合。其实际放置若改变域状态，仍须刷新已建缓存；完整 Pending 组可在真实试放时使用 Pipeline |
 | 当前 SubJob 准入 | Pod 或 SubJob 有 nominated 节点/HyperNode | 当前组先走原 nomination 路径；失败并清除 nomination 后可重新判断。其他未 nominated 组不因此整体禁用 |
 | 同构类与容量 | `MinAvailable`、有效拓扑，或按 TaskOrder 排列的 `Resreq`/`InitResreq`、NodeSelector、NodeAffinity、tolerations 不同；或类别/域记录达到容量上限 | 键不同则另建类，首组重新建索引；容量上限触发时该组走原路径；已建类别仍可复用，不截断候选域。其余 PodSpec、注解、role、priority 等差异本身不拆类 |
+| 同构类首次建索引失败 | 候选域数量超限、HyperNodeOrder 返回错误或非有限分数 | 当前组保留原路径；当前根域内对该键只记录一个轻量失败标记，后续同键组直接走原路径，不再重复全域建索引；换根域或 Session 后可重试，其他类不受影响 |
 | 域状态 | 节点资源、设备、HyperNode 成员或已放置域改变，包含重叠成员域 | 刷新所有受影响域的版本、粗过滤和分数；无法完整定位或刷新时失效相关类别/根域 |
 | 搜索与复验 | 域为 `Unknown`；历史成功域被选中；Queue 额度或其他本组条件变化 | `Unknown` 需用本组 Pod 真试放；历史成功域胜出也必须真试放并逐 Pod 检查 Queue。Queue 不作建缓存前的一次性许可判断 |
 | 运行中失败 | 历史成功域真试放失败 | 回滚后仅将失败域降为 `Unknown`，本组走原路径；其他域和后续组继续使用缓存，原路径再次试放成功可更新成功观测 |
@@ -304,9 +305,11 @@ type subJobPlacementCache struct {
 
 ### 5.1 初始化与同构类准入
 
-进入一个 Job 候选根域时先做 Job 级准入；Pod 间或组间关系约束命中时不创建缓存。合格时才创建 `subJobPlacementCache`。首个合格 SubJob 沿原路径计算梯度、资源过滤、完整域试放和成功域评分；当前实现为所有通过粗过滤的梯度域建立基础分索引，首组最后仍由原调度流程决定和恢复胜出方案。未被首组试放的梯度域保持 `Unknown`，后续若进入其分数桶必须真试放。
+进入一个 Job 候选根域时先做 Job 级准入；Job 级条件不满足时不创建缓存，Pod 级关系或分布约束只让所在 SubJob 旁路。合格时才创建 `subJobPlacementCache`。首个合格 SubJob 沿原路径计算梯度、资源过滤、完整域试放和成功域评分；当前实现为所有通过粗过滤的梯度域建立基础分索引，首组最后仍由原调度流程决定和恢复胜出方案。未被首组试放的梯度域保持 `Unknown`，后续若进入其分数桶必须真试放。
 
 首组原路径只为试放成功域计算最终分数；建索引时为所有通过资源粗过滤的域建立当前基础分。首组在某域的成功试放可以作为该时刻的**成功观测**：满足输入等价、状态依赖和可回滚条件时，记为后续组的 `ReusableFit` 候选提示，无需额外证明所有节点选择顺序都成功。首组试放失败保持 `Unknown`，不能导致该域从下组索引中消失。内置 NTA/GTA 的基础分与完整路径等价；其他扩展评分回调被放行，但若依赖完整候选集合，单域建索引所得分数可能不同。历史成功候选失败时保留当前类别索引，原路径对各域的成功试放可更新其观测；刷新失败时只让当前组走原路径，该类在下一组查询前重试刷新。
+
+若首次建索引本身失败，只对**当前 Job 候选根域内的该同构键**记录不可建类，不保留部分生成的梯度与分数。当前组及后续同键组仍按原路径完整试放；后续组不再重复全域建索引。这个状态与已有类别的脏域 `refresh_error` 不同：后者保留有效索引，下一组仍会重试刷新。失败标记占用一个类别名额，和正常类别一起受类别数上限约束；根域试算结束即释放。
 
 后续 SubJob 先核对负载声明、当前状态和 `subJobPlacementKey`；不满足时直接走原路径。**不新增一次性的“整组 Queue 检查”，也不声称 Job 开始时的 Queue 检查能替代 Pod 检查。** 现有路径在 `enqueue` 阶段可检查 `JobEnqueueable`，在 `allocateResourcesForQueues` 每次弹出 Queue 时检查 `Overused`，但 `allocateResourcesForTasks` 仍会在每次候选域试放中、按 Pod 顺序调用 `ssn.Allocatable(queue, task)`；每个成功的 `Statement.Allocate` 还会通过事件更新 proportion/capacity 等队列账本。缓存不保存或复用 Queue 许可：所有执行的 `Unknown` 域试放和最终胜出域试放继续走这条逐 Pod 路径，`JobReady`、Task fit error 与 Gang 判断也保持原调用位置。非胜出域的 `ReusableFit` 是**历史成功候选**，不代表当前队列必然许可整组。在本阶段 `K=M`、Queue 检查只依赖 Queue/Task 状态而不依赖候选节点的前提下，若当前额度不足以放下整组，则所有候选域都不能完成该组；最终真试放会发现这一点。若商用扩展让 Queue 判定依赖域或节点，该技术前提不成立，走原路径。最终真试放若因 Queue 或本组条件失败，在确认试放已回滚后将该域降为 `Unknown`，并执行至多一次原路径，以保留原结果与诊断。
 
@@ -397,6 +400,8 @@ run_original_path_for_complete_failure_diagnostics()
 上述真试放与重放发生在本次 Session 的 `Statement.Commit` 前。若之后异步 PreBind 或 Kubernetes Bind 失败，已经超出这份候选根域缓存的生命周期；沿用现有任务 resync/后续 Session 重试路径，不用旧缓存结果在原 Session 内改选域。
 
 这里的完整回滚仍要求目标路径的设备与扩展回调可逆；如果其私有状态无法随现有 Deallocate 恢复，就不能复用历史成功结果。根域整体正常回滚时销毁缓存，不反向恢复各域状态。
+
+同一 Task 在不同候选域的试放和胜出方案重放中可能经历多轮 Allocate/Deallocate；这不等于对**同一次放置**重复释放。`Statement.Allocate` 的回调失败会触发一次补偿 Deallocate，失败操作不写入 `Statement.operations`；`RecoverOperations` 只丢弃此前成功写入的操作，`discardFrom` 清空已丢弃记录。设备/扩展回调仍须只释放自己实际预留的状态，并能处理本轮 Allocate 尚未完成时的补偿。当前 `predicates` 对 `Devices.Release` 失败只写日志、未设置 `event.Err`，可能使上层误判回滚成功；该错误传播需在商用设备路径专项修正与验证，不能由上述操作次数测试代替。
 
 缓存不能把“未访问低分域的失败详情”当作完整诊断，也不能凭索引直接把 Job 标成 Unschedulable。启用 `UnschedulableJobCache` 拒绝跟踪时首版直接走原路径。缓存容量达到上限时，不再建立新类别，未命中现有类别的 SubJob 走原路径；已有类别仍可复用，不裁剪候选域来控制内存。
 
@@ -570,7 +575,7 @@ UC1 是性能主场景；UC2–UC8 用于证明“计算减少”没有改变调
 
 热点循环只更新 Action 内的低基数计数表，在本次 allocate action 结束时批量写入 Counter；单个 SubJob 结束时不会立即体现在 Prometheus 中。默认开启时也仅在首次尝试有显式 SubGroup 且存在实际 HyperNode 的 Job 根域时分配指标缓冲；没有实际 HyperNode、没有显式 SubGroup 或显式关闭时不采集本组缓存指标。不对每个节点、候选域或 SubJob 调用 `WithLabelValues`。根据准入、建类、命中和回退事件计算缓存覆盖，再用域试放数、耗时和 CPU profile 判断**实际收益**；单看候选命中率不能证明加速。常态不增设逐 Job 指标；调试个案用已有事件/日志关联 Job，并用 HeapAlloc/HeapInuse、每周期分配与 GC/RSS 分析剩余热点。端到端“最后一个 Pod 创建完成至全部绑定”由压测工具计时，不能用 scheduler 内部直方图代替。活动缓存条目 Gauge 与胜出域来源细分指标留待商用压测确认是否需要，不能把未实现的指标当作现有能力。
 
-原 `bypass/job_policy_or_state` 已拆成固定原因，便于区分优化覆盖损失；同一根域只记录一个按固定优先级选择的 Job 级原因，Pod 级原因则按实际进入的 SubJob 记录；同组有多项策略时也按固定优先级记录一项。`bypass` 的 `reason` 包括：Job/根域级 `invalid_context`、`rejection_tracking`、`skipped_tasks`、`queue_nodegroup_limit`、`task_topology_affinity`、`task_topology_anti_affinity`、`task_topology_order`、`missing_task`、`scheduling_gate`、`dra_request`、`resource_claim`；SubJob 级 `pod_affinity`、`pod_anti_affinity`、`topology_spread`、`subjob_state_or_key`、`class_limit`。其余决策保持 `admit/root`、`build/class`、`hit/winner_succeeded`，以及 `fallback/refresh_error`、`winner_retry_failed`、`no_candidate`。这些标签不携带对象名或错误文本；刷新错误详情只进日志。
+原 `bypass/job_policy_or_state` 已拆成固定原因，便于区分优化覆盖损失；同一根域只记录一个按固定优先级选择的 Job 级原因，Pod 级原因则按实际进入的 SubJob 记录；同组有多项策略时也按固定优先级记录一项。`bypass` 的 `reason` 包括：Job/根域级 `invalid_context`、`rejection_tracking`、`skipped_tasks`、`queue_nodegroup_limit`、`task_topology_affinity`、`task_topology_anti_affinity`、`task_topology_order`、`missing_task`、`scheduling_gate`、`dra_request`、`resource_claim`；SubJob 级 `pod_affinity`、`pod_anti_affinity`、`topology_spread`、`subjob_state_or_key`、`class_limit`、`class_initialization_failed`。其余决策保持 `admit/root`、`build/class`、`hit/winner_succeeded`，以及 `fallback/class_initialization_failed`、`fallback/refresh_error`、`winner_retry_failed`、`no_candidate`。这些标签不携带对象名或错误文本；刷新错误详情只进日志。
 
 NTA 的节点成员访问在插件内聚合，Session 关闭时写入独立的 `volcano_hypernode_membership_visits_total{event}`。缓存命中、回退和脏域工作量已接入上述指标；商用基准仍需记录这些指标与实际端到端耗时的关系。
 

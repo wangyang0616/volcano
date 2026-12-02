@@ -1372,7 +1372,7 @@ func TestSubJobPlacementCacheRefreshErrorUsesOriginalPath(t *testing.T) {
 func TestSubJobPlacementCacheMarksEveryOverlappingDomainDirty(t *testing.T) {
 	ssn, job, _, _ := newSubJobCacheTestSessionWithOptions(t, subJobCacheTestOptions{overlapDomain: true})
 	placementCache := newSubJobPlacementCache(framework.ClusterTopHyperNode)
-	class := &subJobPlacementClassCache{dirty: sets.New[string]()}
+	class := &subJobPlacementClassCache{dirty: sets.New[string](), valid: true}
 	placementCache.classes["workers"] = class
 	stmt := framework.NewStatement(ssn)
 	var task *api.TaskInfo
@@ -1451,6 +1451,52 @@ func TestSubJobPlacementCacheLimitsUseOriginalPath(t *testing.T) {
 		require.ErrorContains(t, err, "domain limit exceeded")
 		require.False(t, class.valid)
 	})
+}
+
+func TestSubJobPlacementCacheDoesNotRebuildFailedClassInRoot(t *testing.T) {
+	ssn, job, alloc, worksheet := newSubJobCacheTestSession(t)
+	root := ssn.HyperNodes[framework.ClusterTopHyperNode]
+	ssn.Tiers[0].Plugins = append(ssn.Tiers[0].Plugins,
+		conf.PluginOption{Name: "fail-first-class-score", EnabledHyperNodeOrder: ptr.To(true)})
+	scoreCalls := 0
+	ssn.AddHyperNodeOrderFn("fail-first-class-score", func(_ *api.SubJobInfo, nodes map[string][]*api.NodeInfo) (map[string]float64, error) {
+		scoreCalls++
+		if scoreCalls == 1 {
+			return nil, errors.New("class scoring failed")
+		}
+		scores := make(map[string]float64, len(nodes))
+		for name := range nodes {
+			scores[name] = 1
+		}
+		return scores, nil
+	})
+	alloc.placement.enabled = true
+	alloc.placement.metrics = newPlacementMetricBuffer()
+	placementCache := newSubJobPlacementCache(root.Name)
+	alloc.placement.cache = placementCache
+	ids := make([]api.SubJobID, 0, len(job.SubJobs))
+	for id := range job.SubJobs {
+		ids = append(ids, id)
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	first := job.SubJobs[ids[0]]
+	key, ok := alloc.placementKey(first, worksheet.subJobWorksheets[ids[0]])
+	require.True(t, ok)
+	stmt, _, err := alloc.allocateForSubJob(first, worksheet.subJobWorksheets[ids[0]], root, "")
+	require.NoError(t, err, "the original path must remain available after class initialization fails")
+	require.NotNil(t, stmt)
+	require.NoError(t, stmt.DiscardWithError())
+	require.True(t, placementCache.classes[key].initializationFailed)
+	require.Equal(t, 1, alloc.placement.metrics.decisions[placementDecisionMetric{result: "fallback", reason: "class_initialization_failed"}])
+
+	second := job.SubJobs[ids[1]]
+	stmt, _, err = alloc.allocateForSubJob(second, worksheet.subJobWorksheets[ids[1]], root, "")
+	require.NoError(t, err)
+	require.NotNil(t, stmt)
+	require.NoError(t, stmt.DiscardWithError())
+	require.Equal(t, 3, scoreCalls, "the second SubJob should score only through the original path")
+	require.Equal(t, 1, alloc.placement.metrics.decisions[placementDecisionMetric{result: "bypass", reason: "class_initialization_failed"}])
+	require.Len(t, placementCache.classes, 1)
 }
 
 func TestSubJobPlacementScoreBucketMovesAndRemovesHistoricalFit(t *testing.T) {

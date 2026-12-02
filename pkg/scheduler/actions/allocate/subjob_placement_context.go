@@ -102,6 +102,7 @@ func (placement *subJobPlacementContext) initializeClass(ssn *framework.Session,
 	if err := placement.buildingClass.initialize(ssn, subJob, gradients, placement.metrics); err != nil {
 		klog.V(4).InfoS("Skip SubJob placement cache class", "subJob", subJob.UID, "error", err)
 		placement.buildingClass.valid = false
+		placement.buildingClass.initializationFailed = true
 	}
 }
 

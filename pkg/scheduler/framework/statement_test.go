@@ -340,6 +340,28 @@ func TestPipelineAutoRollbackOnError(t *testing.T) {
 }
 
 func TestAllocateAutoRollbackOnError(t *testing.T) {
+	t.Run("failed callback is deallocated once", func(t *testing.T) {
+		ssn, _, task, node := newTestSession(t)
+		allocations, deallocations := 0, 0
+		ssn.AddEventHandler(&EventHandler{
+			AllocateFunc: func(event *Event) {
+				allocations++
+				event.Err = errors.New("reserve failed")
+			},
+			DeallocateFunc: func(event *Event) { deallocations++ },
+		})
+		stmt := NewStatement(ssn)
+		if err := stmt.Allocate(task, node); err == nil {
+			t.Fatal("expected callback failure")
+		}
+		if err := stmt.DiscardWithError(); err != nil {
+			t.Fatalf("discard failed: %v", err)
+		}
+		if allocations != 1 || deallocations != 1 {
+			t.Fatalf("callback counts = allocate %d, deallocate %d; want 1 each", allocations, deallocations)
+		}
+	})
+
 	t.Run("successful allocate records operation", func(t *testing.T) {
 		ssn, _, task, node := newTestSession(t)
 		stmt := NewStatement(ssn)
@@ -535,6 +557,10 @@ func TestDiscardReversesOperations(t *testing.T) {
 
 func TestRecoverOperationsRollsBackEarlierAllocations(t *testing.T) {
 	ssn, job, task, node := newTestSession(t)
+	deallocations := make(map[api.TaskID]int)
+	ssn.AddEventHandler(&EventHandler{DeallocateFunc: func(event *Event) {
+		deallocations[event.Task.UID]++
+	}})
 	idleBefore := node.Idle.Clone()
 	first := task.Clone()
 	first.NodeName = node.Name
@@ -569,6 +595,15 @@ func TestRecoverOperationsRollsBackEarlierAllocations(t *testing.T) {
 	}
 	if !node.Idle.Equal(idleBefore, api.Zero) {
 		t.Fatalf("node idle changed after partial recovery: got %v, want %v", node.Idle, idleBefore)
+	}
+	if deallocations[first.UID] != 1 || deallocations[second.UID] != 1 {
+		t.Fatalf("partial recovery deallocation counts = %v, want one per task", deallocations)
+	}
+	if err := recovered.DiscardWithError(); err != nil {
+		t.Fatalf("discard after failed recovery: %v", err)
+	}
+	if deallocations[first.UID] != 1 || deallocations[second.UID] != 1 {
+		t.Fatalf("discard repeated deallocation: %v", deallocations)
 	}
 }
 
