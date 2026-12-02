@@ -504,6 +504,10 @@ func (alloc *Action) allocateForJob(job *api.JobInfo, jobWorksheet *JobWorksheet
 		klog.V(3).InfoS("No hyperNode gradient for job", "job", job.UID, "fitError", job.JobFitErrors)
 		return nil, nil
 	}
+	jobCacheBypassReason := ""
+	if alloc.placement.enabled && job.ContainsSubJobPolicy() && len(ssn.HyperNodes) > 1 {
+		jobCacheBypassReason = alloc.placementCacheJobBypassReason(job)
+	}
 	klog.V(4).InfoS("HyperNode screening for job", "job", job.UID, "screeningSummary", job.JobFitErrors)
 	for gradient, hyperNodes := range hyperNodeGradients {
 		stmtBackup := make(map[string]*framework.Statement)   // backup the statement after the job is allocated to a hyperNode
@@ -512,7 +516,7 @@ func (alloc *Action) allocateForJob(job *api.JobInfo, jobWorksheet *JobWorksheet
 		var candidateRejectionsByHyperNode map[string][]unschedulable.Rejection
 
 		for _, hyperNode := range hyperNodes {
-			alloc.startPlacementRoot(job, hyperNode)
+			alloc.startPlacementRoot(job, hyperNode, jobCacheBypassReason)
 			var stmtList []*framework.Statement
 			var subJobsAllocationScore float64
 			var jobWorksheetCopy *JobWorksheet

@@ -168,10 +168,10 @@ func newSubJobPlacementCache(root string) *subJobPlacementCache {
 	}
 }
 
-// placementCacheJobBypassReason keeps root-wide conditions separate from
-// Pod-level policies, which only bypass the SubJob carrying them.
-func (alloc *Action) placementCacheJobBypassReason(job *api.JobInfo, root *api.HyperNodeInfo) string {
-	if job == nil || root == nil {
+// placementCacheJobBypassReason checks conditions shared by every candidate
+// root of this Job. Pod-level policies only bypass the SubJob carrying them.
+func (alloc *Action) placementCacheJobBypassReason(job *api.JobInfo) string {
+	if job == nil {
 		return "invalid_context"
 	}
 	if alloc.session.RejectionTrackingEnabled() {

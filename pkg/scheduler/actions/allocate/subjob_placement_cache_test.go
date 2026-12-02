@@ -112,7 +112,7 @@ func TestSubJobPlacementCacheMetricsAreLazyWithDefaultEnabled(t *testing.T) {
 	alloc.placement.startSession()
 	require.Nil(t, alloc.placement.metrics, "Sessions without HyperNode trials must not allocate cache metric maps")
 
-	alloc.startPlacementRoot(job, ssn.HyperNodes[framework.ClusterTopHyperNode])
+	alloc.startPlacementRoot(job, ssn.HyperNodes[framework.ClusterTopHyperNode], alloc.placementCacheJobBypassReason(job))
 	require.NotNil(t, alloc.placement.metrics)
 	alloc.placement.finishSession()
 	require.Nil(t, alloc.placement.metrics)
@@ -139,7 +139,7 @@ func TestSubJobPlacementCacheSkipsJobsWithoutReusableTopology(t *testing.T) {
 			}
 			alloc.parseArguments(ssn)
 			alloc.placement.startSession()
-			alloc.startPlacementRoot(job, root)
+			alloc.startPlacementRoot(job, root, "")
 			require.Nil(t, alloc.placement.cache)
 			require.Nil(t, alloc.placement.metrics)
 			alloc.placement.finishSession()
@@ -197,7 +197,7 @@ func TestSubJobPlacementCacheReusesPipelinedPlacement(t *testing.T) {
 		node.Idle = api.EmptyResource()
 		node.Releasing = node.Allocatable.Clone()
 	}
-	require.Empty(t, alloc.placementCacheJobBypassReason(job, root))
+	require.Empty(t, alloc.placementCacheJobBypassReason(job))
 
 	alloc.placement.enabled = true
 	alloc.placement.metrics = newPlacementMetricBuffer()
@@ -613,7 +613,7 @@ func TestSubJobPlacementCacheReusesOtherGroupWithoutGradientSearch(t *testing.T)
 	ssn, job, alloc, worksheet := newSubJobCacheTestSession(t)
 	root := ssn.HyperNodes[framework.ClusterTopHyperNode]
 	require.NotNil(t, root)
-	require.Empty(t, alloc.placementCacheJobBypassReason(job, root))
+	require.Empty(t, alloc.placementCacheJobBypassReason(job))
 	ids := make([]api.SubJobID, 0, len(job.SubJobs))
 	for id := range job.SubJobs {
 		ids = append(ids, id)
@@ -750,7 +750,7 @@ func TestSubJobPlacementCacheMatchesOriginalScoreAndTopology(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			ssn, job, alloc, worksheet := newSubJobCacheTestSessionWithOptions(t, test.options)
 			root := ssn.HyperNodes[framework.ClusterTopHyperNode]
-			require.Empty(t, alloc.placementCacheJobBypassReason(job, root))
+			require.Empty(t, alloc.placementCacheJobBypassReason(job))
 			ids := make([]api.SubJobID, 0, len(job.SubJobs))
 			for id := range job.SubJobs {
 				ids = append(ids, id)
@@ -808,9 +808,8 @@ func TestSubJobPlacementCacheMatchesOriginalScoreAndTopology(t *testing.T) {
 }
 
 func TestSubJobPlacementCacheBypassesExplicitSpreadSubJob(t *testing.T) {
-	ssn, job, alloc, _ := newSubJobCacheTestSession(t)
-	root := ssn.HyperNodes[framework.ClusterTopHyperNode]
-	require.Empty(t, alloc.placementCacheJobBypassReason(job, root))
+	_, job, alloc, _ := newSubJobCacheTestSession(t)
+	require.Empty(t, alloc.placementCacheJobBypassReason(job))
 	for _, task := range job.Tasks {
 		task.Pod.Spec.TopologySpreadConstraints = []corev1.TopologySpreadConstraint{{
 			MaxSkew: 1, TopologyKey: corev1.LabelHostname, WhenUnsatisfiable: corev1.ScheduleAnyway,
@@ -822,7 +821,7 @@ func TestSubJobPlacementCacheBypassesExplicitSpreadSubJob(t *testing.T) {
 		}
 		break
 	}
-	require.Empty(t, alloc.placementCacheJobBypassReason(job, root))
+	require.Empty(t, alloc.placementCacheJobBypassReason(job))
 }
 
 func TestSubJobPlacementCacheBypassesOnlyPolicySubJob(t *testing.T) {
@@ -866,7 +865,7 @@ func TestSubJobPlacementCacheBypassesOnlyPolicySubJob(t *testing.T) {
 				test.change(task.Pod)
 				break
 			}
-			require.Empty(t, alloc.placementCacheJobBypassReason(job, root))
+			require.Empty(t, alloc.placementCacheJobBypassReason(job))
 			require.Equal(t, test.reason, placementCacheSubJobPolicyReason(job.SubJobs[ids[1]]))
 			require.Empty(t, placementCacheSubJobPolicyReason(job.SubJobs[ids[0]]))
 			require.Empty(t, placementCacheSubJobPolicyReason(job.SubJobs[ids[2]]))
@@ -912,7 +911,7 @@ func TestSubJobPlacementCacheRechecksReverseAntiAffinityAfterBypass(t *testing.T
 		ids = append(ids, id)
 	}
 	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
-	require.Empty(t, alloc.placementCacheJobBypassReason(job, root))
+	require.Empty(t, alloc.placementCacheJobBypassReason(job))
 	alloc.placement.cache = newSubJobPlacementCache(root.Name)
 	alloc.placement.metrics = newPlacementMetricBuffer()
 	firstStmt, _, err := alloc.allocateForSubJob(job.SubJobs[ids[0]], worksheet.subJobWorksheets[ids[0]], root, "")
@@ -992,12 +991,29 @@ func TestSubJobPlacementCacheJobBypassReasons(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			ssn, job, alloc, _ := newSubJobCacheTestSession(t)
-			root := ssn.HyperNodes[framework.ClusterTopHyperNode]
-			require.Empty(t, alloc.placementCacheJobBypassReason(job, root))
+			require.Empty(t, alloc.placementCacheJobBypassReason(job))
 			test.change(ssn, job)
-			require.Equal(t, test.reason, alloc.placementCacheJobBypassReason(job, root))
+			require.Equal(t, test.reason, alloc.placementCacheJobBypassReason(job))
 		})
 	}
+}
+
+func TestSubJobPlacementCacheJobBypassAcrossCandidateRoots(t *testing.T) {
+	ssn, job, alloc, worksheet := newSubJobCacheTestSessionWithOptions(t, subJobCacheTestOptions{
+		domainCount: 3, nodesPerDomain: 2,
+	})
+	job.PodGroup.Annotations = map[string]string{tasktopology.TaskOrderAnnotations: "worker,worker"}
+	alloc.placement.enabled = true
+	alloc.placement.metrics = newPlacementMetricBuffer()
+
+	stmt, err := alloc.allocateForJob(job, worksheet, ssn.HyperNodes[framework.ClusterTopHyperNode])
+	require.NoError(t, err)
+	require.NotNil(t, stmt)
+	require.Equal(t, 3, alloc.placement.metrics.decisions[placementDecisionMetric{
+		result: "bypass", reason: "task_topology_order",
+	}], "each tier-one candidate root should retain the Job-wide bypass decision")
+	require.Zero(t, alloc.placement.metrics.decisions[placementDecisionMetric{result: "build", reason: "class"}])
+	require.NoError(t, stmt.DiscardWithError())
 }
 
 func TestSubJobPlacementCacheHonorsOtherPodsReverseAntiAffinity(t *testing.T) {
@@ -1005,7 +1021,7 @@ func TestSubJobPlacementCacheHonorsOtherPodsReverseAntiAffinity(t *testing.T) {
 		cpuPerNode: "4", domainCount: 3, externalAntiAffinity: true,
 	})
 	root := ssn.HyperNodes[framework.ClusterTopHyperNode]
-	require.Empty(t, alloc.placementCacheJobBypassReason(job, root), "another Job's anti-affinity must not disable this cache")
+	require.Empty(t, alloc.placementCacheJobBypassReason(job), "another Job's anti-affinity must not disable this cache")
 	require.NotEmpty(t, ssn.Nodes["node-0"].Tasks, "the external Pod must be present in the Session")
 	for _, task := range job.Tasks {
 		if task.Pod.Labels["partition"] == "1" {

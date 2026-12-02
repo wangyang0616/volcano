@@ -55,7 +55,7 @@ func (placement *subJobPlacementContext) finishSession() {
 	placement.startedAt = time.Time{}
 }
 
-func (alloc *Action) startPlacementRoot(job *api.JobInfo, root *api.HyperNodeInfo) {
+func (alloc *Action) startPlacementRoot(job *api.JobInfo, root *api.HyperNodeInfo, jobBypassReason string) {
 	alloc.placement.finishRoot()
 	if !alloc.placement.enabled {
 		return
@@ -73,10 +73,14 @@ func (alloc *Action) startPlacementRoot(job *api.JobInfo, root *api.HyperNodeInf
 	if alloc.placement.metrics == nil {
 		alloc.placement.metrics = newPlacementMetricBuffer()
 	}
-	// Plugins using HyperNode placement hooks must honor the cache's key and
-	// invalidation contract. Admission depends on workload state, not plugin names.
-	if reason := alloc.placementCacheJobBypassReason(job, root); reason != "" {
-		alloc.recordSubJobCacheDecision("bypass", reason)
+	if job == nil || root == nil {
+		alloc.recordSubJobCacheDecision("bypass", "invalid_context")
+		return
+	}
+	// The Job-wide reason was checked once before trying candidate roots.
+	// Plugins using HyperNode placement hooks must honor the cache contract.
+	if jobBypassReason != "" {
+		alloc.recordSubJobCacheDecision("bypass", jobBypassReason)
 		return
 	}
 	alloc.placement.cache = newSubJobPlacementCache(root.Name)
