@@ -127,7 +127,7 @@ v1.16.0 的 Session 在调度前把 **Job Soft** 转为以集群顶层为最高�
 
 当前 VCJob 的 `partitionPolicy.partitionSize` 会被控制器写为 PodGroup 的 `SubGroupSize`，而 Job 校验要求 `replicas = totalPartitions × partitionSize`，所以本次每组 4 Pod 形成 `K=M=4`。`M<K` 属于后续扩展，不计入首版验收。
 
-这里的“输入等价”针对**缓存直接复用的域级决定**，并额外区分常用的节点可选范围。当前同构键包含 SubJob 的 `MinAvailable`、Session 生效的网络拓扑，以及按 `TaskOrder` 出队的每个 Task 的 `Resreq`、`InitResreq`、Pod `nodeSelector`、完整 `NodeAffinity` 和 `tolerations`；Pod 数由 Task 序列长度体现。NodeSelector 的 map 序列化顺序稳定；tolerations 按内容排序后入键，声明顺序不同不拆类。NTA 的域评分读取整组 `Resreq`，完整 Pending Gang 的资源粗过滤读取整组 `InitResreq`，GTA 的 PodGroup 关系在同一 Job 内不随当前 SubJob 的节点选择字段改变。Pod 的名称、UID、labels、其余 annotations/PodSpec 字段，以及 Task 的 role、priority、namespace 等均**不参与同构键**：hostPort、卷、设备卡组提示和其他节点级插件差异在最终胜出域对当前 Pod 真实试放，历史成功只作为乐观候选。该范围不保证扩展插件安全；若扩展插件按未入键字段改变**硬梯度**，胜出域真试放无法补验被跳过的域，接入方必须保证同类组梯度相同、扩展键/失效机制或关闭缓存。若按未入键字段改变 HyperNode 基础分，则需接受域优选近似或由接入方重算分数。
+这里的“输入等价”针对**缓存直接复用的域级决定**，并额外区分常用的节点可选范围。当前同构键包含 SubJob 的 `MinAvailable`、Session 生效的网络拓扑，以及按 `TaskOrder` 出队的每个 Task 的 `Resreq`、`InitResreq`、Pod `nodeSelector`、完整 `NodeAffinity` 和 `tolerations`；Pod 数由 Task 序列长度体现。NodeSelector 的 map 序列化顺序稳定；NodeAffinity 复制后规范化 required 的 OR terms、term 内的 AND 表达式/字段、In/NotIn 取值，以及 preferred 加权条目；tolerations 按内容排序后入键，这些无序声明的排列不同不拆类。NTA 的域评分读取整组 `Resreq`，完整 Pending Gang 的资源粗过滤读取整组 `InitResreq`，GTA 的 PodGroup 关系在同一 Job 内不随当前 SubJob 的节点选择字段改变。Pod 的名称、UID、labels、其余 annotations/PodSpec 字段，以及 Task 的 role、priority、namespace 等均**不参与同构键**：hostPort、卷、设备卡组提示和其他节点级插件差异在最终胜出域对当前 Pod 真实试放，历史成功只作为乐观候选。该范围不保证扩展插件安全；若扩展插件按未入键字段改变**硬梯度**，胜出域真试放无法补验被跳过的域，接入方必须保证同类组梯度相同、扩展键/失效机制或关闭缓存。若按未入键字段改变 HyperNode 基础分，则需接受域优选近似或由接入方重算分数。
 
 **内置 HyperNode 决策的依赖边界。** 下表针对当前 NTA/GTA 的 `PurposeAllocate` SubJob 路径；Job 级候选根域已由外层原路径生成。`NodeSelector`、`NodeAffinity` 和 tolerations 虽在同构键内，但**内置 HyperNode 梯度与基础分并不直接读取它们**：它们改变节点过滤/排序输入，最终由当前组的真试放核对。不能把“入键字段”误写成“所有 HyperNode 回调读取的字段”。
 
@@ -139,7 +139,7 @@ v1.16.0 的 Session 在调度前把 **Job Soft** 转为以集群顶层为最高�
 | GTA HyperNode 基础分 | 当前 Job 的 preferred PodGroup 反亲和条目，以及匹配的其他 PodGroup 在相关 tier 的占用 | 同一 Job 根域试算内对端占用保持稳定；换根域或 Session 重建 |
 | 聚合资源粗过滤与节点级试放 | 粗过滤使用当前组 `InitResreq` 导出的最小资源与域内 `Idle`/`FutureIdle`；节点试放再使用当前 Pod 的 NodeSelector、NodeAffinity、tolerations、关系/分布约束、设备/卷等插件输入 | `InitResreq` 入键、触及域重算粗过滤；不缓存节点过滤、节点评分、设备结果或 Pod→Node 落点 |
 
-其他启用的 HyperNodeGradient/HyperNodeOrder 回调也参与原路径结果；框架无法从其函数签名自动得知私有输入，上表不能替它们背书。它们若读取 Pod label、注解、外部状态等，须遵守后面的接入契约。NodeAffinity 当前按原始列表顺序编码；语义等价但列表顺序不同可能拆类，仅影响命中率，不会把不同组错误合并。
+其他启用的 HyperNodeGradient/HyperNodeOrder 回调也参与原路径结果；框架无法从其函数签名自动得知私有输入，上表不能替它们背书。它们若读取 Pod label、注解、外部状态等，须遵守后面的接入契约。NodeAffinity 的无序列表在同构键中规范化，但不修改 Pod 原始对象；权重、重复条目和不同表达式仍保留，避免把不同约束错误合并。
 
 例如两组各 4 个 Pod，资源、有效网络拓扑、NodeSelector、NodeAffinity 和 tolerations 相同，即使镜像、卷或 NPU 卡组注解不同，也进入同一类别；若 NodeSelector、NodeAffinity 或 tolerations 不同，则分别建类。当前组的实际节点过滤、设备选择和 Queue 检查仍逐 Pod 执行；胜出域试放失败则回滚、将失败域降为 `Unknown` 并让当前组重走原路径。若扩展插件用未入键字段改变硬梯度，则不符合当前缓存契约，不能在该配置下启用缓存。Pod 间亲和/反亲和、显式 TopologySpread 按 SubJob 旁路；未来的组间关系需单独按 Job 级处理。
 
@@ -190,7 +190,7 @@ PVC、inline CSI 和 Ephemeral volume 默认允许进入缓存，不按卷类型
 | 运行中失败 | 历史成功域真试放失败 | 回滚后仅将失败域降为 `Unknown`，本组走原路径；其他域和后续组继续使用缓存，原路径再次试放成功可更新成功观测 |
 | 清理失败 | 候选试放或 `RecoverOperations` 的部分重放不能确认清理完成 | 停止当前 allocate 流程，不能带着不确定状态继续试其他域或 Job |
 
-以下字段差异**本身不禁用缓存，也不拆分同构类**：Pod label、镜像、命令、环境变量、hostPort、卷、注解或 Task role/priority。NodeSelector、NodeAffinity、tolerations 不同会拆类，但不会禁用整个 Job；tolerations 仅改变声明顺序不拆类。若 role/priority 改变实际 TaskOrder 且导致键中的请求/节点选择序列不同，仍会拆类；其余节点级差异由胜出域真试放处理。其他 Job 的 Pod 声明亲和/反亲和、系统默认的软 `PodTopologySpread` 评分、对其他 PodGroup 的 required/preferred 反亲和、原始 Soft 拓扑经 Session 转换后形成有效梯度、Pod 申请 1/2/4 卡、根域内有 Releasing/Pipelined 资源、Pod 使用 PVC/inline CSI/Ephemeral volume，以及已配置其他 HyperNode 框架插件，也不因此禁用缓存；不同卡数会按资源请求拆类。插件作者须保证其硬梯度与域状态满足上文接入契约。
+以下字段差异**本身不禁用缓存，也不拆分同构类**：Pod label、镜像、命令、环境变量、hostPort、卷、注解或 Task role/priority。NodeSelector、NodeAffinity、tolerations 不同会拆类，但不会禁用整个 Job；NodeAffinity 的无序表达式及 tolerations 仅改变声明顺序不拆类。若 role/priority 改变实际 TaskOrder 且导致键中的请求/节点选择序列不同，仍会拆类；其余节点级差异由胜出域真试放处理。其他 Job 的 Pod 声明亲和/反亲和、系统默认的软 `PodTopologySpread` 评分、对其他 PodGroup 的 required/preferred 反亲和、原始 Soft 拓扑经 Session 转换后形成有效梯度、Pod 申请 1/2/4 卡、根域内有 Releasing/Pipelined 资源、Pod 使用 PVC/inline CSI/Ephemeral volume，以及已配置其他 HyperNode 框架插件，也不因此禁用缓存；不同卡数会按资源请求拆类。插件作者须保证其硬梯度与域状态满足上文接入契约。
 
 能建缓存不等于每组都能有效命中：首组建索引、多个根域或多个 Session 重建、大量高分 `Unknown` 域、频繁变脏、类别分散、JobReady 提前结束，以及胜出域复验失败，都会降低实际节省的域试放次数。验收须分别报告准入率、建索引组数、历史成功候选覆盖率、真实试放失败/降级率与实际域试放减少量，不以缓存条目数代替加速效果。
 

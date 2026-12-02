@@ -356,6 +356,103 @@ func TestPlacementKeyIgnoresTolerationOrder(t *testing.T) {
 	require.Equal(t, first, second)
 }
 
+func TestPlacementKeyNormalizesNodeAffinityOrder(t *testing.T) {
+	base := &corev1.NodeAffinity{
+		RequiredDuringSchedulingIgnoredDuringExecution: &corev1.NodeSelector{NodeSelectorTerms: []corev1.NodeSelectorTerm{
+			{
+				MatchExpressions: []corev1.NodeSelectorRequirement{
+					{Key: "pool", Operator: corev1.NodeSelectorOpIn, Values: []string{"training", "inference"}},
+					{Key: "zone", Operator: corev1.NodeSelectorOpNotIn, Values: []string{"west", "east"}},
+				},
+				MatchFields: []corev1.NodeSelectorRequirement{
+					{Key: "metadata.name", Operator: corev1.NodeSelectorOpIn, Values: []string{"node-1", "node-0"}},
+					{Key: "metadata.name", Operator: corev1.NodeSelectorOpNotIn, Values: []string{"node-9"}},
+				},
+			},
+			{MatchExpressions: []corev1.NodeSelectorRequirement{{Key: "accelerator", Operator: corev1.NodeSelectorOpExists}}},
+		}},
+		PreferredDuringSchedulingIgnoredDuringExecution: []corev1.PreferredSchedulingTerm{
+			{Weight: 10, Preference: corev1.NodeSelectorTerm{MatchExpressions: []corev1.NodeSelectorRequirement{
+				{Key: "rack", Operator: corev1.NodeSelectorOpIn, Values: []string{"b", "a"}},
+				{Key: "arch", Operator: corev1.NodeSelectorOpExists},
+			}}},
+			{Weight: 5, Preference: corev1.NodeSelectorTerm{MatchExpressions: []corev1.NodeSelectorRequirement{
+				{Key: "disk", Operator: corev1.NodeSelectorOpIn, Values: []string{"nvme"}},
+			}}},
+		},
+	}
+	tests := []struct {
+		name     string
+		change   func(*corev1.NodeAffinity)
+		wantSame bool
+	}{
+		{name: "required term order", wantSame: true, change: func(a *corev1.NodeAffinity) {
+			terms := a.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms
+			terms[0], terms[1] = terms[1], terms[0]
+		}},
+		{name: "match expression order", wantSame: true, change: func(a *corev1.NodeAffinity) {
+			expressions := a.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms[0].MatchExpressions
+			expressions[0], expressions[1] = expressions[1], expressions[0]
+		}},
+		{name: "match field order", wantSame: true, change: func(a *corev1.NodeAffinity) {
+			fields := a.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms[0].MatchFields
+			fields[0], fields[1] = fields[1], fields[0]
+		}},
+		{name: "set value order", wantSame: true, change: func(a *corev1.NodeAffinity) {
+			values := a.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms[0].MatchExpressions[0].Values
+			values[0], values[1] = values[1], values[0]
+		}},
+		{name: "preferred term order", wantSame: true, change: func(a *corev1.NodeAffinity) {
+			terms := a.PreferredDuringSchedulingIgnoredDuringExecution
+			terms[0], terms[1] = terms[1], terms[0]
+		}},
+		{name: "preferred expression order", wantSame: true, change: func(a *corev1.NodeAffinity) {
+			expressions := a.PreferredDuringSchedulingIgnoredDuringExecution[0].Preference.MatchExpressions
+			expressions[0], expressions[1] = expressions[1], expressions[0]
+		}},
+		{name: "different required value", change: func(a *corev1.NodeAffinity) {
+			a.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms[0].MatchExpressions[0].Values[0] = "different"
+		}},
+		{name: "different preferred weight", change: func(a *corev1.NodeAffinity) {
+			a.PreferredDuringSchedulingIgnoredDuringExecution[0].Weight++
+		}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			_, job, alloc, worksheet := newSubJobCacheTestSession(t)
+			ids := make([]api.SubJobID, 0, len(job.SubJobs))
+			for id := range job.SubJobs {
+				ids = append(ids, id)
+			}
+			sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+			secondAffinity := base.DeepCopy()
+			test.change(secondAffinity)
+			secondBeforeKey := secondAffinity.DeepCopy()
+			for _, task := range job.SubJobs[ids[0]].Tasks {
+				task.Pod.Spec.Affinity = &corev1.Affinity{NodeAffinity: base.DeepCopy()}
+			}
+			for _, task := range job.SubJobs[ids[1]].Tasks {
+				task.Pod.Spec.Affinity = &corev1.Affinity{NodeAffinity: secondAffinity.DeepCopy()}
+			}
+			first, ok := alloc.placementKey(job.SubJobs[ids[0]], worksheet.subJobWorksheets[ids[0]])
+			require.True(t, ok)
+			second, ok := alloc.placementKey(job.SubJobs[ids[1]], worksheet.subJobWorksheets[ids[1]])
+			require.True(t, ok)
+			if test.wantSame {
+				require.Equal(t, first, second)
+			} else {
+				require.NotEqual(t, first, second)
+			}
+			for _, task := range job.SubJobs[ids[0]].Tasks {
+				require.Equal(t, base, task.Pod.Spec.Affinity.NodeAffinity, "key generation must not reorder the Pod")
+			}
+			for _, task := range job.SubJobs[ids[1]].Tasks {
+				require.Equal(t, secondBeforeKey, task.Pod.Spec.Affinity.NodeAffinity, "key generation must not reorder the Pod")
+			}
+		})
+	}
+}
+
 func newSubJobCacheTestSessionWithOptions(t *testing.T, options subJobCacheTestOptions) (*framework.Session, *api.JobInfo, *Action, *JobWorksheet) {
 	t.Helper()
 	if options.jobMode == "" {

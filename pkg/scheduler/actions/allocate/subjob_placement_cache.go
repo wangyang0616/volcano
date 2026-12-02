@@ -17,10 +17,12 @@ limitations under the License.
 package allocate
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"math"
 	"math/rand"
+	"slices"
 	"sort"
 
 	"github.com/google/btree"
@@ -282,7 +284,7 @@ func (alloc *Action) placementKey(subJob *api.SubJobInfo, worksheet *SubJobWorks
 		spec := &task.Pod.Spec
 		var nodeAffinity *corev1.NodeAffinity
 		if spec.Affinity != nil {
-			nodeAffinity = spec.Affinity.NodeAffinity
+			nodeAffinity = placementNodeAffinity(spec.Affinity.NodeAffinity)
 		}
 		nodeSelector := spec.NodeSelector
 		if len(nodeSelector) == 0 {
@@ -299,6 +301,63 @@ func (alloc *Action) placementKey(subJob *api.SubJobInfo, worksheet *SubJobWorks
 		return "", false
 	}
 	return subJobPlacementKey(encoded), true
+}
+
+// placementNodeAffinity canonicalizes unordered selector clauses for the
+// placement key. Work on a copy: the admitted Pod must remain unchanged for
+// the real predicate and node-order trial.
+func placementNodeAffinity(affinity *corev1.NodeAffinity) *corev1.NodeAffinity {
+	if affinity == nil {
+		return nil
+	}
+	ordered := affinity.DeepCopy()
+	if required := ordered.RequiredDuringSchedulingIgnoredDuringExecution; required != nil {
+		for i := range required.NodeSelectorTerms {
+			orderNodeSelectorTerm(&required.NodeSelectorTerms[i])
+		}
+		slices.SortFunc(required.NodeSelectorTerms, compareNodeSelectorTerm)
+	}
+	for i := range ordered.PreferredDuringSchedulingIgnoredDuringExecution {
+		orderNodeSelectorTerm(&ordered.PreferredDuringSchedulingIgnoredDuringExecution[i].Preference)
+	}
+	slices.SortFunc(ordered.PreferredDuringSchedulingIgnoredDuringExecution, func(a, b corev1.PreferredSchedulingTerm) int {
+		if c := cmp.Compare(a.Weight, b.Weight); c != 0 {
+			return c
+		}
+		return compareNodeSelectorTerm(a.Preference, b.Preference)
+	})
+	return ordered
+}
+
+func orderNodeSelectorTerm(term *corev1.NodeSelectorTerm) {
+	orderNodeSelectorRequirements(term.MatchExpressions)
+	orderNodeSelectorRequirements(term.MatchFields)
+}
+
+func orderNodeSelectorRequirements(requirements []corev1.NodeSelectorRequirement) {
+	for i := range requirements {
+		if requirements[i].Operator == corev1.NodeSelectorOpIn || requirements[i].Operator == corev1.NodeSelectorOpNotIn {
+			slices.Sort(requirements[i].Values)
+		}
+	}
+	slices.SortFunc(requirements, compareNodeSelectorRequirement)
+}
+
+func compareNodeSelectorTerm(a, b corev1.NodeSelectorTerm) int {
+	if c := slices.CompareFunc(a.MatchExpressions, b.MatchExpressions, compareNodeSelectorRequirement); c != 0 {
+		return c
+	}
+	return slices.CompareFunc(a.MatchFields, b.MatchFields, compareNodeSelectorRequirement)
+}
+
+func compareNodeSelectorRequirement(a, b corev1.NodeSelectorRequirement) int {
+	if c := cmp.Compare(a.Key, b.Key); c != 0 {
+		return c
+	}
+	if c := cmp.Compare(a.Operator, b.Operator); c != 0 {
+		return c
+	}
+	return slices.Compare(a.Values, b.Values)
 }
 
 // Toleration order does not change scheduling semantics. Sort a copy so API
