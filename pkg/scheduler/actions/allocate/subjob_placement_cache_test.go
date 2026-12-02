@@ -147,7 +147,7 @@ func TestSubJobPlacementCacheSkipsJobsWithoutReusableTopology(t *testing.T) {
 	}
 }
 
-func TestAllocateForJob_PropagatesTrialDiscardFailure(t *testing.T) {
+func TestAllocateForJobSkipsOnTrialDiscardFailure(t *testing.T) {
 	for _, cacheEnabled := range []bool{false, true} {
 		t.Run(fmt.Sprintf("cache=%t", cacheEnabled), func(t *testing.T) {
 			ssn, job, alloc, worksheet := newSubJobCacheTestSession(t)
@@ -157,10 +157,73 @@ func TestAllocateForJob_PropagatesTrialDiscardFailure(t *testing.T) {
 			}})
 			alloc.placement.enabled = cacheEnabled
 
-			stmt, err := alloc.allocateForJob(job, worksheet, ssn.HyperNodes[framework.ClusterTopHyperNode])
+			stmt := alloc.allocateForJob(job, worksheet, ssn.HyperNodes[framework.ClusterTopHyperNode])
 			require.Nil(t, stmt)
-			require.ErrorIs(t, err, cleanupErr)
 		})
+	}
+}
+
+func TestAllocateContinuesAfterJobFailure(t *testing.T) {
+	sc, tiers := newPlacementAllocationCache(t, 2, 0)
+	t.Cleanup(func() { cache.ShutdownMockSchedulerCache(sc) })
+	sc.BindFlowChannel = make(chan *cache.BindContext, 2)
+
+	failedPG := util.BuildPodGroup("a-failed", "ns", "q", 1, nil, schedulingv1beta1.PodGroupInqueue)
+	failedPG.Spec.NetworkTopology = &schedulingv1beta1.NetworkTopologySpec{
+		Mode: schedulingv1beta1.HardNetworkTopologyMode, HighestTierAllowed: ptr.To(1),
+	}
+	sc.AddPodGroupV1beta1(failedPG)
+	sc.AddPod(util.BuildPod("ns", "failed-task", "", corev1.PodPending,
+		api.BuildResourceList("1", "1Mi"), "a-failed", nil, nil))
+	sc.AddPodGroupV1beta1(util.BuildPodGroup("b-healthy", "ns", "q", 1, nil, schedulingv1beta1.PodGroupInqueue))
+	sc.AddPod(util.BuildPod("ns", "healthy-task", "", corev1.PodPending,
+		api.BuildResourceList("1", "1Mi"), "b-healthy", nil, nil))
+
+	ready := &atomic.Bool{}
+	ready.Store(true)
+	sc.HyperNodesInfo = api.NewHyperNodesInfoWithCache(api.HyperNodeInfoMap{
+		"domain-a": newPlacementTestHyperNode("domain-a", 1, ""),
+		"domain-b": newPlacementTestHyperNode("domain-b", 1, ""),
+	}, map[int]sets.Set[string]{1: sets.New("domain-a", "domain-b")}, map[string]sets.Set[string]{
+		"domain-a": sets.New("node-0"), "domain-b": sets.New("node-1"),
+	}, ready)
+	framework.RegisterPluginBuilder(networktopologyaware.PluginName, networktopologyaware.New)
+	tiers[0].Plugins = append(tiers[0].Plugins, conf.PluginOption{
+		Name:                     networktopologyaware.PluginName,
+		EnabledHyperNodeGradient: ptr.To(true), EnabledHyperNodeOrder: ptr.To(true),
+	})
+	ssn := framework.OpenSession(sc, tiers, nil)
+	defer framework.CloseSession(ssn)
+	failedJob := ssn.Jobs["ns/a-failed"]
+	healthyJob := ssn.Jobs["ns/b-healthy"]
+	require.NotNil(t, failedJob)
+	require.NotNil(t, healthyJob)
+
+	alloc := New()
+	alloc.session = ssn
+	alloc.recorder = NewRecorder()
+	alloc.queueNodes = make(map[queueNodeCacheKey][]*api.NodeInfo)
+	alloc.placement.startSession()
+	defer alloc.placement.finishSession()
+	actx := alloc.buildAllocateContext()
+	jobs := util.NewPriorityQueue(func(left, right interface{}) bool {
+		return left.(*api.JobInfo).UID < right.(*api.JobInfo).UID
+	})
+	jobs.Push(failedJob)
+	jobs.Push(healthyJob)
+	actx.jobsByQueueRegular[failedJob.Queue] = jobs
+	ssn.AddEventHandler(&framework.EventHandler{AllocateFunc: func(event *framework.Event) {
+		if event.Task.Job == failedJob.UID {
+			event.Err = errors.New("injected allocation failure")
+		}
+	}})
+
+	require.True(t, alloc.allocateResourcesForQueues(actx.queuesRegular, actx.jobsByQueueRegular, actx))
+	for _, task := range failedJob.Tasks {
+		require.Equal(t, api.Pending, task.Status)
+	}
+	for _, task := range healthyJob.Tasks {
+		require.Equal(t, api.Binding, task.Status)
 	}
 }
 
@@ -181,8 +244,7 @@ func TestSubJobPlacementCacheAllowsAdditionalHyperNodeHooks(t *testing.T) {
 	})
 	alloc.placement.enabled = true
 	alloc.placement.metrics = newPlacementMetricBuffer()
-	stmt, err := alloc.allocateForJob(job, worksheet, ssn.HyperNodes[framework.ClusterTopHyperNode])
-	require.NoError(t, err)
+	stmt := alloc.allocateForJob(job, worksheet, ssn.HyperNodes[framework.ClusterTopHyperNode])
 	require.NotNil(t, stmt)
 	require.Positive(t, alloc.placement.metrics.decisions[placementDecisionMetric{result: "admit", reason: "root"}])
 	require.Positive(t, alloc.placement.metrics.decisions[placementDecisionMetric{result: "hit", reason: "winner_succeeded"}])
@@ -201,8 +263,7 @@ func TestSubJobPlacementCacheReusesPipelinedPlacement(t *testing.T) {
 
 	alloc.placement.enabled = true
 	alloc.placement.metrics = newPlacementMetricBuffer()
-	stmt, err := alloc.allocateForJob(job, worksheet, root)
-	require.NoError(t, err)
+	stmt := alloc.allocateForJob(job, worksheet, root)
 	require.NotNil(t, stmt)
 	require.Len(t, job.TaskStatusIndex[api.Pipelined], 4)
 	require.Positive(t, alloc.placement.metrics.decisions[placementDecisionMetric{result: "hit", reason: "winner_succeeded"}])
@@ -239,8 +300,7 @@ func TestSubJobPlacementCacheWithFragmentedScalarResources(t *testing.T) {
 					})
 					alloc.placement.enabled = cacheEnabled
 					alloc.placement.metrics = newPlacementMetricBuffer()
-					stmt, err := alloc.allocateForJob(job, worksheet, ssn.HyperNodes[framework.ClusterTopHyperNode])
-					require.NoError(t, err)
+					stmt := alloc.allocateForJob(job, worksheet, ssn.HyperNodes[framework.ClusterTopHyperNode])
 					require.NotNil(t, stmt)
 					require.Len(t, stmt.Operations(), 8)
 					if cacheEnabled {
@@ -1006,8 +1066,7 @@ func TestSubJobPlacementCacheJobBypassAcrossCandidateRoots(t *testing.T) {
 	alloc.placement.enabled = true
 	alloc.placement.metrics = newPlacementMetricBuffer()
 
-	stmt, err := alloc.allocateForJob(job, worksheet, ssn.HyperNodes[framework.ClusterTopHyperNode])
-	require.NoError(t, err)
+	stmt := alloc.allocateForJob(job, worksheet, ssn.HyperNodes[framework.ClusterTopHyperNode])
 	require.NotNil(t, stmt)
 	require.Equal(t, 3, alloc.placement.metrics.decisions[placementDecisionMetric{
 		result: "bypass", reason: "task_topology_order",
@@ -1032,8 +1091,7 @@ func TestSubJobPlacementCacheHonorsOtherPodsReverseAntiAffinity(t *testing.T) {
 	}
 	alloc.placement.enabled = true
 	alloc.placement.metrics = newPlacementMetricBuffer()
-	stmt, err := alloc.allocateForJob(job, worksheet, root)
-	require.NoError(t, err)
+	stmt := alloc.allocateForJob(job, worksheet, root)
 	require.NotNil(t, stmt)
 	require.Len(t, stmt.Operations(), 4)
 	for _, task := range job.Tasks {
@@ -1423,8 +1481,7 @@ func TestSubJobPlacementCacheDoesNotCrossRootOrJobTrial(t *testing.T) {
 	ssn2, job2, alloc2, worksheet2 := newSubJobCacheTestSession(t)
 	alloc2.placement.enabled = true
 	alloc2.placement.metrics = newPlacementMetricBuffer()
-	stmt, err := alloc2.allocateForJob(job2, worksheet2, ssn2.HyperNodes[framework.ClusterTopHyperNode])
-	require.NoError(t, err)
+	stmt := alloc2.allocateForJob(job2, worksheet2, ssn2.HyperNodes[framework.ClusterTopHyperNode])
 	require.NotNil(t, stmt)
 	require.Nil(t, alloc2.placement.cache)
 	require.NoError(t, stmt.DiscardWithError())
