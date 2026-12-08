@@ -150,7 +150,7 @@ CPU burst relies on capabilities provided by the linux kernel, this feature only
 
 ### Dynamic resource oversubscription tutorial
 
-This example will demonstrate the resource oversubscription capability on node, and shows the suppression and eviction mechanism when node is suffering from pressure. The node flavor is 8 core cpu and 16GB memory.
+This example will demonstrate the resource oversubscription capability on node, and shows the suppression and eviction mechanism when node is under pressure. The node flavor is 8 core cpu and 16GB memory.
 
 #### Check node oversubscription resources
 
