@@ -1,0 +1,169 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080" role="img" aria-labelledby="title desc">
+<title id="title">Volcano 调度器中的 Gang 感知抢占与回收</title>
+<desc id="desc">PodGroup、Pod、Queue、Node、HyperNode 通过 informer 进入 SchedulerCache。Framework Session 读取快照，按配置执行两个新增 action。gangpreempt 在同队列选择较低优先级作业，gangreclaim 按队列份额跨队列回收。两者在候选拓扑域中共享 Safe 与 Whole 分包、统一插件过滤与放置模拟。发起作业满足 JobPipelined 后，Statement 才提交。缓存执行驱逐、更新 Pod 节点提名并保存 SubJob 拓扑域提示。下一轮 allocate 复核，资源就绪后通过 Binder 绑定。橙色实心标示新增，浅橙色标示已有模块的扩展，蓝色标示沿用的组件与接口。</desc>
+<style>text {font-family:Arial,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif} path,line {stroke-linejoin:round;stroke-linecap:round}</style>
+<defs>
+<linearGradient id="markColor" gradientUnits="userSpaceOnUse" x1="40.8801" y1="40" x2="40.8801" y2="0"><stop offset="0" stop-color="#EB5520"/><stop offset="1" stop-color="#EB1616"/></linearGradient>
+<marker id="data" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5.2" markerHeight="5.2" orient="auto"><path d="M1 1 L9 5 L1 9 Z" fill="#215B91"/></marker>
+<marker id="control" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5.2" markerHeight="5.2" orient="auto"><path d="M1 1 L9 5 L1 9 Z" fill="#BD5C25"/></marker>
+<marker id="neutral" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5.2" markerHeight="5.2" orient="auto"><path d="M1 1 L9 5 L1 9 Z" fill="#455E72"/></marker>
+</defs>
+<rect x="0" y="0" width="1920" height="1080" rx="0" fill="#FBFCFD" stroke="none" stroke-width="1.5"/>
+<g id="volcano-wordmark" transform="translate(40 50) scale(0.84)">
+<path d="M34.3,11L29,5.7c-0.1-0.1-0.1-0.3,0-0.4l5.3-5.3c0.1-0.1,0.3-0.1,0.4,0l5.3,5.3c0.1,0.1,0.1,0.3,0,0.4     L34.7,11C34.6,11.1,34.4,11.1,34.3,11z M32.9,11.8l-4.6-4.6C28.1,7,28,7,27.9,7.1l-4.6,4.6c-0.1,0.1-0.1,0.3,0,0.4l4.6,4.6     c0.1,0.1,0.3,0.1,0.4,0l4.6-4.6C33,12,33,11.9,32.9,11.8z M45.7,11.8l-4.6-4.6C41,7,40.8,7,40.7,7.1l-4.6,4.6     c-0.1,0.1-0.1,0.3,0,0.4l4.6,4.6c0.1,0.1,0.3,0.1,0.4,0l4.6-4.6C45.8,12,45.8,11.9,45.7,11.8z M25.8,18.2l-4-4     c-0.1-0.1-0.3-0.1-0.4,0l-4,4c-0.1,0.1-0.1,0.3,0,0.4l4,4c0.1,0.1,0.3,0.1,0.4,0l4-4C25.9,18.4,25.9,18.3,25.8,18.2z M38.7,18.2     l-4-4c-0.1-0.1-0.3-0.1-0.4,0l-4,4c-0.1,0.1-0.1,0.3,0,0.4l4,4c0.1,0.1,0.3,0.1,0.4,0l4-4C38.8,18.4,38.8,18.3,38.7,18.2z      M51.5,18.2l-4-4c-0.1-0.1-0.3-0.1-0.4,0l-4,4c-0.1,0.1-0.1,0.3,0,0.4l4,4c0.1,0.1,0.3,0.1,0.4,0l4-4     C51.6,18.4,51.6,18.3,51.5,18.2z M18.8,24.6l-3.4-3.4c-0.1-0.1-0.3-0.1-0.4,0l-3.4,3.4c-0.1,0.1-0.1,0.3,0,0.4l3.4,3.4     c0.1,0.1,0.3,0.1,0.4,0l3.4-3.4C18.9,24.9,18.9,24.7,18.8,24.6z M31.6,24.6l-3.4-3.4c-0.1-0.1-0.3-0.1-0.4,0l-3.4,3.4     c-0.1,0.1-0.1,0.3,0,0.4l3.4,3.4c0.1,0.1,0.3,0.1,0.4,0l3.4-3.4C31.7,24.9,31.7,24.7,31.6,24.6z M44.5,24.6l-3.4-3.4     c-0.1-0.1-0.3-0.1-0.4,0l-3.4,3.4c-0.1,0.1-0.1,0.3,0,0.4l3.4,3.4c0.1,0.1,0.3,0.1,0.4,0l3.4-3.4C44.6,24.9,44.6,24.7,44.5,24.6z      M57.3,24.6l-3.4-3.4c-0.1-0.1-0.3-0.1-0.4,0l-3.4,3.4c-0.1,0.1-0.1,0.3,0,0.4l3.4,3.4c0.1,0.1,0.3,0.1,0.4,0l3.4-3.4     C57.4,24.9,57.4,24.7,57.3,24.6z M11.8,31L9,28.2c-0.1-0.1-0.3-0.1-0.4,0L5.9,31c-0.1,0.1-0.1,0.3,0,0.4l2.8,2.8     c0.1,0.1,0.3,0.1,0.4,0l2.8-2.8C11.9,31.3,11.9,31.1,11.8,31z M24.6,31l-2.8-2.8c-0.1-0.1-0.3-0.1-0.4,0L18.7,31     c-0.1,0.1-0.1,0.3,0,0.4l2.8,2.8c0.1,0.1,0.3,0.1,0.4,0l2.8-2.8C24.7,31.3,24.7,31.1,24.6,31z M37.4,31l-2.8-2.8     c-0.1-0.1-0.3-0.1-0.4,0L31.5,31c-0.1,0.1-0.1,0.3,0,0.4l2.8,2.8c0.1,0.1,0.3,0.1,0.4,0l2.8-2.8C37.5,31.3,37.5,31.1,37.4,31z      M50.2,31l-2.8-2.8c-0.1-0.1-0.3-0.1-0.4,0L44.3,31c-0.1,0.1-0.1,0.3,0,0.4l2.8,2.8c0.1,0.1,0.3,0.1,0.4,0l2.8-2.8     C50.3,31.3,50.3,31.1,50.2,31z M63.1,31l-2.8-2.8c-0.1-0.1-0.3-0.1-0.4,0L57.2,31c-0.1,0.1-0.1,0.3,0,0.4l2.8,2.8     c0.1,0.1,0.3,0.1,0.4,0l2.8-2.8C63.2,31.3,63.2,31.1,63.1,31z M4.7,37.4l-2.1-2.1c-0.1-0.1-0.3-0.1-0.4,0l-2.1,2.1     c-0.1,0.1-0.1,0.3,0,0.4l2.1,2.1c0.1,0.1,0.3,0.1,0.4,0l2.1-2.1C4.8,37.7,4.8,37.5,4.7,37.4z M17.5,37.4l-2.1-2.1     c-0.1-0.1-0.3-0.1-0.4,0l-2.1,2.1c-0.1,0.1-0.1,0.3,0,0.4l2.1,2.1c0.1,0.1,0.3,0.1,0.4,0l2.1-2.1C17.6,37.7,17.6,37.5,17.5,37.4z      M30.4,37.4l-2.1-2.1c-0.1-0.1-0.3-0.1-0.4,0l-2.1,2.1c-0.1,0.1-0.1,0.3,0,0.4l2.1,2.1c0.1,0.1,0.3,0.1,0.4,0l2.1-2.1     C30.5,37.7,30.5,37.5,30.4,37.4z M43.2,37.4l-2.1-2.1c-0.1-0.1-0.3-0.1-0.4,0l-2.1,2.1c-0.1,0.1-0.1,0.3,0,0.4l2.1,2.1     c0.1,0.1,0.3,0.1,0.4,0l2.1-2.1C43.3,37.6,43.3,37.5,43.2,37.4z M56,37.4l-2.1-2.1c-0.1-0.1-0.3-0.1-0.4,0l-2.1,2.1     c-0.1,0.1-0.1,0.3,0,0.4l2.1,2.1c0.1,0.1,0.3,0.1,0.4,0l2.1-2.1C56.1,37.6,56.1,37.5,56,37.4z M68.9,37.4l-2.1-2.1     c-0.1-0.1-0.3-0.1-0.4,0l-2.1,2.1c-0.1,0.1-0.1,0.3,0,0.4l2.1,2.1c0.1,0.1,0.3,0.1,0.4,0l2.1-2.1C69,37.6,69,37.5,68.9,37.4z      M47.5,11l5.3-5.3c0.1-0.1,0.1-0.3,0-0.4l-5.3-5.3c-0.1-0.1-0.3-0.1-0.4,0l-5.3,5.3c-0.1,0.1-0.1,0.3,0,0.4l5.3,5.3     C47.2,11.1,47.4,11.1,47.5,11z M53.9,16.8l4.6-4.6c0.1-0.1,0.1-0.3,0-0.4l-4.6-4.6c-0.1-0.1-0.3-0.1-0.4,0l-4.6,4.6     c-0.1,0.1-0.1,0.3,0,0.4l4.6,4.6C53.6,16.9,53.8,16.9,53.9,16.8z M60.3,22.6l4-4c0.1-0.1,0.1-0.3,0-0.4l-4-4     c-0.1-0.1-0.3-0.1-0.4,0l-4,4c-0.1,0.1-0.1,0.3,0,0.4l4,4C60,22.7,60.2,22.7,60.3,22.6z M66.7,28.3l3.4-3.4     c0.1-0.1,0.1-0.3,0-0.4l-3.4-3.4c-0.1-0.1-0.3-0.1-0.4,0L63,24.6c-0.1,0.1-0.1,0.3,0,0.4l3.4,3.4C66.4,28.5,66.6,28.5,66.7,28.3z      M73.1,34.1l2.8-2.8c0.1-0.1,0.1-0.3,0-0.4l-2.8-2.8c-0.1-0.1-0.3-0.1-0.4,0L70,31c-0.1,0.1-0.1,0.3,0,0.4l2.8,2.8     C72.9,34.2,73,34.2,73.1,34.1z M79.6,39.9l2.1-2.1c0.1-0.1,0.1-0.3,0-0.4l-2.1-2.1c-0.1-0.1-0.3-0.1-0.4,0L77,37.4     c-0.1,0.1-0.1,0.3,0,0.4l2.1,2.1C79.3,40,79.4,40,79.6,39.9z" fill="url(#markColor)"/>
+<path d="M120.4,28h-11.2c-3.5,0-6.4-2.9-6.4-6.4v-3.2c0-3.5,2.9-6.4,6.4-6.4h11.2c3.5,0,6.4,2.9,6.4,6.4v3.2       C126.8,25.1,123.9,28,120.4,28z M109.2,15.2c-1.8,0-3.2,1.4-3.2,3.2v3.2c0,1.8,1.4,3.2,3.2,3.2h11.2c1.8,0,3.2-1.4,3.2-3.2       v-3.2c0-1.8-1.4-3.2-3.2-3.2H109.2z" fill="#162C40"/>
+<path d="M146,28h-10.9c-3.5,0-6.4-2.9-6.4-6.4v-9.3c0-0.2,0.1-0.3,0.3-0.3h2.6c0.2,0,0.3,0.1,0.3,0.3v9.3       c0,1.8,1.4,3.2,3.2,3.2H146c0.2,0,0.3,0.1,0.3,0.3v2.6C146.3,27.9,146.2,28,146,28z" fill="#162C40"/>
+<path d="M98.8,12.1l-8.9,12.7c-0.1,0.2-0.4,0.2-0.5,0l-8.9-12.7C80.4,12,80.3,12,80.2,12h-3.2       c-0.2,0-0.4,0.3-0.2,0.5l10.8,15.4c0.1,0.1,0.1,0.1,0.2,0.1h3.6c0.1,0,0.2,0,0.2-0.1l10.8-15.4c0.1-0.2,0-0.5-0.2-0.5H99       C98.9,12,98.9,12,98.8,12.1z" fill="#162C40"/>
+<path d="M233,28h-11.2c-3.5,0-6.4-2.9-6.4-6.4v-3.2c0-3.5,2.9-6.4,6.4-6.4H233c3.5,0,6.4,2.9,6.4,6.4v3.2       C239.4,25.1,236.6,28,233,28z M221.8,15.2c-1.8,0-3.2,1.4-3.2,3.2v3.2c0,1.8,1.4,3.2,3.2,3.2H233c1.8,0,3.2-1.4,3.2-3.2v-3.2       c0-1.8-1.4-3.2-3.2-3.2H221.8z" fill="#162C40"/>
+<path d="M167.1,28h-12.5c-3.5,0-6.4-2.9-6.4-6.4v-3.2c0-3.5,2.9-6.4,6.4-6.4h12.5c0.2,0,0.3,0.1,0.3,0.3v2.6       c0,0.2-0.1,0.3-0.3,0.3h-12.5c-1.8,0-3.2,1.4-3.2,3.2v3.2c0,1.8,1.4,3.2,3.2,3.2h12.5c0.2,0,0.3,0.1,0.3,0.3v2.6       C167.4,27.9,167.3,28,167.1,28z" fill="#162C40"/>
+<path d="M184.1,12h-8c-3.5,0-6.4,2.9-6.4,6.4v9.3c0,0.2,0.1,0.3,0.3,0.3h2.6c0.2,0,0.3-0.1,0.3-0.3v-5.8       c0-0.2,0.1-0.3,0.3-0.3H187c0.2,0,0.3,0.1,0.3,0.3v5.8c0,0.2,0.1,0.3,0.3,0.3h2.6c0.2,0,0.3-0.1,0.3-0.3v-9.3       C190.5,14.9,187.6,12,184.1,12z M173.2,18.4c-0.2,0-0.3-0.1-0.3-0.3c0.2-1.6,1.5-2.9,3.2-2.9h8c1.7,0,3,1.3,3.2,2.9       c0,0.2-0.1,0.3-0.3,0.3H173.2z" fill="#162C40"/>
+<path d="M210.3,12.3v11.4c0,0.3-0.3,0.4-0.5,0.2l-13.1-11.9c-0.1,0-0.1-0.1-0.2-0.1H193c-0.2,0-0.3,0.1-0.3,0.3       v15.4c0,0.2,0.1,0.3,0.3,0.3h2.6c0.2,0,0.3-0.1,0.3-0.3V16.3c0-0.3,0.3-0.4,0.5-0.2l13.1,11.9c0.1,0,0.1,0.1,0.2,0.1h3.6       c0.2,0,0.3-0.1,0.3-0.3V12.3c0-0.2-0.1-0.3-0.3-0.3h-2.6C210.4,12,210.3,12.1,210.3,12.3z" fill="#162C40"/>
+</g>
+<path d="M265 42 L265 91" stroke="#B6CBD9" stroke-width="1.3" fill="none"/>
+<text x="289" y="83" fill="#142D45" font-size="41" font-weight="700" text-anchor="start">Gang 感知抢占与回收</text>
+<rect x="1252" y="57" width="22" height="22" rx="4" fill="#C44614" stroke="#C44614" stroke-width="1.4"/>
+<path d="M1258 68 h10 M1263 63 v10" stroke="#FFFFFF" stroke-width="1.7" fill="none"/>
+<text x="1283" y="75" fill="#142D45" font-size="18" font-weight="600" text-anchor="start">新增</text>
+<rect x="1430" y="57" width="22" height="22" rx="4" fill="#FFF5E9" stroke="#BD5C25" stroke-width="1.4"/>
+<path d="M1435 72.5 l6 -10 l6 10 Z" stroke="#BD5C25" stroke-width="1.5" fill="none"/>
+<text x="1461" y="75" fill="#142D45" font-size="18" font-weight="600" text-anchor="start">扩展</text>
+<rect x="1657" y="57" width="22" height="22" rx="4" fill="#EFF6FB" stroke="#215B91" stroke-width="1.4"/>
+<path d="M1662 68 h12" stroke="#215B91" stroke-width="1.7" fill="none"/>
+<text x="1688" y="75" fill="#142D45" font-size="18" font-weight="600" text-anchor="start">沿用</text>
+<path d="M40 137 L1880 137" stroke="#B6CBD9" stroke-width="1.3" fill="none"/>
+<g id="api-plane"><title>Kubernetes API Server 提供已有资源，并接收驱逐和提名结果</title>
+<rect x="40" y="160" width="299" height="813" rx="12" fill="#FFFFFF" stroke="#B6CBD9" stroke-width="1.8"/>
+<rect x="40" y="160" width="299" height="59" rx="10" fill="#235C90" stroke="none" stroke-width="1.5"/>
+<text x="60" y="199" fill="#FFFFFF" font-size="23" font-weight="700" text-anchor="start">Kubernetes API Server</text>
+<text x="61" y="260" fill="#215B91" font-size="21" font-weight="700" text-anchor="start">Volcano CRD</text>
+<rect x="60" y="282" width="259" height="148" rx="7" fill="#EFF6FB" stroke="#B6CBD9" stroke-width="1.5"/>
+<text x="76" y="316" fill="#142D45" font-size="26" font-weight="700" text-anchor="start">PodGroup</text>
+<text x="76" y="347" fill="#215B91" font-size="19" font-weight="400" text-anchor="start">spec.minMember</text>
+<text x="76" y="377" fill="#215B91" font-size="19" font-weight="400" text-anchor="start">spec.minTaskMember</text>
+<text x="76" y="407" fill="#215B91" font-size="19" font-weight="400" text-anchor="start">queue · networkTopology</text>
+<rect x="60" y="448" width="102" height="31" rx="5" fill="#EFF6FB" stroke="#B6CBD9" stroke-width="1"/>
+<text x="111.0" y="469.5" fill="#215B91" font-size="17" font-weight="600" text-anchor="middle">Queue</text>
+<rect x="172" y="448" width="147" height="31" rx="5" fill="#EFF6FB" stroke="#B6CBD9" stroke-width="1"/>
+<text x="245.5" y="469.5" fill="#215B91" font-size="17" font-weight="600" text-anchor="middle">HyperNode</text>
+<path d="M60 512 L318 512" stroke="#B6CBD9" stroke-width="1.3" fill="none"/>
+<text x="61" y="574" fill="#215B91" font-size="21" font-weight="700" text-anchor="start">核心资源</text>
+<rect x="60" y="606" width="102" height="31" rx="5" fill="#EFF6FB" stroke="#B6CBD9" stroke-width="1"/>
+<text x="111.0" y="627.5" fill="#215B91" font-size="17" font-weight="600" text-anchor="middle">Pod</text>
+<rect x="172" y="606" width="147" height="31" rx="5" fill="#EFF6FB" stroke="#B6CBD9" stroke-width="1"/>
+<text x="245.5" y="627.5" fill="#215B91" font-size="17" font-weight="600" text-anchor="middle">Node</text>
+<path d="M60 717 L318 717" stroke="#B6CBD9" stroke-width="1.3" fill="none"/>
+<text x="61" y="764" fill="#215B91" font-size="24" font-weight="700" text-anchor="start">Pod API</text>
+<text x="61" y="819" fill="#142D45" font-size="21" font-weight="600" text-anchor="start">删除受害 Pod</text>
+<text x="61" y="884" fill="#142D45" font-size="20" font-weight="600" text-anchor="start">目标 Pod 节点提名</text>
+<text x="61" y="916" fill="#215B91" font-size="17" font-weight="400" text-anchor="start">status.nominatedNodeName</text>
+</g>
+<g id="scheduler"><title>volcano-scheduler 组件边界</title>
+<rect x="402" y="160" width="1478" height="813" rx="12" fill="#FFFFFF" stroke="#A8BECF" stroke-width="1.8"/>
+<rect x="402" y="160" width="1478" height="59" rx="10" fill="#193B56" stroke="none" stroke-width="1.5"/>
+<text x="427" y="199" fill="#FFFFFF" font-size="28" font-weight="700" text-anchor="start">Volcano Scheduler</text>
+<text x="1855" y="198" fill="#D6EAF7" font-size="20" font-weight="500" text-anchor="end">ConfigMap · actions / tiers</text>
+</g>
+<g id="cache"><title>SchedulerCache；Informer 维护资源，跨周期回写子组提名</title>
+<rect x="425" y="246" width="303" height="680" rx="10" fill="#FFFFFF" stroke="#BD5C25" stroke-width="2"/>
+<rect x="426" y="247" width="301" height="60" rx="9" fill="#FFF5E9" stroke="none" stroke-width="1.5"/>
+<rect x="442" y="266" width="22" height="22" rx="4" fill="#FFF5E9" stroke="#BD5C25" stroke-width="1.4"/>
+<path d="M447 281.5 l6 -10 l6 10 Z" stroke="#BD5C25" stroke-width="1.5" fill="none"/>
+<text x="476" y="286" fill="#142D45" font-size="24" font-weight="700" text-anchor="start">SchedulerCache</text>
+<text x="445" y="352" fill="#215B91" font-size="20" font-weight="700" text-anchor="start">资源映射</text>
+<text x="445" y="392" fill="#142D45" font-size="21" font-weight="700" text-anchor="start">PodGroup → JobInfo</text>
+<text x="445" y="421" fill="#455E72" font-size="17" font-weight="400" text-anchor="start">minMember → MinAvailable</text>
+<text x="445" y="468" fill="#142D45" font-size="21" font-weight="700" text-anchor="start">Pod → TaskInfo</text>
+<text x="445" y="514" fill="#455E72" font-size="18" font-weight="400" text-anchor="start">Node / Queue / HyperNode</text>
+<path d="M445 567 L706 567" stroke="#B6CBD9" stroke-width="1.3" fill="none"/>
+<text x="445" y="607" fill="#215B91" font-size="24" font-weight="700" text-anchor="start">Snapshot()</text>
+<text x="445" y="637" fill="#455E72" font-size="18" font-weight="400" text-anchor="start">每轮会话快照</text>
+<path d="M445 682 L706 682" stroke="#B6CBD9" stroke-width="1.3" fill="none"/>
+<text x="445" y="729" fill="#BD5C25" font-size="21" font-weight="700" text-anchor="start">提交结果</text>
+<text x="445" y="766" fill="#142D45" font-size="18" font-weight="400" text-anchor="start">Evictor → Pod API</text>
+<text x="445" y="798" fill="#142D45" font-size="18" font-weight="400" text-anchor="start">回写 Pod 节点提名</text>
+<text x="445" y="847" fill="#BD5C25" font-size="17" font-weight="700" text-anchor="start">SubJob.NominatedHyperNode</text>
+<text x="445" y="878" fill="#455E72" font-size="17" font-weight="400" text-anchor="start">子组域提名保存在内存</text>
+</g>
+<path d="M340 383 H421" stroke="#215B91" stroke-width="2.4" fill="none" marker-end="url(#data)"/>
+<text x="380" y="371" fill="#215B91" font-size="16" font-weight="600" text-anchor="middle">watch</text>
+<path d="M424 808 H343" stroke="#215B91" stroke-width="2.4" fill="none" marker-end="url(#data)"/>
+<text x="382" y="794" fill="#215B91" font-size="15" font-weight="600" text-anchor="middle">API 请求</text>
+<g id="framework"><title>Framework Session 在同一轮执行 actions 并分派插件回调</title>
+<rect x="801" y="246" width="1051" height="498" rx="10" fill="#F9FBFC" stroke="#A9BFCE" stroke-width="1.8"/>
+<text x="823" y="285" fill="#142D45" font-size="27" font-weight="700" text-anchor="start">Framework / Session</text>
+<text x="1828" y="283" fill="#455E72" font-size="18" font-weight="500" text-anchor="end">OnSessionOpen 注册插件回调</text>
+<path d="M822 304 L1831 304" stroke="#B6CBD9" stroke-width="1.3" fill="none"/>
+<path d="M729 352 H797" stroke="#215B91" stroke-width="2.4" fill="none" marker-end="url(#data)"/>
+<text x="763" y="338" fill="#215B91" font-size="16" font-weight="600" text-anchor="middle">快照</text>
+</g>
+<g id="actions"><title>新增 gangpreempt、gangreclaim，以及共用的 Gang 驱逐逻辑</title>
+<text x="826" y="337" fill="#142D45" font-size="23" font-weight="700" text-anchor="start">Actions</text>
+<rect x="826" y="350" width="254" height="100" rx="8" fill="#C44614" stroke="none" stroke-width="1.5"/>
+<text x="840" y="391" fill="#FFFFFF" font-size="27" font-weight="700" text-anchor="start">gangpreempt</text>
+<text x="840" y="426" fill="#FFFFFF" font-size="18" font-weight="700" text-anchor="start">同队列抢占低优先级 Job</text>
+<rect x="1098" y="350" width="254" height="100" rx="8" fill="#C44614" stroke="none" stroke-width="1.5"/>
+<text x="1112" y="391" fill="#FFFFFF" font-size="27" font-weight="700" text-anchor="start">gangreclaim</text>
+<text x="1112" y="426" fill="#FFFFFF" font-size="18" font-weight="700" text-anchor="start">按份额跨队列回收</text>
+<path d="M952 450 V464 H1090 M1224 450 V464 H1090 M1090 464 V477" stroke="#BD5C25" stroke-width="2.2" fill="none" marker-end="url(#control)"/>
+<rect x="826" y="480" width="526" height="96" rx="8" fill="#C44614" stroke="none" stroke-width="1.5"/>
+<text x="843" y="512" fill="#FFFFFF" font-size="23" font-weight="700" text-anchor="start">共享驱逐逻辑</text>
+<text x="843" y="541" fill="#FFFFFF" font-size="18" font-weight="400" text-anchor="start">域内按受害 Job 划分 Safe / Whole 包</text>
+<text x="843" y="565" fill="#FFFFFF" font-size="18" font-weight="400" text-anchor="start">过滤候选 Pod → 模拟驱逐与放置</text>
+<path d="M1090 576 V601" stroke="#BD5C25" stroke-width="2.4" fill="none" marker-end="url(#control)"/>
+<rect x="826" y="605" width="526" height="116" rx="8" fill="#FFF5E9" stroke="#BD5C25" stroke-width="1.7"/>
+<rect x="844" y="618" width="22" height="22" rx="4" fill="#FFF5E9" stroke="#BD5C25" stroke-width="1.4"/>
+<path d="M849 633.5 l6 -10 l6 10 Z" stroke="#BD5C25" stroke-width="1.5" fill="none"/>
+<text x="879" y="637" fill="#142D45" font-size="23" font-weight="700" text-anchor="start">Statement</text>
+<text x="844" y="668" fill="#142D45" font-size="17" font-weight="400" text-anchor="start">记录模拟操作 Evict / Pipeline</text>
+<text x="844" y="698" fill="#BD5C25" font-size="18" font-weight="700" text-anchor="start">JobPipelined 通过才提交，否则撤销</text>
+</g>
+<g id="plugins"><title>插件通过 Session 回调参与受害者过滤、队列份额、拓扑放置和门槛判断</title>
+<text x="1434" y="337" fill="#142D45" font-size="23" font-weight="700" text-anchor="start">Plugins</text>
+<rect x="1434" y="350" width="396" height="160" rx="7" fill="#FFF5E9" stroke="#DFB890" stroke-width="1.3"/>
+<rect x="1448" y="359" width="22" height="22" rx="4" fill="#C44614" stroke="#C44614" stroke-width="1.4"/>
+<path d="M1454 370 h10 M1459 365 v10" stroke="#FFFFFF" stroke-width="1.7" fill="none"/>
+<text x="1480" y="379" fill="#BD5C25" font-size="22" font-weight="700" text-anchor="start">UnifiedEvictableFn</text>
+<text x="1448" y="408" fill="#142D45" font-size="18" font-weight="700" text-anchor="start">priority</text>
+<text x="1558" y="408" fill="#455E72" font-size="17" font-weight="400" text-anchor="start">作业优先级</text>
+<text x="1448" y="433" fill="#142D45" font-size="18" font-weight="700" text-anchor="start">capacity</text>
+<text x="1558" y="433" fill="#455E72" font-size="17" font-weight="400" text-anchor="start">队列份额</text>
+<text x="1448" y="458" fill="#142D45" font-size="18" font-weight="700" text-anchor="start">conformance</text>
+<text x="1575" y="458" fill="#455E72" font-size="17" font-weight="400" text-anchor="start">保护关键 Pod</text>
+<text x="1448" y="486" fill="#142D45" font-size="18" font-weight="700" text-anchor="start">gang</text>
+<text x="1558" y="486" fill="#455E72" font-size="16" font-weight="400" text-anchor="start">放行候选</text>
+<rect x="1434" y="519" width="396" height="68" rx="7" fill="#FFF5E9" stroke="#DFB890" stroke-width="1.3"/>
+<text x="1448" y="547" fill="#142D45" font-size="21" font-weight="700" text-anchor="start">network-topology-aware</text>
+<text x="1448" y="573" fill="#455E72" font-size="17" font-weight="400" text-anchor="start">PurposeEvict 选择候选域</text>
+<rect x="1434" y="596" width="396" height="125" rx="7" fill="#EFF6FB" stroke="#B6CBD9" stroke-width="1.2"/>
+<text x="1448" y="622" fill="#215B91" font-size="18" font-weight="700" text-anchor="start">已有回调</text>
+<text x="1448" y="650" fill="#142D45" font-size="17" font-weight="400" text-anchor="start">gang · 作业及子组门槛</text>
+<text x="1448" y="678" fill="#142D45" font-size="17" font-weight="400" text-anchor="start">group-topology-affinity · 拓扑约束</text>
+<text x="1448" y="705" fill="#142D45" font-size="17" font-weight="400" text-anchor="start">predicates / nodeorder · 过滤与评分</text>
+<path d="M1353 527 H1396 M1396 431 V656" stroke="#BD5C25" stroke-width="2" fill="none"/>
+<path d="M1396 431 H1429" stroke="#BD5C25" stroke-width="2" fill="none" marker-end="url(#control)"/>
+<path d="M1396 552 H1429" stroke="#BD5C25" stroke-width="2" fill="none" marker-end="url(#control)"/>
+<path d="M1396 656 H1429" stroke="#BD5C25" stroke-width="2" fill="none" marker-end="url(#control)"/>
+<text x="1372" y="514" fill="#BD5C25" font-size="15" font-weight="600" text-anchor="middle">回调</text>
+</g>
+<g id="handoff"><title>提交结果进入缓存，下轮 allocate 读取提名并复核，资源就绪后交由 Binder 绑定</title>
+<path d="M992 722 V759 H751 V747 H732" stroke="#BD5C25" stroke-width="2.4" fill="none" marker-end="url(#control)"/>
+<text x="858" y="779" fill="#BD5C25" font-size="17" font-weight="600" text-anchor="middle">提交驱逐与提名</text>
+<path d="M729 856 H820" stroke="#215B91" stroke-width="2.4" fill="none" marker-end="url(#data)"/>
+<text x="776" y="843" fill="#215B91" font-size="15" font-weight="600" text-anchor="middle">下轮快照</text>
+<rect x="826" y="804" width="526" height="121" rx="8" fill="#FFF5E9" stroke="#BD5C25" stroke-width="1.8"/>
+<rect x="843" y="820" width="22" height="22" rx="4" fill="#FFF5E9" stroke="#BD5C25" stroke-width="1.4"/>
+<path d="M848 835.5 l6 -10 l6 10 Z" stroke="#BD5C25" stroke-width="1.5" fill="none"/>
+<text x="879" y="840" fill="#142D45" font-size="24" font-weight="700" text-anchor="start">allocate</text>
+<text x="843" y="872" fill="#142D45" font-size="18" font-weight="400" text-anchor="start">优先复核提名节点、队列和拓扑</text>
+<text x="843" y="902" fill="#455E72" font-size="18" font-weight="400" text-anchor="start">提名失效则重新选址</text>
+<path d="M1354 863 H1427" stroke="#215B91" stroke-width="2.4" fill="none" marker-end="url(#data)"/>
+<text x="1390" y="847" fill="#215B91" font-size="15" font-weight="600" text-anchor="middle">可绑定</text>
+<rect x="1434" y="804" width="396" height="121" rx="8" fill="#EFF6FB" stroke="#B6CBD9" stroke-width="1.5"/>
+<rect x="1450" y="820" width="22" height="22" rx="4" fill="#EFF6FB" stroke="#215B91" stroke-width="1.4"/>
+<path d="M1455 831 h12" stroke="#215B91" stroke-width="1.7" fill="none"/>
+<text x="1483" y="840" fill="#142D45" font-size="24" font-weight="700" text-anchor="start">Binder</text>
+<text x="1450" y="883" fill="#142D45" font-size="18" font-weight="400" text-anchor="start">资源就绪后绑定 Pod</text>
+</g>
+<path d="M40 1000 L1880 1000" stroke="#B6CBD9" stroke-width="1.3" fill="none"/>
+<text x="1879" y="1037" fill="#455E72" font-size="18" font-weight="500" text-anchor="end">实现基线  f2b3a585a</text>
+</svg>
