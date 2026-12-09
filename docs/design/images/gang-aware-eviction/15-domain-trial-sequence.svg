@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080" role="img" aria-labelledby="title desc"><title id="title">一次域内模拟如何保存或撤销</title><desc id="desc">在达到资源预检查后，计划构建器先模拟驱逐，再按子组验证放置。成功时复制操作链并撤销临时操作，失败时同样回滚。只有上层恢复计划并通过提交门槛，才执行驱逐。</desc>
+<style>text{font-family:Arial,"PingFang SC","Microsoft YaHei",sans-serif}path,line{stroke-linejoin:round;stroke-linecap:round}.label{paint-order:stroke;stroke:#fff;stroke-width:7px;stroke-linejoin:round}</style>
+<defs>
+<linearGradient id="markColor" gradientUnits="userSpaceOnUse" x1="40.8801" y1="40" x2="40.8801" y2="0"><stop offset="0" stop-color="#EB5520"/><stop offset="1" stop-color="#EB1616"/></linearGradient>
+<marker id="call" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5.3" markerHeight="5.3" orient="auto"><path d="M1 1 L9 5 L1 9 Z" fill="#225F91"/></marker>
+<marker id="return" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5.3" markerHeight="5.3" orient="auto"><path d="M1 1 L9 5 L1 9 Z" fill="#486579"/></marker>
+<marker id="local" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5.3" markerHeight="5.3" orient="auto"><path d="M1 1 L9 5 L1 9 Z" fill="#B94518"/></marker>
+</defs>
+<rect x="0" y="0" width="1920" height="1080" rx="0" fill="#fff" stroke="none" stroke-width="1.5"/>
+<g id="volcano-wordmark" transform="translate(40 50) scale(0.84)">
+<path d="M34.3,11L29,5.7c-0.1-0.1-0.1-0.3,0-0.4l5.3-5.3c0.1-0.1,0.3-0.1,0.4,0l5.3,5.3c0.1,0.1,0.1,0.3,0,0.4     L34.7,11C34.6,11.1,34.4,11.1,34.3,11z M32.9,11.8l-4.6-4.6C28.1,7,28,7,27.9,7.1l-4.6,4.6c-0.1,0.1-0.1,0.3,0,0.4l4.6,4.6     c0.1,0.1,0.3,0.1,0.4,0l4.6-4.6C33,12,33,11.9,32.9,11.8z M45.7,11.8l-4.6-4.6C41,7,40.8,7,40.7,7.1l-4.6,4.6     c-0.1,0.1-0.1,0.3,0,0.4l4.6,4.6c0.1,0.1,0.3,0.1,0.4,0l4.6-4.6C45.8,12,45.8,11.9,45.7,11.8z M25.8,18.2l-4-4     c-0.1-0.1-0.3-0.1-0.4,0l-4,4c-0.1,0.1-0.1,0.3,0,0.4l4,4c0.1,0.1,0.3,0.1,0.4,0l4-4C25.9,18.4,25.9,18.3,25.8,18.2z M38.7,18.2     l-4-4c-0.1-0.1-0.3-0.1-0.4,0l-4,4c-0.1,0.1-0.1,0.3,0,0.4l4,4c0.1,0.1,0.3,0.1,0.4,0l4-4C38.8,18.4,38.8,18.3,38.7,18.2z      M51.5,18.2l-4-4c-0.1-0.1-0.3-0.1-0.4,0l-4,4c-0.1,0.1-0.1,0.3,0,0.4l4,4c0.1,0.1,0.3,0.1,0.4,0l4-4     C51.6,18.4,51.6,18.3,51.5,18.2z M18.8,24.6l-3.4-3.4c-0.1-0.1-0.3-0.1-0.4,0l-3.4,3.4c-0.1,0.1-0.1,0.3,0,0.4l3.4,3.4     c0.1,0.1,0.3,0.1,0.4,0l3.4-3.4C18.9,24.9,18.9,24.7,18.8,24.6z M31.6,24.6l-3.4-3.4c-0.1-0.1-0.3-0.1-0.4,0l-3.4,3.4     c-0.1,0.1-0.1,0.3,0,0.4l3.4,3.4c0.1,0.1,0.3,0.1,0.4,0l3.4-3.4C31.7,24.9,31.7,24.7,31.6,24.6z M44.5,24.6l-3.4-3.4     c-0.1-0.1-0.3-0.1-0.4,0l-3.4,3.4c-0.1,0.1-0.1,0.3,0,0.4l3.4,3.4c0.1,0.1,0.3,0.1,0.4,0l3.4-3.4C44.6,24.9,44.6,24.7,44.5,24.6z      M57.3,24.6l-3.4-3.4c-0.1-0.1-0.3-0.1-0.4,0l-3.4,3.4c-0.1,0.1-0.1,0.3,0,0.4l3.4,3.4c0.1,0.1,0.3,0.1,0.4,0l3.4-3.4     C57.4,24.9,57.4,24.7,57.3,24.6z M11.8,31L9,28.2c-0.1-0.1-0.3-0.1-0.4,0L5.9,31c-0.1,0.1-0.1,0.3,0,0.4l2.8,2.8     c0.1,0.1,0.3,0.1,0.4,0l2.8-2.8C11.9,31.3,11.9,31.1,11.8,31z M24.6,31l-2.8-2.8c-0.1-0.1-0.3-0.1-0.4,0L18.7,31     c-0.1,0.1-0.1,0.3,0,0.4l2.8,2.8c0.1,0.1,0.3,0.1,0.4,0l2.8-2.8C24.7,31.3,24.7,31.1,24.6,31z M37.4,31l-2.8-2.8     c-0.1-0.1-0.3-0.1-0.4,0L31.5,31c-0.1,0.1-0.1,0.3,0,0.4l2.8,2.8c0.1,0.1,0.3,0.1,0.4,0l2.8-2.8C37.5,31.3,37.5,31.1,37.4,31z      M50.2,31l-2.8-2.8c-0.1-0.1-0.3-0.1-0.4,0L44.3,31c-0.1,0.1-0.1,0.3,0,0.4l2.8,2.8c0.1,0.1,0.3,0.1,0.4,0l2.8-2.8     C50.3,31.3,50.3,31.1,50.2,31z M63.1,31l-2.8-2.8c-0.1-0.1-0.3-0.1-0.4,0L57.2,31c-0.1,0.1-0.1,0.3,0,0.4l2.8,2.8     c0.1,0.1,0.3,0.1,0.4,0l2.8-2.8C63.2,31.3,63.2,31.1,63.1,31z M4.7,37.4l-2.1-2.1c-0.1-0.1-0.3-0.1-0.4,0l-2.1,2.1     c-0.1,0.1-0.1,0.3,0,0.4l2.1,2.1c0.1,0.1,0.3,0.1,0.4,0l2.1-2.1C4.8,37.7,4.8,37.5,4.7,37.4z M17.5,37.4l-2.1-2.1     c-0.1-0.1-0.3-0.1-0.4,0l-2.1,2.1c-0.1,0.1-0.1,0.3,0,0.4l2.1,2.1c0.1,0.1,0.3,0.1,0.4,0l2.1-2.1C17.6,37.7,17.6,37.5,17.5,37.4z      M30.4,37.4l-2.1-2.1c-0.1-0.1-0.3-0.1-0.4,0l-2.1,2.1c-0.1,0.1-0.1,0.3,0,0.4l2.1,2.1c0.1,0.1,0.3,0.1,0.4,0l2.1-2.1     C30.5,37.7,30.5,37.5,30.4,37.4z M43.2,37.4l-2.1-2.1c-0.1-0.1-0.3-0.1-0.4,0l-2.1,2.1c-0.1,0.1-0.1,0.3,0,0.4l2.1,2.1     c0.1,0.1,0.3,0.1,0.4,0l2.1-2.1C43.3,37.6,43.3,37.5,43.2,37.4z M56,37.4l-2.1-2.1c-0.1-0.1-0.3-0.1-0.4,0l-2.1,2.1     c-0.1,0.1-0.1,0.3,0,0.4l2.1,2.1c0.1,0.1,0.3,0.1,0.4,0l2.1-2.1C56.1,37.6,56.1,37.5,56,37.4z M68.9,37.4l-2.1-2.1     c-0.1-0.1-0.3-0.1-0.4,0l-2.1,2.1c-0.1,0.1-0.1,0.3,0,0.4l2.1,2.1c0.1,0.1,0.3,0.1,0.4,0l2.1-2.1C69,37.6,69,37.5,68.9,37.4z      M47.5,11l5.3-5.3c0.1-0.1,0.1-0.3,0-0.4l-5.3-5.3c-0.1-0.1-0.3-0.1-0.4,0l-5.3,5.3c-0.1,0.1-0.1,0.3,0,0.4l5.3,5.3     C47.2,11.1,47.4,11.1,47.5,11z M53.9,16.8l4.6-4.6c0.1-0.1,0.1-0.3,0-0.4l-4.6-4.6c-0.1-0.1-0.3-0.1-0.4,0l-4.6,4.6     c-0.1,0.1-0.1,0.3,0,0.4l4.6,4.6C53.6,16.9,53.8,16.9,53.9,16.8z M60.3,22.6l4-4c0.1-0.1,0.1-0.3,0-0.4l-4-4     c-0.1-0.1-0.3-0.1-0.4,0l-4,4c-0.1,0.1-0.1,0.3,0,0.4l4,4C60,22.7,60.2,22.7,60.3,22.6z M66.7,28.3l3.4-3.4     c0.1-0.1,0.1-0.3,0-0.4l-3.4-3.4c-0.1-0.1-0.3-0.1-0.4,0L63,24.6c-0.1,0.1-0.1,0.3,0,0.4l3.4,3.4C66.4,28.5,66.6,28.5,66.7,28.3z      M73.1,34.1l2.8-2.8c0.1-0.1,0.1-0.3,0-0.4l-2.8-2.8c-0.1-0.1-0.3-0.1-0.4,0L70,31c-0.1,0.1-0.1,0.3,0,0.4l2.8,2.8     C72.9,34.2,73,34.2,73.1,34.1z M79.6,39.9l2.1-2.1c0.1-0.1,0.1-0.3,0-0.4l-2.1-2.1c-0.1-0.1-0.3-0.1-0.4,0L77,37.4     c-0.1,0.1-0.1,0.3,0,0.4l2.1,2.1C79.3,40,79.4,40,79.6,39.9z" fill="url(#markColor)"/>
+<path d="M120.4,28h-11.2c-3.5,0-6.4-2.9-6.4-6.4v-3.2c0-3.5,2.9-6.4,6.4-6.4h11.2c3.5,0,6.4,2.9,6.4,6.4v3.2       C126.8,25.1,123.9,28,120.4,28z M109.2,15.2c-1.8,0-3.2,1.4-3.2,3.2v3.2c0,1.8,1.4,3.2,3.2,3.2h11.2c1.8,0,3.2-1.4,3.2-3.2       v-3.2c0-1.8-1.4-3.2-3.2-3.2H109.2z" fill="#162C40"/>
+<path d="M146,28h-10.9c-3.5,0-6.4-2.9-6.4-6.4v-9.3c0-0.2,0.1-0.3,0.3-0.3h2.6c0.2,0,0.3,0.1,0.3,0.3v9.3       c0,1.8,1.4,3.2,3.2,3.2H146c0.2,0,0.3,0.1,0.3,0.3v2.6C146.3,27.9,146.2,28,146,28z" fill="#162C40"/>
+<path d="M98.8,12.1l-8.9,12.7c-0.1,0.2-0.4,0.2-0.5,0l-8.9-12.7C80.4,12,80.3,12,80.2,12h-3.2       c-0.2,0-0.4,0.3-0.2,0.5l10.8,15.4c0.1,0.1,0.1,0.1,0.2,0.1h3.6c0.1,0,0.2,0,0.2-0.1l10.8-15.4c0.1-0.2,0-0.5-0.2-0.5H99       C98.9,12,98.9,12,98.8,12.1z" fill="#162C40"/>
+<path d="M233,28h-11.2c-3.5,0-6.4-2.9-6.4-6.4v-3.2c0-3.5,2.9-6.4,6.4-6.4H233c3.5,0,6.4,2.9,6.4,6.4v3.2       C239.4,25.1,236.6,28,233,28z M221.8,15.2c-1.8,0-3.2,1.4-3.2,3.2v3.2c0,1.8,1.4,3.2,3.2,3.2H233c1.8,0,3.2-1.4,3.2-3.2v-3.2       c0-1.8-1.4-3.2-3.2-3.2H221.8z" fill="#162C40"/>
+<path d="M167.1,28h-12.5c-3.5,0-6.4-2.9-6.4-6.4v-3.2c0-3.5,2.9-6.4,6.4-6.4h12.5c0.2,0,0.3,0.1,0.3,0.3v2.6       c0,0.2-0.1,0.3-0.3,0.3h-12.5c-1.8,0-3.2,1.4-3.2,3.2v3.2c0,1.8,1.4,3.2,3.2,3.2h12.5c0.2,0,0.3,0.1,0.3,0.3v2.6       C167.4,27.9,167.3,28,167.1,28z" fill="#162C40"/>
+<path d="M184.1,12h-8c-3.5,0-6.4,2.9-6.4,6.4v9.3c0,0.2,0.1,0.3,0.3,0.3h2.6c0.2,0,0.3-0.1,0.3-0.3v-5.8       c0-0.2,0.1-0.3,0.3-0.3H187c0.2,0,0.3,0.1,0.3,0.3v5.8c0,0.2,0.1,0.3,0.3,0.3h2.6c0.2,0,0.3-0.1,0.3-0.3v-9.3       C190.5,14.9,187.6,12,184.1,12z M173.2,18.4c-0.2,0-0.3-0.1-0.3-0.3c0.2-1.6,1.5-2.9,3.2-2.9h8c1.7,0,3,1.3,3.2,2.9       c0,0.2-0.1,0.3-0.3,0.3H173.2z" fill="#162C40"/>
+<path d="M210.3,12.3v11.4c0,0.3-0.3,0.4-0.5,0.2l-13.1-11.9c-0.1,0-0.1-0.1-0.2-0.1H193c-0.2,0-0.3,0.1-0.3,0.3       v15.4c0,0.2,0.1,0.3,0.3,0.3h2.6c0.2,0,0.3-0.1,0.3-0.3V16.3c0-0.3,0.3-0.4,0.5-0.2l13.1,11.9c0.1,0,0.1,0.1,0.2,0.1h3.6       c0.2,0,0.3-0.1,0.3-0.3V12.3c0-0.2-0.1-0.3-0.3-0.3h-2.6C210.4,12,210.3,12.1,210.3,12.3z" fill="#162C40"/>
+</g>
+<path d="M265 37 V92" stroke="#C4D4DF" stroke-width="1.5" fill="none"/>
+<text x="290" y="80" font-size="40" font-weight="700" fill="#18364C" text-anchor="start">一次域内模拟如何保存或撤销</text>
+<text x="1870" y="76" font-size="19" font-weight="550" fill="#486579" text-anchor="end">实现基线  f2b3a585a</text>
+<path d="M44 110 H1876" stroke="#C4D4DF" stroke-width="1.3" fill="none"/>
+<rect x="65" y="134" width="362" height="79" rx="9" fill="#FFF3E8" stroke="#B94518" stroke-width="1.5"/>
+<text x="246" y="170" font-size="26" font-weight="700" fill="#B94518" text-anchor="middle">Gang action</text>
+<text x="246" y="196" font-size="18" font-weight="400" fill="#486579" text-anchor="middle">逐域、逐包尝试</text>
+<path d="M246 215 V950" stroke="#A8BFCE" stroke-width="1.5" fill="none" stroke-dasharray="6 7"/>
+<rect x="533" y="134" width="362" height="79" rx="9" fill="#EDF5FA" stroke="#C4D4DF" stroke-width="1.5"/>
+<text x="714" y="170" font-size="26" font-weight="700" fill="#18364C" text-anchor="middle">计划构建器</text>
+<text x="714" y="196" font-size="18" font-weight="400" fill="#486579" text-anchor="middle">actions/utils/simulate.go</text>
+<path d="M714 215 V950" stroke="#A8BFCE" stroke-width="1.5" fill="none" stroke-dasharray="6 7"/>
+<rect x="1014" y="134" width="362" height="79" rx="9" fill="#EDF5FA" stroke="#C4D4DF" stroke-width="1.5"/>
+<text x="1195" y="170" font-size="26" font-weight="700" fill="#18364C" text-anchor="middle">临时 Statement</text>
+<text x="1195" y="196" font-size="18" font-weight="400" fill="#486579" text-anchor="middle">受害者和各子组的操作链</text>
+<path d="M1195 215 V950" stroke="#A8BFCE" stroke-width="1.5" fill="none" stroke-dasharray="6 7"/>
+<rect x="1482" y="134" width="362" height="79" rx="9" fill="#EDF5FA" stroke="#C4D4DF" stroke-width="1.5"/>
+<text x="1663" y="170" font-size="26" font-weight="700" fill="#18364C" text-anchor="middle">Session / 插件</text>
+<text x="1663" y="196" font-size="18" font-weight="400" fill="#486579" text-anchor="middle">拓扑、节点和 Gang 门槛</text>
+<path d="M1663 215 V950" stroke="#A8BFCE" stroke-width="1.5" fill="none" stroke-dasharray="6 7"/>
+<rect x="49" y="235" width="1822" height="35" rx="5" fill="#EEF3F6" stroke="none" stroke-width="1.5"/>
+<text x="66" y="260" font-size="19" font-weight="700" fill="#18364C" text-anchor="start">域内资源总量覆盖 jobNeed 后开始试放</text>
+<path d="M246 314 H714" stroke="#225F91" stroke-width="2.25" fill="none" marker-end="url(#call)"/>
+<text x="480.0" y="305" font-size="21" font-weight="600" fill="#18364C" text-anchor="middle" class="label">BuildNominationPlanInDomain</text>
+<path d="M714 365 H1195" stroke="#225F91" stroke-width="2.25" fill="none" marker-end="url(#call)"/>
+<text x="954.5" y="356" font-size="21" font-weight="600" fill="#18364C" text-anchor="middle" class="label">Evict(victim)，在会话中标记 Releasing</text>
+<rect x="49" y="391" width="1822" height="35" rx="5" fill="#EEF3F6" stroke="none" stroke-width="1.5"/>
+<text x="66" y="416" font-size="19" font-weight="700" fill="#18364C" text-anchor="start">循环　按子组寻找可行放置</text>
+<path d="M714 469 H1663" stroke="#225F91" stroke-width="2.25" fill="none" marker-end="url(#call)"/>
+<text x="1188.5" y="460" font-size="21" font-weight="600" fill="#18364C" text-anchor="middle" class="label">硬约束时取子组候选域，逐任务检查队列、节点与 FutureIdle</text>
+<path d="M714 522 H1195" stroke="#225F91" stroke-width="2.25" fill="none" marker-end="url(#call)"/>
+<text x="954.5" y="513" font-size="21" font-weight="600" fill="#18364C" text-anchor="middle" class="label">Pipeline(task, node)，记录临时放置</text>
+<path d="M714 575 H1663" stroke="#225F91" stroke-width="2.25" fill="none" marker-end="url(#call)"/>
+<text x="1188.5" y="566" font-size="21" font-weight="600" fill="#18364C" text-anchor="middle" class="label">检查 SubJobReady / SubJobPipelined，再检查累计 JobPipelined</text>
+<rect x="49" y="605" width="1822" height="35" rx="5" fill="#EEF3F6" stroke="none" stroke-width="1.5"/>
+<text x="66" y="630" font-size="19" font-weight="700" fill="#18364C" text-anchor="start">分支 A　模拟达到发起 Job 的 Gang 门槛</text>
+<path d="M714 685 H1195" stroke="#225F91" stroke-width="2.25" fill="none" marker-end="url(#call)"/>
+<text x="954.5" y="676" font-size="21" font-weight="600" fill="#18364C" text-anchor="middle" class="label">SaveOperations 复制计划，随后逆序 Discard</text>
+<path d="M714 739 H246" stroke="#486579" stroke-width="2.25" fill="none" marker-end="url(#return)" stroke-dasharray="7 5"/>
+<text x="480.0" y="730" font-size="21" font-weight="450" fill="#486579" text-anchor="middle" class="label">返回计划及 SubJob → HyperNode 提名</text>
+<rect x="49" y="770" width="1822" height="35" rx="5" fill="#EEF3F6" stroke="none" stroke-width="1.5"/>
+<text x="66" y="795" font-size="19" font-weight="700" fill="#18364C" text-anchor="start">分支 B　子组候选全部失败，或累计门槛未达到</text>
+<path d="M714 849 H1195" stroke="#225F91" stroke-width="2.25" fill="none" marker-end="url(#call)"/>
+<text x="954.5" y="840" font-size="21" font-weight="600" fill="#18364C" text-anchor="middle" class="label">Discard 撤销失败试放和此前的临时操作</text>
+<path d="M714 903 H246" stroke="#486579" stroke-width="2.25" fill="none" marker-end="url(#return)" stroke-dasharray="7 5"/>
+<text x="480.0" y="894" font-size="21" font-weight="450" fill="#486579" text-anchor="middle" class="label">返回失败，追加候选包或转下一域</text>
+<path d="M44 967 H1876" stroke="#C4D4DF" stroke-width="1.4" fill="none"/>
+<text x="52" y="1015" font-size="21" font-weight="550" fill="#18364C" text-anchor="start">成功分支也会清理临时状态。上层 RecoverOperations 后再查 JobPipelined，才决定 Commit 或 Discard。</text>
+<path d="M1465 1007 h49" stroke="#225F91" stroke-width="2.2" fill="none" marker-end="url(#call)"/>
+<text x="1526" y="1014" font-size="18" font-weight="400" fill="#486579" text-anchor="start">调用</text>
+<path d="M1610 1007 h49" stroke="#486579" stroke-width="2.2" fill="none" marker-end="url(#return)" stroke-dasharray="6 4"/>
+<text x="1672" y="1014" font-size="18" font-weight="400" fill="#486579" text-anchor="start">返回</text>
+<path d="M1755 1002 h22 v10 h-22" stroke="#B94518" stroke-width="1.8" fill="none" marker-end="url(#local)"/>
+<text x="1788" y="1014" font-size="18" font-weight="400" fill="#486579" text-anchor="start">内部操作</text>
+</svg>

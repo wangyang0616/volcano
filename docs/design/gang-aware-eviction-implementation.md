@@ -89,6 +89,33 @@ Gang 感知抢占可识别已声明的组内依赖。服务健康容量、请求
 
 这些指标需要结合任务记录和训练、推理服务监控采集。调度器事务指标只能反映部分调度过程。
 
+### 设计用户故事
+
+#### US-01　借出的热备能在万卡训练故障后用于恢复
+
+**作为训练平台负责人，我希望把闲置热备借给低优先级作业，并在训练节点故障时从指定超节点取回资源，让热备平时有产出，也能支撑 98% 的训练可用度目标。**
+
+验收场景沿用约 30% 的热备预留比例。5,000 节点集群中的 16,384 卡 VCJob 分为 64 个亲和组，每组 32 个 Pod，每个 Pod 申请 8 卡。一个节点故障后，替代节点被同队列、严格低优先级的可抢占作业占用。故障节点已被隔离，控制器已创建待恢复 Pod，发起 Job 满足抢占入口条件。
+
+| 恢复方式 | 调度验收条件 |
+| --- | --- |
+| 整个 VCJob 重启 | 控制器重建 2,048 个 Pod。若高优先级训练可复用已释放的健康节点，按重新放置后的缺口选择受害者。只有模拟结果满足已声明的亲和组拓扑和发起作业的 Gang 门槛，才提交驱逐。 |
+| 只恢复故障亲和组 | 控制器与训练运行时支持其余 63 组保留资源并等待。原超节点能复用 31 个位置，且驱逐一个富余 Pod 即可腾出完整的 8 卡位置时，验证只驱逐该 Pod。若要整组迁移，则验证一个合法超节点内能容纳 32 个 Pod、共 256 卡。 |
+| 有卡但放不下 | 恢复 Pod 只能放在超节点 S，S 内每台健康节点即使移除合格候选也不足 8 卡，域外有空闲卡。预期本轮真实驱逐数为 0，恢复 Pod 继续等待。 |
+
+调度验收看实际驱逐了谁、目标 Pod 落在哪里。业务验收从故障发生计时，到训练重新推进计算为止，同时统计借用作业的有效产出。控制器选择恢复范围，训练运行时重建通信；若局部缺口没有触发 `JobStarving`，当前 action 不会因故障告警自行启动。[抢占入口](../../pkg/scheduler/actions/gangpreempt/gangpreempt.go) · [放置模拟](../../pkg/scheduler/actions/utils/simulate.go)
+
+#### 其他角色的用户故事与验收条件
+
+| 用户故事 | 验收条件 |
+| --- | --- |
+| **US-02　保护借用方的必要成员。** 作为分布式训练作业负责人，我愿意在高优先级作业到来时让出富余 Worker，希望训练所需的参数服务器（PS）和最低 Worker 数仍能保留。 | 在同一候选域，作业 A 有 1 个 PS、4 个 Worker，总门槛为 4，角色门槛为 1 个 PS、3 个 Worker。作业 B 的 4 个成员刚好达标。若 A 的 1 个富余 Worker 足以补齐缺口，预期只驱逐该 Worker，A 保留 PS 和 3 个 Worker，B 保留全部成员。 |
+| **US-03　控制高优先级作业能造成的中断。** 作为调度策略管理员，我希望能选择让关键任务等待，或允许它中断已无富余成员的低优先级作业。 | 设唯一受害作业刚好达到 Gang 门槛。关闭对应 action 的 `allowWholeBundle` 时，预期本轮驱逐数为 0。开启时，只有该域的 Whole 包通过过滤且目标可落位，才提交驱逐。该开关默认开启。受害 Job 原已低于总门槛时，域内候选会归为 Safe，需单独验收。 |
+| **US-04　协同推理能成组上线。** 作为推理服务负责人，我希望新实例凑齐全部必要分片后再打断现有作业，避免旧作业已经停下，新实例仍无法服务。 | 声明 4 个必要分片，每个分片需要一个 8 卡节点，4 个分片须在同一超节点。两个域各能腾出 2 个节点时，本轮不驱逐。若同一合法域能腾出 4 个合格节点，且模拟达到发起 Job 门槛，才提交方案。上线验收另看 4 个分片成功组网并开始接流量。 |
+| **US-05　跨团队归还借用份额。** 作为队列 A 的负责人，我希望空闲份额平时能由队列 B 使用，A 再次需要资源时能按份额取回，同时优先保留 B 的必要成员。 | 两个 Job 可以同优先级。A 未超用且通过回收准入，B 可回收，份额插件允许时，`gangreclaim` 可回收 B 的 Running 富余成员。将 B 设为不可回收、且没有其他来源后，预期本轮驱逐数为 0。同队列内严格按 Job 优先级竞争时使用 `gangpreempt`。 |
+
+US-02 和 US-03 适用于两个 Gang 动作。Safe／Whole 根据受害作业在候选域内的合格成员划分，Whole 可能只覆盖作业的一部分。US-04 以同队列 `gangpreempt` 为例，US-05 使用 `gangreclaim`。[受害者分包](../../pkg/scheduler/actions/utils/bundle.go) · [Whole 开关用例](../../pkg/scheduler/actions/gangpreempt/gangpreempt_test.go) · [跨队列回收用例](../../pkg/scheduler/actions/gangreclaim/gangreclaim_test.go)
+
 ### 名词解释
 
 以下术语按本文代码基线解释。调度器就绪、计划提交、资源释放和应用健康是不同状态，阅读实现时需要分别判断。
@@ -378,13 +405,13 @@ configurations:
 
 `enableTopologyAwarePreemption` 默认 `false`，其余示例值也是当前默认值。候选节点数为 N 时，成功方案的目标收集数为 `min(N, maxCandidateNodesAbsolute, max(floor(N × percentage / 100), minCandidateNodesAbsolute))`。该值限制成功方案数，不限制访问节点数；大量节点不可行时仍可能遍历全部候选节点。状态复制、模拟增删和回加检查会增加计算开销，应同时观察搜索耗时、候选成功率和实际受害 Pod 数。这些参数只控制旧 `preempt`。
 
-### 6. 与 kube-scheduler 抢占机制的横向对比
+### 6. Volcano、kube-scheduler 与 KAI Scheduler 的抢占和回收对比
 
 #### 6.1 比较基线
 
-Volcano 使用本地 `f2b3a585a` 作为实现基线。默认单 Pod 抢占固定对比 **Kubernetes v1.36.1**，与本仓库 `go.mod` 依赖版本一致。原生 PodGroup 抢占另行对比 **v1.36.1 和 v1.37.0**，重点说明特性开关、API、算法和拓扑支持的差异。两类原生路径分别讨论。 [`go.mod`](../../go.mod)
+Volcano 以本地提交 `f2b3a585a` 为基线。kube-scheduler 单 Pod 路径对照本仓库依赖的 **Kubernetes v1.36.1**，原生 PodGroup 路径对照 **v1.36.1 和 v1.37.0**。KAI Scheduler 固定在 **v0.19.1**（`45ceacd`），对比因资源不足而等待调度的工作负载。[Volcano 依赖版本](../../go.mod) · [KAI v0.19.1 发布记录](https://github.com/kai-scheduler/KAI-Scheduler/releases/tag/v0.19.1)
 
-**六种机制的场景对照**
+**八种机制的场景对照**
 
 | 机制 | 适用场景 | 谁让出资源 | 何时执行驱逐 |
 | --- | --- | --- | --- |
@@ -394,6 +421,8 @@ Volcano 使用本地 `f2b3a585a` 作为实现基线。默认单 Pod 抢占固定
 | Volcano `reclaim` | 团队收回借给其他队列的份额 | 为每个目标 Pod，从其他可回收队列选择可抢占的 Running Pod。资格由队列份额决定 | 逐任务模拟，发起 Job 达到 `JobPipelined` 后提交 |
 | Volcano `gangpreempt` | 同队列训练恢复、协同推理启动，需要控制对现有作业的中断 | 在候选 HyperNode 内，从严格低优先级的其他 Job 选 Safe／Whole 包，优先让富余成员退出 | 域内模拟多任务放置，发起 Job 达到 `JobPipelined` 后提交 |
 | Volcano `gangreclaim` | 借用方在其他队列，归还份额时需考虑其 Gang 门槛和目标拓扑 | 在其他可回收队列中按份额规则筛选，按受害 Job 和拓扑域选 Safe／Whole 包，无严格低优先级要求 | 同样验证域内放置和 `JobPipelined`，另检查发起队列的回收资格 |
+| KAI `preempt` | 同一队列内，关键训练或推理需要其他作业让出资源 | 选严格低优先级、允许中断的其他 PodGroup，按组内弹性和核心保护规则选择成员 | 模拟后发起组满足 Gang 门槛，且至少一个待调度任务获得放置方案，才提交 |
+| KAI `reclaim` | 团队需要取回被其他队列占用的份额，同时保留借用作业受保护的核心成员 | 在同一调度分片内，按队列份额策略从其他队列选择可驱逐成员 | 队列回收策略和放置模拟均通过，采用与 `preempt` 相同的组级成功条件 |
 
 **路径与版本。** Kubernetes v1.37 的 `GenericWorkload` 为 Beta，默认关闭。启用后，声明 `spec.schedulingGroup.podGroupName` 的成员按原生 PodGroup 调度，组失败走组级抢占；普通 Pod 仍走单 Pod 路径，但选中 `all` 受害组时可能连带其他节点的成员。v1.36 使用独立的 `WorkloadAwarePreemption` 开关，组抢占不支持显式组拓扑约束。Volcano 则由调度器的 `actions` 选择机制。旧 `preempt` 的 `enableTopologyAwarePreemption` 改变逐节点搜索与回加算法，Gang 动作独立使用 HyperNode。[Kubernetes 单 Pod 抢占](https://kubernetes.io/docs/concepts/scheduling-eviction/pod-priority-preemption/) · [原生组抢占](https://kubernetes.io/docs/concepts/scheduling-eviction/workload-aware-preemption/) · [Volcano preempt](../../pkg/scheduler/actions/preempt/preempt.go)
 
@@ -645,6 +674,48 @@ spec:
 在热备复用场景中，应同时评估恢复请求的满足情况和借用作业的中断范围。WAP 通过 `single`／`all` 声明受害组中断粒度，Volcano 通过 Safe／Whole 识别余量和 Gang 影响。借用作业需要整体重建时可评估 `all`；允许独立成员退出时可评估 `single`。v1.37 原生组抢占还可结合拓扑放置，具体选择应基于受害作业的恢复方式和可接受损失。
 
 两种机制都需要平台提供故障检测、替代任务创建、健康资源与超节点描述、热备借用规则和任务退出时限。能否触发抢占取决于恢复任务表示、组门槛和调度失败状态，局部补卡或扩容未必自动触发。98% 可用度应按完整恢复流程评估，重点统计指定拓扑内的资源获取时间和实际训练恢复时间。
+
+#### 6.5 KAI Scheduler 的作业抢占与队列回收
+
+KAI 把工作负载表示为自己的 `scheduling.run.ai/v2alpha2` PodGroup。两个 action 共用作业求解器，都能识别发起组和受害组的 Gang 门槛。配置入口是 `SchedulingShard.spec.actions`，默认顺序中 `reclaim` 先于 `preempt`。区分两条路径的首要条件是**两个作业是否属于同一队列**。抢占和回收都在同一调度分片内进行。[KAI 分片配置](https://github.com/kai-scheduler/KAI-Scheduler/blob/v0.19.1/docs/operator/scheduler-config-customization.md) · [KAI 调度规则](https://github.com/kai-scheduler/KAI-Scheduler/blob/v0.19.1/docs/scheduling-deep-dive/README.md)
+
+##### 6.5.1 哪些作业可以让出资源
+
+| 场景 | KAI v0.19.1 的判定 | 对照 Volcano 和 kube-scheduler |
+| --- | --- | --- |
+| 同队列优先级抢占 | `preempt` 要求受害 PodGroup 的优先级严格低于发起组，有活跃的已分配成员，并通过受害者过滤。受保护的成员不能仅因优先级低就被选中 | 与 Volcano `gangpreempt` 的同队列、跨作业边界接近。Volcano 旧 `preempt` 还支持同一 Job 内任务抢占。原生 kube-scheduler 的优先级抢占没有这种 Queue 边界 |
+| 跨队列份额回收 | `reclaim` 先检查发起组的回收资格，再按 `proportion` 策略验证候选。默认按公平份额或应得配额回收借用资源，作业优先级更高本身不足以跨队列驱逐 | Volcano `reclaim` 与 `gangreclaim` 都有队列回收语义，后者进一步对受害作业分包。kube-scheduler 单 Pod 和原生 PodGroup 两条路径均不执行队列份额回收 |
+| 低优先级队列仍在自身配额内 | KAI 默认保护配额内资源。分片显式启用 `proportion.queuePriorityInQuotaReclaim` 后，严格高优先级的队列可回收低优先级队列内的可驱逐成员，前提是回收后发起队列仍在自身应得配额内 | 这是 KAI 的可选队列策略。Volcano 的 `allowWholeBundle` 控制受害 Gang 的中断范围，不授予额外的跨队列回收权 |
+
+例如，推理作业的优先级高于训练作业，但两者属于不同队列时，KAI 先看队列能否回收资源。如果训练队列仍在配额内、分片采用默认策略，推理作业仍须等待。[KAI preempt 候选过滤](https://github.com/kai-scheduler/KAI-Scheduler/blob/v0.19.1/pkg/scheduler/actions/preempt/preempt.go) · [KAI reclaim 入口](https://github.com/kai-scheduler/KAI-Scheduler/blob/v0.19.1/pkg/scheduler/actions/reclaim/reclaim.go) · [份额策略实现](https://github.com/kai-scheduler/KAI-Scheduler/blob/v0.19.1/pkg/scheduler/plugins/proportion/reclaimable/strategies/strategies.go)
+
+##### 6.5.2 允许驱逐一个 Pod、一个子组，还是整个作业
+
+KAI 用 `minMember` 表示叶子组需要的 Pod 数，用 `minSubGroup` 表示父组需要多少个满足各自门槛的直接子组。受害作业可以在 `PodGroup.spec.preemptibility` 声明中断策略。省略时默认按 PriorityClass 值判定，低于 100 的作业可抢占，达到 100 的作业受保护。[KAI PodGroup 字段定义](https://github.com/kai-scheduler/KAI-Scheduler/blob/v0.19.1/deployments/kai-scheduler/crds/scheduling.run.ai_podgroups.yaml) · [弹性作业配置示例](https://github.com/kai-scheduler/KAI-Scheduler/blob/v0.19.1/docs/elastic/README.md)
+
+| 受害 PodGroup 策略 | KAI 如何选择成员 |
+| --- | --- |
+| `preemptible` | 在当前受害作业内，先尝试让叶子组交出超出门槛的单个 Pod。父组有多余的已满足子组时，可让出整个子组。没有弹性余量后，可以将该作业全部可驱逐的已分配成员作为候选 |
+| `semi-preemptible`（Alpha） | 保护满足最低运行规模的核心集合，核心占用队列配额。已成组后，可先回收未成组且不占核心名额的子组成员，也可逐步回收弹性 Pod 或富余子组。没有整作业驱逐兜底。核心集合每轮重算，声明保护的是最低运行规模 |
+| `non-preemptible` | 整个作业排除在这两个 action 的受害者之外 |
+
+Volcano 的 Safe／Whole 根据**受害 Job 的余量和当前候选域**构包。`allowWholeBundle` 按 action 配置，Whole 仅覆盖本域合格成员。KAI 把“核心必须保留”声明在**单个受害作业**上，并按组树挑选成员。Kubernetes v1.37 的 `single`／`all` 同样由受害组声明，但表达的是中断单位。`single` 允许成员单独被驱逐，单凭 `minCount` 无法得到 KAI 半可抢占的核心保护。[KAI 受害成员选择](https://github.com/kai-scheduler/KAI-Scheduler/blob/v0.19.1/pkg/scheduler/api/podgroup_info/eviction_info.go) · [Volcano 分包实现](../../pkg/scheduler/actions/utils/bundle.go) · [Kubernetes 组抢占](https://kubernetes.io/docs/concepts/scheduling-eviction/workload-aware-preemption/)
+
+##### 6.5.3 热备复用时，能否在指定超节点取回 8 卡
+
+沿用前文的单节点故障。恢复组可复用原超节点 S 内 31 个健康位置，还缺一个完整的 8 卡节点。S 中借用作业 A 有 5 个成员，B 有 4 个，两者最低运行规模都是 4。假设候选 Pod 各独占一个健康的 8 卡节点，恢复请求已进入相应的调度路径。
+
+| 机制 | 该场景下可以预期的行为 |
+| --- | --- |
+| kube-scheduler | 单 Pod 路径可以为替代 Pod 找节点。若使用 v1.37 原生组抢占，`single` 允许从 A 或 B 选单个合格成员，B 的 `minCount=4` 本身不能保护这 4 个成员。若 B 声明 `all`，选中 B 会连带整组 |
+| Volcano | 同队列用 `gangpreempt`，跨队列按份额用 `gangreclaim`。在上述健康状态下，A 的 1 个富余 Pod 可划入 Safe，B 的必要成员只能进入 Whole。若该 Safe 包已能补足 S 内缺口，调度器无需打破 B 的门槛 |
+| KAI | 若 A、B 都声明 `semi-preemptible`、`minMember: 4`，A 的 1 个弹性 Pod 可作为受害者，B 没有候选成员。还要通过同队列优先级或跨队列份额检查。若 A 可让出的节点全部在域外，且 S 内只剩受保护成员，本轮不能靠驱逐 B 补卡 |
+
+在 KAI 中，可将每个 32 Pod 亲和组建模为叶子 SubGroup，配置 `minMember: 32`，并用 `requiredTopologyLevel` 要求成员位于同一超节点层级。要回到**原超节点 S**，还需由已有成员的位置或节点选择条件限定 S。组内共域本身允许选择其他符合条件的超节点。[KAI 多层拓扑模型](https://github.com/kai-scheduler/KAI-Scheduler/blob/v0.19.1/docs/topology/multilevel.md) · [拓扑域过滤](https://github.com/kai-scheduler/KAI-Scheduler/blob/v0.19.1/pkg/scheduler/plugins/topology/job_filtering.go)
+
+KAI 的两个 action 用同一个 `JobSolver` 模拟驱逐和放置。放置过程逐层筛选候选节点集，失败后回滚。求解器只有在发起组满足 `IsGangSatisfied()` 且活跃使用的任务数确有增加时才返回成功，随后 action 提交 `Statement`。搜索受预算限制。Volcano 则逐域累加 Safe／Whole 包，在 `JobPipelined` 成立后提交。对两者而言，提交驱逐、替代 Pod 取得设备、训练恢复计算是三个独立的时间点。[KAI 求解器](https://github.com/kai-scheduler/KAI-Scheduler/blob/v0.19.1/pkg/scheduler/actions/common/solvers/job_solver.go) · [分组放置与回滚](https://github.com/kai-scheduler/KAI-Scheduler/blob/v0.19.1/pkg/scheduler/actions/common/allocate.go) · [回收失败时零驱逐的上游用例](https://github.com/kai-scheduler/KAI-Scheduler/blob/v0.19.1/pkg/scheduler/actions/integration_tests/reclaim/reclaim_topology_test.go)
+
+上述 8 卡示例比较的是调度策略。KAI v0.19.1 将 NVIDIA 和 AMD 的 GPU 扩展资源映射到内置 GPU 计量项。用于昇腾场景时，需要按实际 NPU 资源名验证节点适配和队列份额计量，再用故障恢复演练验证 98% 的可用度目标。[KAI 资源请求解析](https://github.com/kai-scheduler/KAI-Scheduler/blob/v0.19.1/pkg/scheduler/api/resource_info/resource_requirment.go)
 
 ## 第二部分：Gang 感知抢占的架构、实现与兼容性
 
@@ -903,6 +974,8 @@ groupSurplus[g]   = readySubJobs[g] - MinSubJobs[g]
 
 #### 3. 排序与插件过滤
 
+![受害者选择时序：action 按受害 Job 分包并排序，Session 调用统一驱逐插件，action 重建并重排获准的候选包](images/gang-aware-eviction/14-victim-filter-sequence.svg)
+
 两次排序依次比较包类型、Job／Queue 顺序、ROI 和稳定排序键。Safe 始终先于 Whole；同类包在 `gangpreempt` 中按逆向 `JobOrderFn`，在 `gangreclaim` 中按 `VictimQueueOrderFn` 排序。`ROI = localGain / globalCost` 仅计算目标请求的资源维度，各维 localGain 不超过目标需求。Safe 的 `GlobalRes` 为零，ROI 为正无穷。最后按 Job UID、首个任务 UID 等稳定排序。
 
 第一次排序确定插件输入顺序。`UnifiedEvictable` 调用已注册的回调，在 tier 内合并结果，非空时不再执行后续 tier；空结果可能被后续回调重新放行，详见 C15。过滤后，Whole 仅在全部成员获准时保留；Safe 可缩小为获准成员，并重算 LocalRes。随后对重建的包再次排序。
@@ -913,6 +986,8 @@ groupSurplus[g]   = readySubJobs[g] - MinSubJobs[g]
 
 ![图 8　候选超节点均有四张可用卡，节点间的分布决定两个 Worker 能否同时落位](images/gang-aware-eviction/08-domain-placement.svg)
 
+![域内模拟时序：按子组试放，在成功时保存操作链，随后清理临时状态。在失败时撤销已模拟的操作并返回 action 重试](images/gang-aware-eviction/15-domain-trial-sequence.svg)
+
 `BuildNominationPlanInDomain` 先用临时 `Statement` 将受害任务标记为 `Releasing`，再按工作表顺序模拟目标 SubJob。每个任务检查 Queue `Allocatable`、候选节点、PrePredicate 和抢占 Predicate，然后在满足 `Idle`／`FutureIdle` 条件的节点中评分并 `Pipeline`。子组须达到 `SubJobReady` 或 `SubJobPipelined`；累计达到 `JobPipelined` 后停止。
 
 模拟失败时撤销相关子组和操作链。成功时保存操作链、撤销临时状态，再由外层 `Statement` 恢复计划。`Commit` 逐项发起驱逐，缓存更新将 Pipeline 状态发布为 Pod 节点提名；外部错误记录到日志，不保证 API 操作原子性。`ApplySubJobNominations` 随后写入域提示，并标记 Job 缓存需要回写。 [后续缓存更新](../../pkg/scheduler/cache/cache.go)
@@ -920,6 +995,10 @@ groupSurplus[g]   = readySubJobs[g] - MinSubJobs[g]
 ![图 9　从会话内模拟、撤销及恢复计划，到提交驱逐和下一轮分配的时序](images/gang-aware-eviction/09-commit-sequence.svg)
 
 #### 5. 提名节点分配
+
+![跨周期提名时序：本轮关会话时分别回写 SubJob 拓扑域和 Pod 节点提名，下一轮 allocate 复核后分配、等待或回退](images/gang-aware-eviction/16-nomination-handoff-sequence.svg)
+
+提交驱逐后，`ApplySubJobNominations` 写入会话中的子组域并标记 Job 需要回写。关闭会话时，`JobUpdater` 将域提示同步到 SchedulerCache。目标 Pod 仍处于 Pipelined、带节点名且本次发生驱逐时，缓存按需发布 Pod 节点提名。下轮只有预计可用资源满足时继续 Pipeline，实际空闲资源足够且 Job 就绪后才提交分配。[会话回写](../../pkg/scheduler/framework/job_updater.go) · [提名生成](../../pkg/scheduler/api/job_info.go) · [分配路径](../../pkg/scheduler/actions/allocate/allocate.go)
 
 下一轮 `allocate` 优先处理带 `NominatedHyperNode` 的 Job。快速路径检查拓扑域、各 Pending 任务的域内 `NominatedNodeName`、Queue 和 Predicate。任一检查失败即清理提示，回退常规分配。域提示只保存在 SchedulerCache 内存中，重启后无法继续使用该域提示。
 
@@ -1066,6 +1145,8 @@ P0 优先补齐策略与兼容性；P1 提高调度成功率并控制受害规�
 | 回收范围 `reclaimScope` | 发起 Queue 与受害 Queue 关系 | 管理员指定允许回收的 Queue 子树或租户边界，份额超用不扩大权限 | 集群与 Queue 管理员配置，普通 Job 不能自行申请跨租户权限 |
 
 以上是建议字段，尚不是当前 API。有效影响上限取 `min(集群上限, 受害 Queue 上限, 受害 Job 上限, 受害 Pod 上限, 动作上限)`；未配置时继承上层，显式 `None` 不可放宽。`SurplusOnly` 应按同一受害 Job 的完整驱逐集合复核 Job、角色和子组门槛。当前 `allowWholeBundle=false` 只过滤包类型，不能替代该检查。
+
+第 6.5 节的 KAI `semi-preemptible` 提供了一个可复用的验收场景。同一队列内两个最低规模均为 4 的推理作业，分别运行 5 个和 4 个副本。两者都声明仅允许回收富余成员时，即使 action 允许 Whole，也只能从前者取 1 个。将借用方移到另一队列后，核心保护应继续生效，份额回收资格另行判断。
 
 跨队列回收须同时满足四项条件：管理员允许的 Queue 范围、受害 Queue 可回收、发起 Queue 有回收资格、份额及 guarantee／deserved 检查通过。任一项失败就排除候选。`ancestorReclaimLevel` 仅参与 `capacity` 份额判断，租户隔离应使用独立的 Queue 范围约束。同队列 `gangpreempt` 则保持严格的 Job 优先级条件。
 
