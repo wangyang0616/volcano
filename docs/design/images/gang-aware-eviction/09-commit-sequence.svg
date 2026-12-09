@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" role="img" aria-labelledby="title desc"><title id="title">模拟驱逐、提交计划与实际释放资源</title><desc id="desc">一次成功决策跨越会话内存、Kubernetes API 和后续分配周期。</desc>
+<defs>
+<marker id="a245cbb" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#245cbb"/></marker>
+<marker id="a142c49" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#142c49"/></marker>
+<marker id="a425e78" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#425e78"/></marker>
+<marker id="aa74f11" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#a74f11"/></marker>
+<marker id="a08765e" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#08765e"/></marker>
+<marker id="a634c9d" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#634c9d"/></marker>
+</defs>
+<rect x="0" y="0" width="1280" height="720" rx="0" fill="#ffffff" stroke="none" stroke-width="1.6"/>
+<path d="M49 32 l11 -5 l11 5 l-11 5 Z" fill="#ffffff" stroke="#245cbb" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M49 38 l11 -5 l11 5 l-11 5 Z" fill="#ffffff" stroke="#245cbb" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M49 44 l11 -5 l11 5 l-11 5 Z" fill="#ffffff" stroke="#245cbb" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="84" y="44" text-anchor="start" fill="#245cbb" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="17" font-weight="700">执行时序   /   Volcano Scheduler</text>
+<text x="1230" y="44" text-anchor="end" fill="#425e78" font-family="Menlo, Consolas, monospace" font-size="16" font-weight="400">09 / 10</text>
+<text x="48" y="106" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="41" font-weight="700">模拟驱逐、提交计划与实际释放资源</text>
+<text x="50" y="148" text-anchor="start" fill="#425e78" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="22" font-weight="400">一次成功决策跨越会话内存、Kubernetes API 和后续分配周期。</text>
+<path d="M48 173 L1232 173" fill="none" stroke="#cbd8e5" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="32" y="207" width="238" height="50" rx="7" fill="#e9f2ff" stroke="#245cbb" stroke-width="1.6"/>
+<text x="151" y="239" text-anchor="middle" fill="#245cbb" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="19" font-weight="700">Gang 动作</text>
+<path d="M151 263 L151 609" fill="none" stroke="#cbd8e5" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="6 5"/>
+<rect x="362" y="207" width="238" height="50" rx="7" fill="#e9f2ff" stroke="#245cbb" stroke-width="1.6"/>
+<text x="481" y="239" text-anchor="middle" fill="#245cbb" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="19" font-weight="700">Session / Statement</text>
+<path d="M481 263 L481 609" fill="none" stroke="#cbd8e5" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="6 5"/>
+<rect x="702" y="207" width="238" height="50" rx="7" fill="#e9f2ff" stroke="#245cbb" stroke-width="1.6"/>
+<text x="821" y="239" text-anchor="middle" fill="#245cbb" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="19" font-weight="700">缓存与 Kubernetes API</text>
+<path d="M821 263 L821 609" fill="none" stroke="#cbd8e5" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="6 5"/>
+<rect x="991" y="207" width="238" height="50" rx="7" fill="#e9f2ff" stroke="#245cbb" stroke-width="1.6"/>
+<text x="1110" y="239" text-anchor="middle" fill="#245cbb" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="19" font-weight="700">后续 allocate</text>
+<path d="M1110 263 L1110 609" fill="none" stroke="#cbd8e5" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="6 5"/>
+<path d="M151 309 L481 309" fill="none" stroke="#245cbb" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#a245cbb)"/>
+<text x="316.0" y="297" text-anchor="middle" fill="#245cbb" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="18" font-weight="700">模拟 Evict、Pipeline</text>
+<path d="M481 331 H535 V365 H484" fill="none" stroke="#245cbb" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#a245cbb)"/>
+<text x="555" y="354" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="19" font-weight="400">检查节点、子组与 Job 门槛</text>
+<path d="M481 416 L151 416" fill="none" stroke="#245cbb" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#a245cbb)"/>
+<text x="316.0" y="404" text-anchor="middle" fill="#245cbb" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="18" font-weight="700">保存可行计划，撤销模拟</text>
+<path d="M151 477 L481 477" fill="none" stroke="#245cbb" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#a245cbb)"/>
+<text x="316.0" y="465" text-anchor="middle" fill="#245cbb" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="18" font-weight="700">恢复操作，检查 JobPipelined</text>
+<path d="M481 526 L821 526" fill="none" stroke="#08765e" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#a08765e)"/>
+<text x="651.0" y="514" text-anchor="middle" fill="#08765e" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="18" font-weight="700">Commit 后逐项请求驱逐</text>
+<path d="M821 576 L1110 576" fill="none" stroke="#08765e" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#a08765e)"/>
+<text x="965.5" y="564" text-anchor="middle" fill="#08765e" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="18" font-weight="700">资源状态与节点提名</text>
+<text x="856" y="610" text-anchor="start" fill="#425e78" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="19" font-weight="400">allocate 复核拓扑与节点约束</text>
+<rect x="45" y="549" width="572" height="65" rx="8" fill="#fff0dc" stroke="none" stroke-width="1.6"/>
+<text x="63" y="575" text-anchor="start" fill="#a74f11" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="17" font-weight="700">失败分支</text>
+<text x="159" y="575" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="19" font-weight="400">模拟失败时撤销会话状态。</text>
+<text x="159" y="601" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="18" font-weight="400">外层提交条件未满足时执行 Discard。</text>
+<path d="M48 641 L1232 641" fill="none" stroke="#cbd8e5" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="49" y="666" width="5" height="24" rx="2" fill="#245cbb" stroke="none" stroke-width="1.6"/>
+<text x="68" y="685" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="20" font-weight="400">提交只表示调度器已发出请求。Pod 退出、资源实际释放和目标绑定分别发生，后续分配需要重新校验。</text>
+</svg>

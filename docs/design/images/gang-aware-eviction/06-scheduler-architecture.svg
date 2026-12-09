@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" role="img" aria-labelledby="title desc"><title id="title">Gang 抢占与回收如何共用一套计划生成流程？</title><desc id="desc">动作检查谁能发起、谁能被选中。在同一个调度会话内，两个动作共用拓扑搜索、分包、过滤和模拟。</desc>
+<defs>
+<marker id="a245cbb" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#245cbb"/></marker>
+<marker id="a142c49" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#142c49"/></marker>
+<marker id="a425e78" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#425e78"/></marker>
+<marker id="aa74f11" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#a74f11"/></marker>
+<marker id="a08765e" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#08765e"/></marker>
+<marker id="a634c9d" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#634c9d"/></marker>
+</defs>
+<rect x="0" y="0" width="1280" height="720" rx="0" fill="#ffffff" stroke="none" stroke-width="1.6"/>
+<path d="M49 32 l11 -5 l11 5 l-11 5 Z" fill="#ffffff" stroke="#245cbb" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M49 38 l11 -5 l11 5 l-11 5 Z" fill="#ffffff" stroke="#245cbb" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M49 44 l11 -5 l11 5 l-11 5 Z" fill="#ffffff" stroke="#245cbb" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="84" y="44" text-anchor="start" fill="#245cbb" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="17" font-weight="700">组件架构   /   Volcano Scheduler</text>
+<text x="1230" y="44" text-anchor="end" fill="#425e78" font-family="Menlo, Consolas, monospace" font-size="16" font-weight="400">06 / 10</text>
+<text x="48" y="106" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="41" font-weight="700">Gang 抢占与回收如何共用一套计划生成流程？</text>
+<text x="50" y="148" text-anchor="start" fill="#425e78" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="22" font-weight="400">动作检查谁能发起、谁能被选中。在同一个调度会话内，两个动作共用拓扑搜索、分包、过滤和模拟。</text>
+<path d="M48 173 L1232 173" fill="none" stroke="#cbd8e5" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="48" y="204" width="1184" height="325" rx="12" fill="#f3f7fb" stroke="#cbd8e5" stroke-width="1.6"/>
+<text x="68" y="239" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="23" font-weight="700">调度会话  /  Session</text>
+<rect x="70" y="270" width="229" height="76" rx="8" fill="#e9f2ff" stroke="#245cbb" stroke-width="1.6"/>
+<text x="184.5" y="308.0" text-anchor="middle" fill="#245cbb" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="22" font-weight="700">gangpreempt</text>
+<text x="184.5" y="335.0" text-anchor="middle" fill="#425e78" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="18" font-weight="400">同队列优先级</text>
+<rect x="70" y="382" width="229" height="76" rx="8" fill="#f0ebfa" stroke="#634c9d" stroke-width="1.6"/>
+<text x="184.5" y="420.0" text-anchor="middle" fill="#634c9d" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="22" font-weight="700">gangreclaim</text>
+<text x="184.5" y="447.0" text-anchor="middle" fill="#425e78" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="18" font-weight="400">跨队列份额</text>
+<path d="M300 308 H323 V362 H345" fill="none" stroke="#245cbb" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#a245cbb)"/>
+<path d="M300 420 H323 V362" fill="none" stroke="#634c9d" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="350" y="303" width="182" height="122" rx="8" fill="#ffffff" stroke="#cbd8e5" stroke-width="1.6"/>
+<text x="441.0" y="364.0" text-anchor="middle" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="23" font-weight="700">候选域</text>
+<text x="441.0" y="391.0" text-anchor="middle" fill="#425e78" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="18" font-weight="400">HyperNode</text>
+<path d="M537 363 L565 363" fill="none" stroke="#245cbb" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#a245cbb)"/>
+<rect x="571" y="303" width="202" height="122" rx="8" fill="#ffffff" stroke="#cbd8e5" stroke-width="1.6"/>
+<text x="672.0" y="364.0" text-anchor="middle" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="23" font-weight="700">受害 Job 分包</text>
+<text x="672.0" y="391.0" text-anchor="middle" fill="#425e78" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="18" font-weight="400">Safe / Whole</text>
+<path d="M778 363 L807 363" fill="none" stroke="#245cbb" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#a245cbb)"/>
+<rect x="812" y="303" width="180" height="122" rx="8" fill="#ffffff" stroke="#cbd8e5" stroke-width="1.6"/>
+<text x="902.0" y="364.0" text-anchor="middle" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="23" font-weight="700">插件过滤</text>
+<text x="902.0" y="391.0" text-anchor="middle" fill="#425e78" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="18" font-weight="400">UnifiedEvictable</text>
+<path d="M997 363 L1023 363" fill="none" stroke="#245cbb" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#a245cbb)"/>
+<rect x="1027" y="303" width="182" height="122" rx="8" fill="#e9f2ff" stroke="#245cbb" stroke-width="1.6"/>
+<text x="1118.0" y="364.0" text-anchor="middle" fill="#245cbb" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="23" font-weight="700">域内模拟</text>
+<text x="1118.0" y="391.0" text-anchor="middle" fill="#425e78" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="18" font-weight="400">Evict + Pipeline</text>
+<path d="M1116 427 V467 H437 V429" fill="none" stroke="#425e78" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="6 5" marker-end="url(#a425e78)"/>
+<rect x="581" y="477" width="502" height="32" rx="8" fill="#f3f7fb" stroke="none" stroke-width="1.6"/>
+<text x="780" y="500" text-anchor="middle" fill="#425e78" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="18" font-weight="400">模拟失败后追加任务包，或尝试下一候选域</text>
+<path d="M1175 426 V550" fill="none" stroke="#08765e" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#a08765e)"/>
+<rect x="48" y="554" width="1184" height="62" rx="9" fill="#e4f6ef" stroke="#08765e" stroke-width="1.6"/>
+<text x="68" y="594" text-anchor="start" fill="#08765e" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="24" font-weight="700">通过 JobPipelined 后提交</text>
+<text x="426" y="594" text-anchor="start" fill="#08765e" font-family="Menlo, Consolas, monospace" font-size="22" font-weight="700">Statement.Commit</text>
+<path d="M669 584 L730 584" fill="none" stroke="#08765e" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#a08765e)"/>
+<text x="757" y="592" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="22" font-weight="400">发起驱逐，后续 allocate 复核提名</text>
+<path d="M48 641 L1232 641" fill="none" stroke="#cbd8e5" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="49" y="666" width="5" height="24" rx="2" fill="#245cbb" stroke="none" stroke-width="1.6"/>
+<text x="68" y="685" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="20" font-weight="400">每个候选域独立收集受害者。仅在模拟计划满足发起作业的 Gang 条件后，调度器才向集群提交驱逐。</text>
+</svg>

@@ -1,0 +1,353 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1680" height="945" viewBox="0 0 1680 945" role="img" aria-labelledby="title desc">
+<title id="title">16,384 卡训练的两种恢复路径与低优先级作业的 Gang 感知驱逐</title>
+<desc id="desc">5,000 个节点按每柜 8 节点、每超节点 16 柜组织。一个 VCJob 有 2,048 个各申请 8 卡的 Pod，分为 64 个亲和组，每组 32 个 Pod，每组位于同一超节点。一个训练 Pod 所在节点故障，其他可替代资源被小任务占满。路径 A 重启整个 VCJob，重新放置 2,048 个 Pod，仅对资源缺口抢占。路径 B 保留其他 63 个组的资源并等待，只为故障组抢占。原域可复用 31 个位置时需补 1 个 8 卡位置，整组迁移时同一目标超节点须可容纳 32 个 Pod。在同队列低优先级候选中，实验 A 有 5 个就绪 Pod、最低需要 4 个，推理 B 的 4 个 Pod 均为必要成员。本例仅驱逐 A 的一个 8 卡富余 Pod，B 全部保留。训练作业模拟放置满足 Gang 提交条件后才提交驱逐。全部成员就绪后，训练运行时重建通信并恢复同步训练。</desc>
+<style>
+text { font-family: Arial, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; }
+path, polyline, line { stroke-linecap:round; stroke-linejoin:round; }
+</style>
+<defs>
+  <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto"><path d="M1 1 L9 5 L1 9 Z" fill="#647E96"/></marker>
+  <marker id="arrow-a" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M1 1 L9 5 L1 9 Z" fill="#215CC1"/></marker>
+  <marker id="arrow-b" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M1 1 L9 5 L1 9 Z" fill="#08715C"/></marker>
+  <pattern id="unavailable" width="8" height="8" patternUnits="userSpaceOnUse"><rect width="8" height="8" fill="#FDEAE6"/><path d="M0 8 L8 0" stroke="#F3C2B8" stroke-width="2"/></pattern>
+</defs>
+<rect x="0" y="0" width="1680" height="945" rx="0" fill="#F7F9FC" stroke="none" stroke-width="1.5"/>
+<g id="heading"><title>场景与标题</title>
+<path d="M42 29 l12 -5 l12 5 l-12 5 Z" fill="#EAF2FF" stroke="#215CC1" stroke-width="1.6"/>
+<path d="M42 24 l12 -5 l12 5 l-12 5 Z" fill="#D6E6FC" stroke="#215CC1" stroke-width="1.6"/>
+<path d="M42 19 l12 -5 l12 5 l-12 5 Z" fill="#FFFFFF" stroke="#215CC1" stroke-width="1.6"/>
+<text x="79" y="32" font-size="18" font-weight="700" text-anchor="start" fill="#215CC1">Volcano  /  昇腾 NPU 分布式训练</text>
+<text x="40" y="88" font-size="43" font-weight="700" text-anchor="start" fill="#142F49">16,384 卡训练故障后，哪些低优先级 Pod 可以驱逐？</text>
+</g>
+<g id="cluster" transform="translate(0,-16)"><title>物理拓扑：机柜、超节点与集群</title>
+<rect x="40" y="115" width="678" height="308" rx="15" fill="#FFFFFF" stroke="#CAD8E3" stroke-width="1.5"/>
+<text x="64" y="155" font-size="27" font-weight="700" text-anchor="start" fill="#142F49">5,000 节点集群的物理拓扑</text>
+<rect x="79" y="180" width="109" height="122" rx="8" fill="#EFF5FD" stroke="#90ACD0" stroke-width="1.8"/>
+<rect x="88" y="188.0" width="91" height="10" rx="2" fill="#FCFDFF" stroke="#6585AA" stroke-width="1"/>
+<circle cx="97" cy="193.0" r="2.3" fill="#08715C" stroke="none" stroke-width="1"/>
+<path d="M150 193.0 h19" fill="none" stroke="#819DBD" stroke-width="1.6"/>
+<rect x="88" y="201.4" width="91" height="10" rx="2" fill="#FCFDFF" stroke="#6585AA" stroke-width="1"/>
+<circle cx="97" cy="206.4" r="2.3" fill="#08715C" stroke="none" stroke-width="1"/>
+<path d="M150 206.4 h19" fill="none" stroke="#819DBD" stroke-width="1.6"/>
+<rect x="88" y="214.8" width="91" height="10" rx="2" fill="#FCFDFF" stroke="#6585AA" stroke-width="1"/>
+<circle cx="97" cy="219.8" r="2.3" fill="#08715C" stroke="none" stroke-width="1"/>
+<path d="M150 219.8 h19" fill="none" stroke="#819DBD" stroke-width="1.6"/>
+<rect x="88" y="228.2" width="91" height="10" rx="2" fill="#FCFDFF" stroke="#6585AA" stroke-width="1"/>
+<circle cx="97" cy="233.2" r="2.3" fill="#08715C" stroke="none" stroke-width="1"/>
+<path d="M150 233.2 h19" fill="none" stroke="#819DBD" stroke-width="1.6"/>
+<rect x="88" y="241.6" width="91" height="10" rx="2" fill="#FCFDFF" stroke="#6585AA" stroke-width="1"/>
+<circle cx="97" cy="246.6" r="2.3" fill="#08715C" stroke="none" stroke-width="1"/>
+<path d="M150 246.6 h19" fill="none" stroke="#819DBD" stroke-width="1.6"/>
+<rect x="88" y="255.0" width="91" height="10" rx="2" fill="#FCFDFF" stroke="#6585AA" stroke-width="1"/>
+<circle cx="97" cy="260.0" r="2.3" fill="#08715C" stroke="none" stroke-width="1"/>
+<path d="M150 260.0 h19" fill="none" stroke="#819DBD" stroke-width="1.6"/>
+<rect x="88" y="268.4" width="91" height="10" rx="2" fill="#FCFDFF" stroke="#6585AA" stroke-width="1"/>
+<circle cx="97" cy="273.4" r="2.3" fill="#08715C" stroke="none" stroke-width="1"/>
+<path d="M150 273.4 h19" fill="none" stroke="#819DBD" stroke-width="1.6"/>
+<rect x="88" y="281.8" width="91" height="10" rx="2" fill="#FCFDFF" stroke="#6585AA" stroke-width="1"/>
+<circle cx="97" cy="286.8" r="2.3" fill="#08715C" stroke="none" stroke-width="1"/>
+<path d="M150 286.8 h19" fill="none" stroke="#819DBD" stroke-width="1.6"/>
+<rect x="283" y="180" width="133" height="122" rx="8" fill="#F1F6FD" stroke="#90ACD0" stroke-width="1.8"/>
+<rect x="292" y="188" width="24" height="22" rx="3" fill="#FFFFFF" stroke="#527DAC" stroke-width="1.25"/>
+<path d="M297 193.5 h14" fill="none" stroke="#8EAACC" stroke-width="1.4"/>
+<path d="M297 198.5 h14" fill="none" stroke="#8EAACC" stroke-width="1.4"/>
+<path d="M297 203.5 h14" fill="none" stroke="#8EAACC" stroke-width="1.4"/>
+<rect x="322" y="188" width="24" height="22" rx="3" fill="#FFFFFF" stroke="#527DAC" stroke-width="1.25"/>
+<path d="M327 193.5 h14" fill="none" stroke="#8EAACC" stroke-width="1.4"/>
+<path d="M327 198.5 h14" fill="none" stroke="#8EAACC" stroke-width="1.4"/>
+<path d="M327 203.5 h14" fill="none" stroke="#8EAACC" stroke-width="1.4"/>
+<rect x="352" y="188" width="24" height="22" rx="3" fill="#FFFFFF" stroke="#527DAC" stroke-width="1.25"/>
+<path d="M357 193.5 h14" fill="none" stroke="#8EAACC" stroke-width="1.4"/>
+<path d="M357 198.5 h14" fill="none" stroke="#8EAACC" stroke-width="1.4"/>
+<path d="M357 203.5 h14" fill="none" stroke="#8EAACC" stroke-width="1.4"/>
+<rect x="382" y="188" width="24" height="22" rx="3" fill="#FFFFFF" stroke="#527DAC" stroke-width="1.25"/>
+<path d="M387 193.5 h14" fill="none" stroke="#8EAACC" stroke-width="1.4"/>
+<path d="M387 198.5 h14" fill="none" stroke="#8EAACC" stroke-width="1.4"/>
+<path d="M387 203.5 h14" fill="none" stroke="#8EAACC" stroke-width="1.4"/>
+<rect x="292" y="215" width="24" height="22" rx="3" fill="#FFFFFF" stroke="#527DAC" stroke-width="1.25"/>
+<path d="M297 220.5 h14" fill="none" stroke="#8EAACC" stroke-width="1.4"/>
+<path d="M297 225.5 h14" fill="none" stroke="#8EAACC" stroke-width="1.4"/>
+<path d="M297 230.5 h14" fill="none" stroke="#8EAACC" stroke-width="1.4"/>
+<rect x="322" y="215" width="24" height="22" rx="3" fill="#FFFFFF" stroke="#527DAC" stroke-width="1.25"/>
+<path d="M327 220.5 h14" fill="none" stroke="#8EAACC" stroke-width="1.4"/>
+<path d="M327 225.5 h14" fill="none" stroke="#8EAACC" stroke-width="1.4"/>
+<path d="M327 230.5 h14" fill="none" stroke="#8EAACC" stroke-width="1.4"/>
+<rect x="352" y="215" width="24" height="22" rx="3" fill="#FFFFFF" stroke="#527DAC" stroke-width="1.25"/>
+<path d="M357 220.5 h14" fill="none" stroke="#8EAACC" stroke-width="1.4"/>
+<path d="M357 225.5 h14" fill="none" stroke="#8EAACC" stroke-width="1.4"/>
+<path d="M357 230.5 h14" fill="none" stroke="#8EAACC" stroke-width="1.4"/>
+<rect x="382" y="215" width="24" height="22" rx="3" fill="#FFFFFF" stroke="#527DAC" stroke-width="1.25"/>
+<path d="M387 220.5 h14" fill="none" stroke="#8EAACC" stroke-width="1.4"/>
+<path d="M387 225.5 h14" fill="none" stroke="#8EAACC" stroke-width="1.4"/>
+<path d="M387 230.5 h14" fill="none" stroke="#8EAACC" stroke-width="1.4"/>
+<rect x="292" y="242" width="24" height="22" rx="3" fill="#FFFFFF" stroke="#527DAC" stroke-width="1.25"/>
+<path d="M297 247.5 h14" fill="none" stroke="#8EAACC" stroke-width="1.4"/>
+<path d="M297 252.5 h14" fill="none" stroke="#8EAACC" stroke-width="1.4"/>
+<path d="M297 257.5 h14" fill="none" stroke="#8EAACC" stroke-width="1.4"/>
+<rect x="322" y="242" width="24" height="22" rx="3" fill="#FFFFFF" stroke="#527DAC" stroke-width="1.25"/>
+<path d="M327 247.5 h14" fill="none" stroke="#8EAACC" stroke-width="1.4"/>
+<path d="M327 252.5 h14" fill="none" stroke="#8EAACC" stroke-width="1.4"/>
+<path d="M327 257.5 h14" fill="none" stroke="#8EAACC" stroke-width="1.4"/>
+<rect x="352" y="242" width="24" height="22" rx="3" fill="#FFFFFF" stroke="#527DAC" stroke-width="1.25"/>
+<path d="M357 247.5 h14" fill="none" stroke="#8EAACC" stroke-width="1.4"/>
+<path d="M357 252.5 h14" fill="none" stroke="#8EAACC" stroke-width="1.4"/>
+<path d="M357 257.5 h14" fill="none" stroke="#8EAACC" stroke-width="1.4"/>
+<rect x="382" y="242" width="24" height="22" rx="3" fill="#FFFFFF" stroke="#527DAC" stroke-width="1.25"/>
+<path d="M387 247.5 h14" fill="none" stroke="#8EAACC" stroke-width="1.4"/>
+<path d="M387 252.5 h14" fill="none" stroke="#8EAACC" stroke-width="1.4"/>
+<path d="M387 257.5 h14" fill="none" stroke="#8EAACC" stroke-width="1.4"/>
+<rect x="292" y="269" width="24" height="22" rx="3" fill="#FFFFFF" stroke="#527DAC" stroke-width="1.25"/>
+<path d="M297 274.5 h14" fill="none" stroke="#8EAACC" stroke-width="1.4"/>
+<path d="M297 279.5 h14" fill="none" stroke="#8EAACC" stroke-width="1.4"/>
+<path d="M297 284.5 h14" fill="none" stroke="#8EAACC" stroke-width="1.4"/>
+<rect x="322" y="269" width="24" height="22" rx="3" fill="#FFFFFF" stroke="#527DAC" stroke-width="1.25"/>
+<path d="M327 274.5 h14" fill="none" stroke="#8EAACC" stroke-width="1.4"/>
+<path d="M327 279.5 h14" fill="none" stroke="#8EAACC" stroke-width="1.4"/>
+<path d="M327 284.5 h14" fill="none" stroke="#8EAACC" stroke-width="1.4"/>
+<rect x="352" y="269" width="24" height="22" rx="3" fill="#FFFFFF" stroke="#527DAC" stroke-width="1.25"/>
+<path d="M357 274.5 h14" fill="none" stroke="#8EAACC" stroke-width="1.4"/>
+<path d="M357 279.5 h14" fill="none" stroke="#8EAACC" stroke-width="1.4"/>
+<path d="M357 284.5 h14" fill="none" stroke="#8EAACC" stroke-width="1.4"/>
+<rect x="382" y="269" width="24" height="22" rx="3" fill="#FFFFFF" stroke="#527DAC" stroke-width="1.25"/>
+<path d="M387 274.5 h14" fill="none" stroke="#8EAACC" stroke-width="1.4"/>
+<path d="M387 279.5 h14" fill="none" stroke="#8EAACC" stroke-width="1.4"/>
+<path d="M387 284.5 h14" fill="none" stroke="#8EAACC" stroke-width="1.4"/>
+<path d="M210 241 H255" fill="none" stroke="#647E96" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M431 241 H474" fill="none" stroke="#647E96" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M497.0 196 l5 -3 l5 3 v7 l-5 3 l-5 -3 Z" fill="#DCE9FC" stroke="#3D73CA" stroke-width="1.2"/>
+<path d="M511.5 196 l5 -3 l5 3 v7 l-5 3 l-5 -3 Z" fill="#DCE9FC" stroke="#3D73CA" stroke-width="1.2"/>
+<path d="M526.0 196 l5 -3 l5 3 v7 l-5 3 l-5 -3 Z" fill="#DCE9FC" stroke="#3D73CA" stroke-width="1.2"/>
+<path d="M540.5 196 l5 -3 l5 3 v7 l-5 3 l-5 -3 Z" fill="#DCE9FC" stroke="#3D73CA" stroke-width="1.2"/>
+<path d="M555.0 196 l5 -3 l5 3 v7 l-5 3 l-5 -3 Z" fill="#DCE9FC" stroke="#3D73CA" stroke-width="1.2"/>
+<path d="M569.5 196 l5 -3 l5 3 v7 l-5 3 l-5 -3 Z" fill="#DCE9FC" stroke="#3D73CA" stroke-width="1.2"/>
+<path d="M584.0 196 l5 -3 l5 3 v7 l-5 3 l-5 -3 Z" fill="#DCE9FC" stroke="#3D73CA" stroke-width="1.2"/>
+<path d="M598.5 196 l5 -3 l5 3 v7 l-5 3 l-5 -3 Z" fill="#DCE9FC" stroke="#3D73CA" stroke-width="1.2"/>
+<path d="M613.0 196 l5 -3 l5 3 v7 l-5 3 l-5 -3 Z" fill="#DCE9FC" stroke="#3D73CA" stroke-width="1.2"/>
+<path d="M627.5 196 l5 -3 l5 3 v7 l-5 3 l-5 -3 Z" fill="#DCE9FC" stroke="#3D73CA" stroke-width="1.2"/>
+<path d="M642.0 196 l5 -3 l5 3 v7 l-5 3 l-5 -3 Z" fill="#DCE9FC" stroke="#3D73CA" stroke-width="1.2"/>
+<path d="M656.5 196 l5 -3 l5 3 v7 l-5 3 l-5 -3 Z" fill="#DCE9FC" stroke="#3D73CA" stroke-width="1.2"/>
+<path d="M671.0 196 l5 -3 l5 3 v7 l-5 3 l-5 -3 Z" fill="#DCE9FC" stroke="#3D73CA" stroke-width="1.2"/>
+<path d="M497.0 220 l5 -3 l5 3 v7 l-5 3 l-5 -3 Z" fill="#DCE9FC" stroke="#3D73CA" stroke-width="1.2"/>
+<path d="M511.5 220 l5 -3 l5 3 v7 l-5 3 l-5 -3 Z" fill="#DCE9FC" stroke="#3D73CA" stroke-width="1.2"/>
+<path d="M526.0 220 l5 -3 l5 3 v7 l-5 3 l-5 -3 Z" fill="#DCE9FC" stroke="#3D73CA" stroke-width="1.2"/>
+<path d="M540.5 220 l5 -3 l5 3 v7 l-5 3 l-5 -3 Z" fill="#DCE9FC" stroke="#3D73CA" stroke-width="1.2"/>
+<path d="M555.0 220 l5 -3 l5 3 v7 l-5 3 l-5 -3 Z" fill="#DCE9FC" stroke="#3D73CA" stroke-width="1.2"/>
+<path d="M569.5 220 l5 -3 l5 3 v7 l-5 3 l-5 -3 Z" fill="#DCE9FC" stroke="#3D73CA" stroke-width="1.2"/>
+<path d="M584.0 220 l5 -3 l5 3 v7 l-5 3 l-5 -3 Z" fill="#DCE9FC" stroke="#3D73CA" stroke-width="1.2"/>
+<path d="M598.5 220 l5 -3 l5 3 v7 l-5 3 l-5 -3 Z" fill="#DCE9FC" stroke="#3D73CA" stroke-width="1.2"/>
+<path d="M613.0 220 l5 -3 l5 3 v7 l-5 3 l-5 -3 Z" fill="#DCE9FC" stroke="#3D73CA" stroke-width="1.2"/>
+<path d="M627.5 220 l5 -3 l5 3 v7 l-5 3 l-5 -3 Z" fill="#DCE9FC" stroke="#3D73CA" stroke-width="1.2"/>
+<path d="M642.0 220 l5 -3 l5 3 v7 l-5 3 l-5 -3 Z" fill="#DCE9FC" stroke="#3D73CA" stroke-width="1.2"/>
+<path d="M656.5 220 l5 -3 l5 3 v7 l-5 3 l-5 -3 Z" fill="#DCE9FC" stroke="#3D73CA" stroke-width="1.2"/>
+<path d="M671.0 220 l5 -3 l5 3 v7 l-5 3 l-5 -3 Z" fill="#DCE9FC" stroke="#3D73CA" stroke-width="1.2"/>
+<path d="M497.0 244 l5 -3 l5 3 v7 l-5 3 l-5 -3 Z" fill="#DCE9FC" stroke="#3D73CA" stroke-width="1.2"/>
+<path d="M511.5 244 l5 -3 l5 3 v7 l-5 3 l-5 -3 Z" fill="#DCE9FC" stroke="#3D73CA" stroke-width="1.2"/>
+<path d="M526.0 244 l5 -3 l5 3 v7 l-5 3 l-5 -3 Z" fill="#DCE9FC" stroke="#3D73CA" stroke-width="1.2"/>
+<path d="M540.5 244 l5 -3 l5 3 v7 l-5 3 l-5 -3 Z" fill="#DCE9FC" stroke="#3D73CA" stroke-width="1.2"/>
+<path d="M555.0 244 l5 -3 l5 3 v7 l-5 3 l-5 -3 Z" fill="#DCE9FC" stroke="#3D73CA" stroke-width="1.2"/>
+<path d="M569.5 244 l5 -3 l5 3 v7 l-5 3 l-5 -3 Z" fill="#DCE9FC" stroke="#3D73CA" stroke-width="1.2"/>
+<path d="M584.0 244 l5 -3 l5 3 v7 l-5 3 l-5 -3 Z" fill="#DCE9FC" stroke="#3D73CA" stroke-width="1.2"/>
+<path d="M598.5 244 l5 -3 l5 3 v7 l-5 3 l-5 -3 Z" fill="#DCE9FC" stroke="#3D73CA" stroke-width="1.2"/>
+<path d="M613.0 244 l5 -3 l5 3 v7 l-5 3 l-5 -3 Z" fill="#DCE9FC" stroke="#3D73CA" stroke-width="1.2"/>
+<path d="M627.5 244 l5 -3 l5 3 v7 l-5 3 l-5 -3 Z" fill="#DCE9FC" stroke="#3D73CA" stroke-width="1.2"/>
+<path d="M642.0 244 l5 -3 l5 3 v7 l-5 3 l-5 -3 Z" fill="#DCE9FC" stroke="#3D73CA" stroke-width="1.2"/>
+<path d="M656.5 244 l5 -3 l5 3 v7 l-5 3 l-5 -3 Z" fill="#DCE9FC" stroke="#3D73CA" stroke-width="1.2"/>
+<path d="M671.0 244 l5 -3 l5 3 v7 l-5 3 l-5 -3 Z" fill="#DCE9FC" stroke="#3D73CA" stroke-width="1.2"/>
+<rect x="498" y="269" width="30" height="17" rx="3" fill="#FFFFFF" stroke="#6D8298" stroke-width="1.4" stroke-dasharray="3 2"/>
+<text x="539" y="284" font-size="16" font-weight="600" text-anchor="start" fill="#425E73">另余 1 个机柜</text>
+<text x="134" y="333" font-size="21" font-weight="700" text-anchor="middle" fill="#142F49">1 个机柜</text>
+<text x="134" y="360" font-size="18" font-weight="400" text-anchor="middle" fill="#425E73">8 个节点</text>
+<text x="350" y="333" font-size="21" font-weight="700" text-anchor="middle" fill="#142F49">1 个超节点</text>
+<text x="350" y="360" font-size="18" font-weight="400" text-anchor="middle" fill="#425E73">16 柜 · 128 节点</text>
+<text x="590" y="333" font-size="21" font-weight="700" text-anchor="middle" fill="#142F49">39 个完整超节点</text>
+<text x="590" y="360" font-size="18" font-weight="400" text-anchor="middle" fill="#425E73">集群共 625 个机柜</text>
+<path d="M64 378 H694" fill="none" stroke="#CAD8E3" stroke-width="1.2"/>
+<text x="64" y="405" font-size="20" font-weight="600" text-anchor="start" fill="#215CC1">放置约束：同一亲和组的 Pod 必须位于同一超节点。</text>
+</g>
+<g id="incident" transform="translate(0,-16)"><title>训练故障：32 个 Pod 中 1 个失联，健康替代资源已满</title>
+<rect x="738" y="115" width="902" height="308" rx="15" fill="#FFFFFF" stroke="#CAD8E3" stroke-width="1.5"/>
+<text x="762" y="155" font-size="27" font-weight="700" text-anchor="start" fill="#142F49">故障现场</text>
+<text x="907" y="154" font-size="21" font-weight="600" text-anchor="start" fill="#425E73">1 个 VCJob  ·  2,048 个 Pod  ·  每 Pod 申请 8 卡</text>
+<path d="M762 172 H1616" fill="none" stroke="#CAD8E3" stroke-width="1.15"/>
+<text x="763" y="200" font-size="19" font-weight="700" text-anchor="start" fill="#215CC1">超节点 S 内的故障组</text>
+<rect x="764" y="214" width="24" height="18" rx="3" fill="#D7E7FD" stroke="#84A5D7" stroke-width="1.2"/>
+<circle cx="776" cy="223" r="2.2" fill="#3D73CA" stroke="none" stroke-width="1"/>
+<rect x="793" y="214" width="24" height="18" rx="3" fill="#D7E7FD" stroke="#84A5D7" stroke-width="1.2"/>
+<circle cx="805" cy="223" r="2.2" fill="#3D73CA" stroke="none" stroke-width="1"/>
+<rect x="822" y="214" width="24" height="18" rx="3" fill="#D7E7FD" stroke="#84A5D7" stroke-width="1.2"/>
+<circle cx="834" cy="223" r="2.2" fill="#3D73CA" stroke="none" stroke-width="1"/>
+<rect x="851" y="214" width="24" height="18" rx="3" fill="#D7E7FD" stroke="#84A5D7" stroke-width="1.2"/>
+<circle cx="863" cy="223" r="2.2" fill="#3D73CA" stroke="none" stroke-width="1"/>
+<rect x="880" y="214" width="24" height="18" rx="3" fill="#D7E7FD" stroke="#84A5D7" stroke-width="1.2"/>
+<circle cx="892" cy="223" r="2.2" fill="#3D73CA" stroke="none" stroke-width="1"/>
+<rect x="909" y="214" width="24" height="18" rx="3" fill="#D7E7FD" stroke="#84A5D7" stroke-width="1.2"/>
+<circle cx="921" cy="223" r="2.2" fill="#3D73CA" stroke="none" stroke-width="1"/>
+<rect x="938" y="214" width="24" height="18" rx="3" fill="#D7E7FD" stroke="#84A5D7" stroke-width="1.2"/>
+<circle cx="950" cy="223" r="2.2" fill="#3D73CA" stroke="none" stroke-width="1"/>
+<rect x="967" y="214" width="24" height="18" rx="3" fill="#D7E7FD" stroke="#84A5D7" stroke-width="1.2"/>
+<circle cx="979" cy="223" r="2.2" fill="#3D73CA" stroke="none" stroke-width="1"/>
+<rect x="764" y="238" width="24" height="18" rx="3" fill="#D7E7FD" stroke="#84A5D7" stroke-width="1.2"/>
+<circle cx="776" cy="247" r="2.2" fill="#3D73CA" stroke="none" stroke-width="1"/>
+<rect x="793" y="238" width="24" height="18" rx="3" fill="#D7E7FD" stroke="#84A5D7" stroke-width="1.2"/>
+<circle cx="805" cy="247" r="2.2" fill="#3D73CA" stroke="none" stroke-width="1"/>
+<rect x="822" y="238" width="24" height="18" rx="3" fill="#D7E7FD" stroke="#84A5D7" stroke-width="1.2"/>
+<circle cx="834" cy="247" r="2.2" fill="#3D73CA" stroke="none" stroke-width="1"/>
+<rect x="851" y="238" width="24" height="18" rx="3" fill="#D7E7FD" stroke="#84A5D7" stroke-width="1.2"/>
+<circle cx="863" cy="247" r="2.2" fill="#3D73CA" stroke="none" stroke-width="1"/>
+<rect x="880" y="238" width="24" height="18" rx="3" fill="#D7E7FD" stroke="#84A5D7" stroke-width="1.2"/>
+<circle cx="892" cy="247" r="2.2" fill="#3D73CA" stroke="none" stroke-width="1"/>
+<rect x="909" y="238" width="24" height="18" rx="3" fill="#D7E7FD" stroke="#84A5D7" stroke-width="1.2"/>
+<circle cx="921" cy="247" r="2.2" fill="#3D73CA" stroke="none" stroke-width="1"/>
+<rect x="938" y="238" width="24" height="18" rx="3" fill="#D7E7FD" stroke="#84A5D7" stroke-width="1.2"/>
+<circle cx="950" cy="247" r="2.2" fill="#3D73CA" stroke="none" stroke-width="1"/>
+<rect x="967" y="238" width="24" height="18" rx="3" fill="#D7E7FD" stroke="#84A5D7" stroke-width="1.2"/>
+<circle cx="979" cy="247" r="2.2" fill="#3D73CA" stroke="none" stroke-width="1"/>
+<rect x="764" y="262" width="24" height="18" rx="3" fill="#D7E7FD" stroke="#84A5D7" stroke-width="1.2"/>
+<circle cx="776" cy="271" r="2.2" fill="#3D73CA" stroke="none" stroke-width="1"/>
+<rect x="793" y="262" width="24" height="18" rx="3" fill="#D7E7FD" stroke="#84A5D7" stroke-width="1.2"/>
+<circle cx="805" cy="271" r="2.2" fill="#3D73CA" stroke="none" stroke-width="1"/>
+<rect x="822" y="262" width="24" height="18" rx="3" fill="#D7E7FD" stroke="#84A5D7" stroke-width="1.2"/>
+<circle cx="834" cy="271" r="2.2" fill="#3D73CA" stroke="none" stroke-width="1"/>
+<rect x="851" y="262" width="24" height="18" rx="3" fill="#D7E7FD" stroke="#84A5D7" stroke-width="1.2"/>
+<circle cx="863" cy="271" r="2.2" fill="#3D73CA" stroke="none" stroke-width="1"/>
+<rect x="880" y="262" width="24" height="18" rx="3" fill="#D7E7FD" stroke="#84A5D7" stroke-width="1.2"/>
+<circle cx="892" cy="271" r="2.2" fill="#3D73CA" stroke="none" stroke-width="1"/>
+<rect x="909" y="262" width="24" height="18" rx="3" fill="url(#unavailable)" stroke="#B73737" stroke-width="1.2"/>
+<path d="M916 266 l10 10 M926 266 l-10 10" fill="none" stroke="#B73737" stroke-width="2.6"/>
+<rect x="938" y="262" width="24" height="18" rx="3" fill="#D7E7FD" stroke="#84A5D7" stroke-width="1.2"/>
+<circle cx="950" cy="271" r="2.2" fill="#3D73CA" stroke="none" stroke-width="1"/>
+<rect x="967" y="262" width="24" height="18" rx="3" fill="#D7E7FD" stroke="#84A5D7" stroke-width="1.2"/>
+<circle cx="979" cy="271" r="2.2" fill="#3D73CA" stroke="none" stroke-width="1"/>
+<rect x="764" y="286" width="24" height="18" rx="3" fill="#D7E7FD" stroke="#84A5D7" stroke-width="1.2"/>
+<circle cx="776" cy="295" r="2.2" fill="#3D73CA" stroke="none" stroke-width="1"/>
+<rect x="793" y="286" width="24" height="18" rx="3" fill="#D7E7FD" stroke="#84A5D7" stroke-width="1.2"/>
+<circle cx="805" cy="295" r="2.2" fill="#3D73CA" stroke="none" stroke-width="1"/>
+<rect x="822" y="286" width="24" height="18" rx="3" fill="#D7E7FD" stroke="#84A5D7" stroke-width="1.2"/>
+<circle cx="834" cy="295" r="2.2" fill="#3D73CA" stroke="none" stroke-width="1"/>
+<rect x="851" y="286" width="24" height="18" rx="3" fill="#D7E7FD" stroke="#84A5D7" stroke-width="1.2"/>
+<circle cx="863" cy="295" r="2.2" fill="#3D73CA" stroke="none" stroke-width="1"/>
+<rect x="880" y="286" width="24" height="18" rx="3" fill="#D7E7FD" stroke="#84A5D7" stroke-width="1.2"/>
+<circle cx="892" cy="295" r="2.2" fill="#3D73CA" stroke="none" stroke-width="1"/>
+<rect x="909" y="286" width="24" height="18" rx="3" fill="#D7E7FD" stroke="#84A5D7" stroke-width="1.2"/>
+<circle cx="921" cy="295" r="2.2" fill="#3D73CA" stroke="none" stroke-width="1"/>
+<rect x="938" y="286" width="24" height="18" rx="3" fill="#D7E7FD" stroke="#84A5D7" stroke-width="1.2"/>
+<circle cx="950" cy="295" r="2.2" fill="#3D73CA" stroke="none" stroke-width="1"/>
+<rect x="967" y="286" width="24" height="18" rx="3" fill="#D7E7FD" stroke="#84A5D7" stroke-width="1.2"/>
+<circle cx="979" cy="295" r="2.2" fill="#3D73CA" stroke="none" stroke-width="1"/>
+<text x="764" y="331" font-size="16" font-weight="400" text-anchor="start" fill="#425E73">每格 1 个 Pod，共 32 个</text>
+<path d="M1010 204 V334" fill="none" stroke="#CAD8E3" stroke-width="1.2"/>
+<text x="1030" y="230" font-size="24" font-weight="700" text-anchor="start" fill="#B73737">1 个节点故障</text>
+<text x="1030" y="263" font-size="19" font-weight="400" text-anchor="start" fill="#142F49">组内 1 个 Pod 失联，</text>
+<text x="1030" y="293" font-size="19" font-weight="400" text-anchor="start" fill="#142F49">其余 31 个 Pod 健康。</text>
+<text x="1281" y="200" font-size="19" font-weight="700" text-anchor="start" fill="#8A5018">健康替代节点已被小任务占满</text>
+<rect x="1282" y="215" width="99" height="27" rx="4" fill="#FFF2D8" stroke="#8A5018" stroke-width="1"/>
+<text x="1331.5" y="234" font-size="15" font-weight="600" text-anchor="middle" fill="#8A5018">实验 A</text>
+<rect x="1389" y="215" width="108" height="27" rx="4" fill="#F2EEFA" stroke="#62489C" stroke-width="1"/>
+<text x="1443.0" y="234" font-size="15" font-weight="600" text-anchor="middle" fill="#62489C">推理 B</text>
+<rect x="1505" y="215" width="110" height="27" rx="4" fill="#E7F5EF" stroke="#08715C" stroke-width="1"/>
+<text x="1560.0" y="234" font-size="15" font-weight="600" text-anchor="middle" fill="#08715C">验证 C</text>
+<rect x="1282" y="251" width="139" height="27" rx="4" fill="#F2EEFA" stroke="#62489C" stroke-width="1"/>
+<text x="1351.5" y="270" font-size="15" font-weight="600" text-anchor="middle" fill="#62489C">推理 D</text>
+<rect x="1429" y="251" width="90" height="27" rx="4" fill="#E7F5EF" stroke="#08715C" stroke-width="1"/>
+<text x="1474.0" y="270" font-size="15" font-weight="600" text-anchor="middle" fill="#08715C">验证 E</text>
+<rect x="1527" y="251" width="88" height="27" rx="4" fill="#FFF2D8" stroke="#8A5018" stroke-width="1"/>
+<text x="1571.0" y="270" font-size="15" font-weight="600" text-anchor="middle" fill="#8A5018">实验 F</text>
+<text x="1282" y="315" font-size="17" font-weight="400" text-anchor="start" fill="#425E73">缺少可直接容纳 8 卡 Pod 的节点。</text>
+<path d="M762 349 H1616" fill="none" stroke="#CAD8E3" stroke-width="1.2"/>
+<text x="762" y="379" font-size="21" font-weight="600" text-anchor="start" fill="#142F49">64 组 × 32 Pod/组 × 8 卡/Pod = 16,384 卡（2¹⁴）</text>
+<text x="762" y="406" font-size="18" font-weight="400" text-anchor="start" fill="#425E73">一个亲和组缺少一名成员，整个 VCJob 的同步训练暂停。</text>
+</g>
+<g id="fork"><title>同一故障的两种恢复范围</title>
+<path d="M1186 407 V422" fill="none" stroke="#647E96" stroke-width="2.3"/>
+<path d="M1186 422 H434 V439" fill="none" stroke="#215CC1" stroke-width="2.3" marker-end="url(#arrow-a)"/>
+<path d="M1186 422 H1248 V439" fill="none" stroke="#08715C" stroke-width="2.3" marker-end="url(#arrow-b)"/>
+</g>
+<g id="whole-job"><title>重启整个 VCJob</title>
+<rect x="40" y="443" width="790" height="121" rx="12" fill="#FFFFFF" stroke="#CAD8E3" stroke-width="1.35"/>
+<rect x="64" y="455" width="84" height="29" rx="14.5" fill="#EAF2FF" stroke="none" stroke-width="1.35"/>
+<text x="106.0" y="475.45" font-size="17" font-weight="700" text-anchor="middle" fill="#215CC1">路径 A</text>
+<text x="164" y="481" font-size="27" font-weight="700" text-anchor="start" fill="#142F49">重启整个 VCJob</text>
+<text x="64" y="518" font-size="19" font-weight="400" text-anchor="start" fill="#142F49">控制器释放原有训练 Pod，调度器为全部 2,048 个 Pod 重新选址。</text>
+<text x="64" y="547" font-size="18" font-weight="400" text-anchor="start" fill="#425E73">重新放置 16,384 卡，优先复用健康节点，只对各组的资源缺口抢占。</text>
+</g>
+<g id="affected-group"><title>只恢复故障亲和组</title>
+<rect x="850" y="443" width="790" height="121" rx="12" fill="#FFFFFF" stroke="#CAD8E3" stroke-width="1.35"/>
+<rect x="874" y="455" width="84" height="29" rx="14.5" fill="#E7F5EF" stroke="none" stroke-width="1.35"/>
+<text x="916.0" y="475.45" font-size="17" font-weight="700" text-anchor="middle" fill="#08715C">路径 B</text>
+<text x="974" y="481" font-size="27" font-weight="700" text-anchor="start" fill="#142F49">只恢复故障亲和组</text>
+<text x="874" y="518" font-size="19" font-weight="400" text-anchor="start" fill="#142F49">其余 63 组保留资源并等待。原域可复用 31 个位置时，只需补 1 个 8 卡 Pod。</text>
+<text x="874" y="547" font-size="18" font-weight="400" text-anchor="start" fill="#425E73">迁组须在同一超节点放下 32 个 Pod（256 卡）。局部恢复需训练运行时支持。</text>
+</g>
+<g id="join"><title>两种恢复路径都按受害作业的 Gang 约束选择候选 Pod</title>
+<path d="M434 564 V580 H840" fill="none" stroke="#215CC1" stroke-width="2.4"/>
+<path d="M1248 564 V580 H840" fill="none" stroke="#08715C" stroke-width="2.4"/>
+<path d="M840 580 V598" fill="none" stroke="#647E96" stroke-width="2.4" marker-end="url(#arrow)"/>
+</g>
+<g id="victim-selection"><title>gangpreempt 在同队列低优先级作业中优先选择富余成员</title>
+<rect x="40" y="602" width="1600" height="247" rx="13" fill="#FFFFFF" stroke="#B7A9D1" stroke-width="1.6"/>
+<text x="64" y="639" font-size="27" font-weight="700" text-anchor="start" fill="#142F49">按受害作业的 Gang 约束选择要驱逐的 Pod</text>
+<rect x="1274" y="615" width="340" height="30" rx="15.0" fill="#F2EEFA" stroke="none" stroke-width="1.35"/>
+<text x="1444.0" y="635.95" font-size="17" font-weight="700" text-anchor="middle" fill="#62489C">gangpreempt  ·  同队列优先级抢占</text>
+<text x="65" y="670" font-size="17" font-weight="600" text-anchor="start" fill="#425E73">同队列低优先级作业</text>
+<text x="322" y="670" font-size="17" font-weight="600" text-anchor="start" fill="#425E73">就绪 / 最低</text>
+<text x="490" y="670" font-size="17" font-weight="600" text-anchor="start" fill="#425E73">候选 Pod（每个独占 8 卡节点）</text>
+<text x="800" y="670" font-size="17" font-weight="600" text-anchor="start" fill="#425E73">选择结果</text>
+<g id="experiment-a"><title>实验 A</title>
+<rect x="65" y="680" width="988" height="42" rx="6" fill="#F7F9FC" stroke="none" stroke-width="1.35"/>
+<text x="80" y="708" font-size="21" font-weight="700" text-anchor="start" fill="#142F49">实验 A</text>
+<text x="325" y="708" font-size="21" font-weight="700" text-anchor="start" fill="#142F49">5 / 4</text>
+<rect x="492" y="688" width="35" height="25" rx="4" fill="#E7F5EF" stroke="#08715C" stroke-width="1.4"/>
+<path d="M502 701 l5 5 l10 -11" fill="none" stroke="#08715C" stroke-width="2.1"/>
+<rect x="541" y="688" width="35" height="25" rx="4" fill="#E7F5EF" stroke="#08715C" stroke-width="1.4"/>
+<path d="M551 701 l5 5 l10 -11" fill="none" stroke="#08715C" stroke-width="2.1"/>
+<rect x="590" y="688" width="35" height="25" rx="4" fill="#E7F5EF" stroke="#08715C" stroke-width="1.4"/>
+<path d="M600 701 l5 5 l10 -11" fill="none" stroke="#08715C" stroke-width="2.1"/>
+<rect x="639" y="688" width="35" height="25" rx="4" fill="#E7F5EF" stroke="#08715C" stroke-width="1.4"/>
+<path d="M649 701 l5 5 l10 -11" fill="none" stroke="#08715C" stroke-width="2.1"/>
+<rect x="688" y="688" width="35" height="25" rx="4" fill="#FFF0DA" stroke="#8B440D" stroke-width="1.4"/>
+<path d="M700 695 l11 11 M711 695 l-11 11" fill="none" stroke="#8B440D" stroke-width="2.5"/>
+<text x="800" y="708" font-size="20" font-weight="700" text-anchor="start" fill="#8B440D">选中 1 个富余 Pod</text>
+</g>
+<g id="inference-b"><title>推理 B</title>
+<rect x="65" y="728" width="988" height="42" rx="6" fill="#F7F9FC" stroke="none" stroke-width="1.35"/>
+<text x="80" y="756" font-size="21" font-weight="700" text-anchor="start" fill="#142F49">推理 B</text>
+<text x="325" y="756" font-size="21" font-weight="700" text-anchor="start" fill="#142F49">4 / 4</text>
+<rect x="492" y="736" width="35" height="25" rx="4" fill="#E7F5EF" stroke="#08715C" stroke-width="1.4"/>
+<path d="M502 749 l5 5 l10 -11" fill="none" stroke="#08715C" stroke-width="2.1"/>
+<rect x="541" y="736" width="35" height="25" rx="4" fill="#E7F5EF" stroke="#08715C" stroke-width="1.4"/>
+<path d="M551 749 l5 5 l10 -11" fill="none" stroke="#08715C" stroke-width="2.1"/>
+<rect x="590" y="736" width="35" height="25" rx="4" fill="#E7F5EF" stroke="#08715C" stroke-width="1.4"/>
+<path d="M600 749 l5 5 l10 -11" fill="none" stroke="#08715C" stroke-width="2.1"/>
+<rect x="639" y="736" width="35" height="25" rx="4" fill="#E7F5EF" stroke="#08715C" stroke-width="1.4"/>
+<path d="M649 749 l5 5 l10 -11" fill="none" stroke="#08715C" stroke-width="2.1"/>
+<text x="800" y="756" font-size="20" font-weight="700" text-anchor="start" fill="#08715C">4 个全部保留</text>
+</g>
+<g id="commit"><title>模拟可行且发起作业达到 Gang 提交门槛才提交驱逐</title>
+<rect x="1074" y="653" width="540" height="117" rx="9" fill="#F6F3FB" stroke="#D8CEE7" stroke-width="1.35"/>
+<text x="1092" y="680" font-size="20" font-weight="700" text-anchor="start" fill="#62489C">例：超节点 S 缺 1 个 8 卡位置</text>
+<text x="1092" y="709" font-size="18" font-weight="400" text-anchor="start" fill="#142F49">模拟移除 A 的 1 个 Pod，验证训练 Pod 能放入 S。</text>
+<text x="1092" y="741" font-size="18" font-weight="700" text-anchor="start" fill="#62489C">训练作业达到 Gang 提交门槛，才提交这 1 次驱逐。</text>
+</g>
+<path d="M65 784 H1614" fill="none" stroke="#CAD8E3" stroke-width="1"/>
+<text x="65" y="810" font-size="19" font-weight="700" text-anchor="start" fill="#62489C">Safe Bundle 优先</text>
+<text x="257" y="810" font-size="18" font-weight="400" text-anchor="start" fill="#142F49">检查受害作业、角色和子组门槛。本例驱逐后，A 仍有 4 个 Pod，B 仍有 4 个。</text>
+<text x="65" y="837" font-size="17" font-weight="400" text-anchor="start" fill="#425E73">Safe 候选仍无法满足放置且 allowWholeBundle=true 时，才尝试 Whole Bundle，受害作业可能跌破 Gang 门槛。模拟失败则撤销方案。</text>
+</g>
+<g id="resume"><title>受害 Pod 退出释放资源后，训练 Pod 就绪并恢复同步训练</title>
+<path d="M840 849 V863" fill="none" stroke="#647E96" stroke-width="2.3" marker-end="url(#arrow)"/>
+<g transform="translate(0,19)">
+<rect x="40" y="848" width="1600" height="72" rx="12" fill="#142F49" stroke="none" stroke-width="1.5"/>
+<circle cx="83" cy="884" r="19" fill="#D4F1E3" stroke="none" stroke-width="1"/>
+<path d="M75 884 l6 6 l11 -13" fill="none" stroke="#08715C" stroke-width="3"/>
+<text x="119" y="894" font-size="27" font-weight="700" text-anchor="start" fill="#FFFFFF">恢复同步训练</text>
+<path d="M315 867 V901" fill="none" stroke="#678198" stroke-width="1.5"/>
+<text x="337" y="892" font-size="19" font-weight="600" text-anchor="start" fill="#FFFFFF">受害 Pod 退出，训练 Pod 就绪</text>
+<path d="M613 884 h31" fill="none" stroke="#A3C2D9" stroke-width="2.4"/>
+<path d="M637 879 l8 5 l-8 5" fill="none" stroke="#A3C2D9" stroke-width="2.4"/>
+<text x="666" y="892" font-size="22" font-weight="600" text-anchor="start" fill="#FFFFFF">训练运行时重建通信</text>
+<path d="M918 884 h36" fill="none" stroke="#A3C2D9" stroke-width="2.4"/>
+<path d="M947 879 l8 5 l-8 5" fill="none" stroke="#A3C2D9" stroke-width="2.4"/>
+<text x="977" y="892" font-size="22" font-weight="600" text-anchor="start" fill="#FFFFFF">各亲和组重新协同执行同一个 VCJob</text>
+</g>
+</g>
+</svg>

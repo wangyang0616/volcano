@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" role="img" aria-labelledby="title desc"><title id="title">万卡训练发生故障时，热备从哪个超节点收回？</title><desc id="desc">场景目标为 98% 训练可用度，平台预留约 30% 热备，平时由可中断的小任务借用。</desc>
+<defs>
+<marker id="a245cbb" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#245cbb"/></marker>
+<marker id="a142c49" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#142c49"/></marker>
+<marker id="a425e78" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#425e78"/></marker>
+<marker id="aa74f11" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#a74f11"/></marker>
+<marker id="a08765e" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#08765e"/></marker>
+<marker id="a634c9d" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#634c9d"/></marker>
+</defs>
+<rect x="0" y="0" width="1280" height="720" rx="0" fill="#ffffff" stroke="none" stroke-width="1.6"/>
+<path d="M49 32 l11 -5 l11 5 l-11 5 Z" fill="#ffffff" stroke="#245cbb" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M49 38 l11 -5 l11 5 l-11 5 Z" fill="#ffffff" stroke="#245cbb" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M49 44 l11 -5 l11 5 l-11 5 Z" fill="#ffffff" stroke="#245cbb" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="84" y="44" text-anchor="start" fill="#245cbb" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="17" font-weight="700">业务场景   /   昇腾 NPU 热备</text>
+<text x="1230" y="44" text-anchor="end" fill="#425e78" font-family="Menlo, Consolas, monospace" font-size="16" font-weight="400">01 / 10</text>
+<text x="48" y="106" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="41" font-weight="700">万卡训练发生故障时，热备从哪个超节点收回？</text>
+<text x="50" y="148" text-anchor="start" fill="#425e78" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="22" font-weight="400">场景目标为 98% 训练可用度，平台预留约 30% 热备，平时由可中断的小任务借用。</text>
+<path d="M48 173 L1232 173" fill="none" stroke="#cbd8e5" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="48" y="207" width="307" height="389" rx="8" fill="#f3f7fb" stroke="#cbd8e5" stroke-width="1.6"/>
+<text x="71" y="250" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="27" font-weight="700">故障恢复请求</text>
+<rect x="73" y="277" width="49" height="49" rx="7" fill="#fff0dc" stroke="#a74f11" stroke-width="1.6"/>
+<path d="M81 272 L81 277" fill="none" stroke="#a74f11" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M81 326 L81 331" fill="none" stroke="#a74f11" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M96 272 L96 277" fill="none" stroke="#a74f11" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M96 326 L96 331" fill="none" stroke="#a74f11" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M111 272 L111 277" fill="none" stroke="#a74f11" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M111 326 L111 331" fill="none" stroke="#a74f11" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M98 284 l-9 15 h8 l-5 15 15 -20 h-9 l4 -10" fill="#a74f11" stroke="#a74f11" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="136" y="309" text-anchor="start" fill="#a74f11" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700">训练节点故障</text>
+<path d="M71 354 L330 354" fill="none" stroke="#cbd8e5" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="71" y="397" text-anchor="start" fill="#425e78" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="20" font-weight="400">本次需要补齐</text>
+<text x="71" y="448" text-anchor="start" fill="#245cbb" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="34" font-weight="700">4 个 Worker</text>
+<text x="71" y="505" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="400">替代卡必须健康，</text>
+<text x="71" y="537" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="400">并位于通信域 A。</text>
+<path d="M355 393 L402 393" fill="none" stroke="#245cbb" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#a245cbb)"/>
+<rect x="413" y="207" width="818" height="249" rx="12" fill="#e9f2ff" stroke="#245cbb" stroke-width="1.6"/>
+<text x="439" y="246" text-anchor="start" fill="#245cbb" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="27" font-weight="700">超节点 A</text>
+<text x="575" y="246" text-anchor="start" fill="#425e78" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="20" font-weight="400">恢复请求指定的通信域</text>
+<rect x="438" y="270" width="365" height="157" rx="8" fill="#ffffff" stroke="#cbd8e5" stroke-width="1.6"/>
+<text x="455" y="305" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="22" font-weight="700">借用作业 A1</text>
+<path d="M500.1 360.0 L481.0 371.0 L461.9 360.0 L461.9 338.0 L481.0 327.0 L500.1 338.0 Z" fill="#fff0dc" stroke="#a74f11" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M469.56 343.9664 l11.440000000000001 -5.720000000000001 l11.440000000000001 5.720000000000001 v11.440000000000001 l-11.440000000000001 5.720000000000001 l-11.440000000000001 -5.720000000000001 Z M469.56 343.9664 l11.440000000000001 5.948800000000001 l11.440000000000001 -5.948800000000001 M481 349.9152 v10.9824" fill="none" stroke="#a74f11" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M566.1 360.0 L547.0 371.0 L527.9 360.0 L527.9 338.0 L547.0 327.0 L566.1 338.0 Z" fill="#fff0dc" stroke="#a74f11" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M535.56 343.9664 l11.440000000000001 -5.720000000000001 l11.440000000000001 5.720000000000001 v11.440000000000001 l-11.440000000000001 5.720000000000001 l-11.440000000000001 -5.720000000000001 Z M535.56 343.9664 l11.440000000000001 5.948800000000001 l11.440000000000001 -5.948800000000001 M547 349.9152 v10.9824" fill="none" stroke="#a74f11" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M632.1 360.0 L613.0 371.0 L593.9 360.0 L593.9 338.0 L613.0 327.0 L632.1 338.0 Z" fill="#fff0dc" stroke="#a74f11" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M601.56 343.9664 l11.440000000000001 -5.720000000000001 l11.440000000000001 5.720000000000001 v11.440000000000001 l-11.440000000000001 5.720000000000001 l-11.440000000000001 -5.720000000000001 Z M601.56 343.9664 l11.440000000000001 5.948800000000001 l11.440000000000001 -5.948800000000001 M613 349.9152 v10.9824" fill="none" stroke="#a74f11" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M698.1 360.0 L679.0 371.0 L659.9 360.0 L659.9 338.0 L679.0 327.0 L698.1 338.0 Z" fill="#fff0dc" stroke="#a74f11" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M667.56 343.9664 l11.440000000000001 -5.720000000000001 l11.440000000000001 5.720000000000001 v11.440000000000001 l-11.440000000000001 5.720000000000001 l-11.440000000000001 -5.720000000000001 Z M667.56 343.9664 l11.440000000000001 5.948800000000001 l11.440000000000001 -5.948800000000001 M679 349.9152 v10.9824" fill="none" stroke="#a74f11" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="456" y="402" text-anchor="start" fill="#a74f11" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="18" font-weight="400">4 个必要成员，可按策略中断</text>
+<rect x="826" y="270" width="365" height="157" rx="8" fill="#ffffff" stroke="#cbd8e5" stroke-width="1.6"/>
+<text x="843" y="305" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="22" font-weight="700">借用作业 A2</text>
+<path d="M888.1 360.0 L869.0 371.0 L849.9 360.0 L849.9 338.0 L869.0 327.0 L888.1 338.0 Z" fill="#e4f6ef" stroke="#08765e" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M857.56 343.9664 l11.440000000000001 -5.720000000000001 l11.440000000000001 5.720000000000001 v11.440000000000001 l-11.440000000000001 5.720000000000001 l-11.440000000000001 -5.720000000000001 Z M857.56 343.9664 l11.440000000000001 5.948800000000001 l11.440000000000001 -5.948800000000001 M869 349.9152 v10.9824" fill="none" stroke="#08765e" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M954.1 360.0 L935.0 371.0 L915.9 360.0 L915.9 338.0 L935.0 327.0 L954.1 338.0 Z" fill="#e4f6ef" stroke="#08765e" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M923.56 343.9664 l11.440000000000001 -5.720000000000001 l11.440000000000001 5.720000000000001 v11.440000000000001 l-11.440000000000001 5.720000000000001 l-11.440000000000001 -5.720000000000001 Z M923.56 343.9664 l11.440000000000001 5.948800000000001 l11.440000000000001 -5.948800000000001 M935 349.9152 v10.9824" fill="none" stroke="#08765e" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1020.1 360.0 L1001.0 371.0 L981.9 360.0 L981.9 338.0 L1001.0 327.0 L1020.1 338.0 Z" fill="#e4f6ef" stroke="#08765e" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M989.56 343.9664 l11.440000000000001 -5.720000000000001 l11.440000000000001 5.720000000000001 v11.440000000000001 l-11.440000000000001 5.720000000000001 l-11.440000000000001 -5.720000000000001 Z M989.56 343.9664 l11.440000000000001 5.948800000000001 l11.440000000000001 -5.948800000000001 M1001 349.9152 v10.9824" fill="none" stroke="#08765e" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1086.1 360.0 L1067.0 371.0 L1047.9 360.0 L1047.9 338.0 L1067.0 327.0 L1086.1 338.0 Z" fill="#e4f6ef" stroke="#08765e" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1055.56 343.9664 l11.440000000000001 -5.720000000000001 l11.440000000000001 5.720000000000001 v11.440000000000001 l-11.440000000000001 5.720000000000001 l-11.440000000000001 -5.720000000000001 Z M1055.56 343.9664 l11.440000000000001 5.948800000000001 l11.440000000000001 -5.948800000000001 M1067 349.9152 v10.9824" fill="none" stroke="#08765e" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="844" y="402" text-anchor="start" fill="#08765e" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="18" font-weight="400">4 个必要成员，示例中继续训练</text>
+<rect x="413" y="479" width="818" height="117" rx="12" fill="#f3f7fb" stroke="#cbd8e5" stroke-width="1.6" stroke-dasharray="7 5"/>
+<text x="439" y="525" text-anchor="start" fill="#425e78" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="26" font-weight="700">超节点 B</text>
+<text x="439" y="562" text-anchor="start" fill="#425e78" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="400">域内有空闲卡，但位置不满足本次恢复请求。</text>
+<path d="M1030.6 544.0 L1015.0 553.0 L999.4 544.0 L999.4 526.0 L1015.0 517.0 L1030.6 526.0 Z" fill="#ffffff" stroke="#425e78" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1005.64 530.8816 l9.36 -4.68 l9.36 4.68 v9.36 l-9.36 4.68 l-9.36 -4.68 Z M1005.64 530.8816 l9.36 4.8671999999999995 l9.36 -4.8671999999999995 M1015 535.7488 v8.9856" fill="none" stroke="#425e78" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1078.6 544.0 L1063.0 553.0 L1047.4 544.0 L1047.4 526.0 L1063.0 517.0 L1078.6 526.0 Z" fill="#ffffff" stroke="#425e78" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1053.64 530.8816 l9.36 -4.68 l9.36 4.68 v9.36 l-9.36 4.68 l-9.36 -4.68 Z M1053.64 530.8816 l9.36 4.8671999999999995 l9.36 -4.8671999999999995 M1063 535.7488 v8.9856" fill="none" stroke="#425e78" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1126.6 544.0 L1111.0 553.0 L1095.4 544.0 L1095.4 526.0 L1111.0 517.0 L1126.6 526.0 Z" fill="#ffffff" stroke="#425e78" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1101.64 530.8816 l9.36 -4.68 l9.36 4.68 v9.36 l-9.36 4.68 l-9.36 -4.68 Z M1101.64 530.8816 l9.36 4.8671999999999995 l9.36 -4.8671999999999995 M1111 535.7488 v8.9856" fill="none" stroke="#425e78" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1174.6 544.0 L1159.0 553.0 L1143.4 544.0 L1143.4 526.0 L1159.0 517.0 L1174.6 526.0 Z" fill="#ffffff" stroke="#425e78" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1149.64 530.8816 l9.36 -4.68 l9.36 4.68 v9.36 l-9.36 4.68 l-9.36 -4.68 Z M1149.64 530.8816 l9.36 4.8671999999999995 l9.36 -4.8671999999999995 M1159 535.7488 v8.9856" fill="none" stroke="#425e78" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M48 641 L1232 641" fill="none" stroke="#cbd8e5" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="49" y="666" width="5" height="24" rx="2" fill="#245cbb" stroke="none" stroke-width="1.6"/>
+<text x="68" y="685" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="20" font-weight="400">示例取回 A1 的 4 个资源位。平台负责检测故障、创建恢复任务及训练重建，调度器负责选择与验证资源。</text>
+</svg>

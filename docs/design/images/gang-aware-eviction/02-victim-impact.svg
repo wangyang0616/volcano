@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" role="img" aria-labelledby="title desc"><title id="title">同样收回 4 个资源位，会中断多少个作业？</title><desc id="desc">假设 A、B 两个作业各有 4 个必要 Worker，每个 Worker 请求相同资源，两个候选方案均满足拓扑。</desc>
+<defs>
+<marker id="a245cbb" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#245cbb"/></marker>
+<marker id="a142c49" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#142c49"/></marker>
+<marker id="a425e78" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#425e78"/></marker>
+<marker id="aa74f11" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#a74f11"/></marker>
+<marker id="a08765e" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#08765e"/></marker>
+<marker id="a634c9d" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#634c9d"/></marker>
+</defs>
+<rect x="0" y="0" width="1280" height="720" rx="0" fill="#ffffff" stroke="none" stroke-width="1.6"/>
+<path d="M49 32 l11 -5 l11 5 l-11 5 Z" fill="#ffffff" stroke="#245cbb" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M49 38 l11 -5 l11 5 l-11 5 Z" fill="#ffffff" stroke="#245cbb" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M49 44 l11 -5 l11 5 l-11 5 Z" fill="#ffffff" stroke="#245cbb" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="84" y="44" text-anchor="start" fill="#245cbb" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="17" font-weight="700">业务场景   /   借用作业的中断</text>
+<text x="1230" y="44" text-anchor="end" fill="#425e78" font-family="Menlo, Consolas, monospace" font-size="16" font-weight="400">02 / 10</text>
+<text x="48" y="106" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="41" font-weight="700">同样收回 4 个资源位，会中断多少个作业？</text>
+<text x="50" y="148" text-anchor="start" fill="#425e78" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="22" font-weight="400">假设 A、B 两个作业各有 4 个必要 Worker，每个 Worker 请求相同资源，两个候选方案均满足拓扑。</text>
+<path d="M48 173 L1232 173" fill="none" stroke="#cbd8e5" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="48" y="205" width="580" height="399" rx="12" fill="#ffffff" stroke="#cbd8e5" stroke-width="1.6"/>
+<rect x="64" y="221" width="548" height="38" rx="5" fill="#fff0dc" stroke="none" stroke-width="1.6"/>
+<text x="78" y="247" text-anchor="start" fill="#a74f11" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="18" font-weight="700">分散驱逐</text>
+<text x="80" y="302" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="22" font-weight="400">从两个作业各选 2 个成员</text>
+<text x="80" y="367" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="23" font-weight="700">作业 A</text>
+<path d="M253.8 371.0 L233.0 383.0 L212.2 371.0 L212.2 347.0 L233.0 335.0 L253.8 347.0 Z" fill="#fff0dc" stroke="#a74f11" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M225.32 351.32 L240.68 366.68" fill="none" stroke="#a74f11" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M225.32 366.68 L240.68 351.32" fill="none" stroke="#a74f11" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M322.8 371.0 L302.0 383.0 L281.2 371.0 L281.2 347.0 L302.0 335.0 L322.8 347.0 Z" fill="#fff0dc" stroke="#a74f11" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M294.32 351.32 L309.68 366.68" fill="none" stroke="#a74f11" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M294.32 366.68 L309.68 351.32" fill="none" stroke="#a74f11" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M391.8 371.0 L371.0 383.0 L350.2 371.0 L350.2 347.0 L371.0 335.0 L391.8 347.0 Z" fill="#f3f7fb" stroke="#425e78" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M358.52 353.5088 l12.48 -6.24 l12.48 6.24 v12.48 l-12.48 6.24 l-12.48 -6.24 Z M358.52 353.5088 l12.48 6.4896 l12.48 -6.4896 M371 359.9984 v11.9808" fill="none" stroke="#425e78" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M460.8 371.0 L440.0 383.0 L419.2 371.0 L419.2 347.0 L440.0 335.0 L460.8 347.0 Z" fill="#f3f7fb" stroke="#425e78" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M427.52 353.5088 l12.48 -6.24 l12.48 6.24 v12.48 l-12.48 6.24 l-12.48 -6.24 Z M427.52 353.5088 l12.48 6.4896 l12.48 -6.4896 M440 359.9984 v11.9808" fill="none" stroke="#425e78" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="522" y="366" text-anchor="start" fill="#a74f11" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="20" font-weight="700">停训</text>
+<text x="80" y="445" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="23" font-weight="700">作业 B</text>
+<path d="M253.8 449.0 L233.0 461.0 L212.2 449.0 L212.2 425.0 L233.0 413.0 L253.8 425.0 Z" fill="#fff0dc" stroke="#a74f11" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M225.32 429.32 L240.68 444.68" fill="none" stroke="#a74f11" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M225.32 444.68 L240.68 429.32" fill="none" stroke="#a74f11" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M322.8 449.0 L302.0 461.0 L281.2 449.0 L281.2 425.0 L302.0 413.0 L322.8 425.0 Z" fill="#fff0dc" stroke="#a74f11" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M294.32 429.32 L309.68 444.68" fill="none" stroke="#a74f11" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M294.32 444.68 L309.68 429.32" fill="none" stroke="#a74f11" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M391.8 449.0 L371.0 461.0 L350.2 449.0 L350.2 425.0 L371.0 413.0 L391.8 425.0 Z" fill="#f3f7fb" stroke="#425e78" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M358.52 431.5088 l12.48 -6.24 l12.48 6.24 v12.48 l-12.48 6.24 l-12.48 -6.24 Z M358.52 431.5088 l12.48 6.4896 l12.48 -6.4896 M371 437.9984 v11.9808" fill="none" stroke="#425e78" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M460.8 449.0 L440.0 461.0 L419.2 449.0 L419.2 425.0 L440.0 413.0 L460.8 425.0 Z" fill="#f3f7fb" stroke="#425e78" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M427.52 431.5088 l12.48 -6.24 l12.48 6.24 v12.48 l-12.48 6.24 l-12.48 -6.24 Z M427.52 431.5088 l12.48 6.4896 l12.48 -6.4896 M440 437.9984 v11.9808" fill="none" stroke="#425e78" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="522" y="444" text-anchor="start" fill="#a74f11" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="20" font-weight="700">停训</text>
+<path d="M72 489 L604 489" fill="none" stroke="#cbd8e5" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="80" y="551" text-anchor="start" fill="#a74f11" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="34" font-weight="700">2 个作业停训</text>
+<text x="80" y="583" text-anchor="start" fill="#425e78" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="17" font-weight="400">× 表示选中驱逐的 Worker</text>
+<rect x="652" y="205" width="580" height="399" rx="12" fill="#ffffff" stroke="#cbd8e5" stroke-width="1.6"/>
+<rect x="668" y="221" width="548" height="38" rx="5" fill="#e9f2ff" stroke="none" stroke-width="1.6"/>
+<text x="682" y="247" text-anchor="start" fill="#245cbb" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="18" font-weight="700">集中驱逐</text>
+<text x="684" y="302" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="22" font-weight="400">从一个作业选中 4 个成员</text>
+<text x="684" y="367" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="23" font-weight="700">作业 A</text>
+<path d="M857.8 371.0 L837.0 383.0 L816.2 371.0 L816.2 347.0 L837.0 335.0 L857.8 347.0 Z" fill="#fff0dc" stroke="#a74f11" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M829.32 351.32 L844.68 366.68" fill="none" stroke="#a74f11" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M829.32 366.68 L844.68 351.32" fill="none" stroke="#a74f11" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M926.8 371.0 L906.0 383.0 L885.2 371.0 L885.2 347.0 L906.0 335.0 L926.8 347.0 Z" fill="#fff0dc" stroke="#a74f11" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M898.32 351.32 L913.68 366.68" fill="none" stroke="#a74f11" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M898.32 366.68 L913.68 351.32" fill="none" stroke="#a74f11" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M995.8 371.0 L975.0 383.0 L954.2 371.0 L954.2 347.0 L975.0 335.0 L995.8 347.0 Z" fill="#fff0dc" stroke="#a74f11" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M967.32 351.32 L982.68 366.68" fill="none" stroke="#a74f11" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M967.32 366.68 L982.68 351.32" fill="none" stroke="#a74f11" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1064.8 371.0 L1044.0 383.0 L1023.2 371.0 L1023.2 347.0 L1044.0 335.0 L1064.8 347.0 Z" fill="#fff0dc" stroke="#a74f11" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1036.32 351.32 L1051.68 366.68" fill="none" stroke="#a74f11" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1036.32 366.68 L1051.68 351.32" fill="none" stroke="#a74f11" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1126" y="366" text-anchor="start" fill="#a74f11" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="20" font-weight="700">停训</text>
+<text x="684" y="445" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="23" font-weight="700">作业 B</text>
+<path d="M857.8 449.0 L837.0 461.0 L816.2 449.0 L816.2 425.0 L837.0 413.0 L857.8 425.0 Z" fill="#e4f6ef" stroke="#08765e" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M824.52 431.5088 l12.48 -6.24 l12.48 6.24 v12.48 l-12.48 6.24 l-12.48 -6.24 Z M824.52 431.5088 l12.48 6.4896 l12.48 -6.4896 M837 437.9984 v11.9808" fill="none" stroke="#08765e" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M926.8 449.0 L906.0 461.0 L885.2 449.0 L885.2 425.0 L906.0 413.0 L926.8 425.0 Z" fill="#e4f6ef" stroke="#08765e" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M893.52 431.5088 l12.48 -6.24 l12.48 6.24 v12.48 l-12.48 6.24 l-12.48 -6.24 Z M893.52 431.5088 l12.48 6.4896 l12.48 -6.4896 M906 437.9984 v11.9808" fill="none" stroke="#08765e" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M995.8 449.0 L975.0 461.0 L954.2 449.0 L954.2 425.0 L975.0 413.0 L995.8 425.0 Z" fill="#e4f6ef" stroke="#08765e" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M962.52 431.5088 l12.48 -6.24 l12.48 6.24 v12.48 l-12.48 6.24 l-12.48 -6.24 Z M962.52 431.5088 l12.48 6.4896 l12.48 -6.4896 M975 437.9984 v11.9808" fill="none" stroke="#08765e" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1064.8 449.0 L1044.0 461.0 L1023.2 449.0 L1023.2 425.0 L1044.0 413.0 L1064.8 425.0 Z" fill="#e4f6ef" stroke="#08765e" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1031.52 431.5088 l12.48 -6.24 l12.48 6.24 v12.48 l-12.48 6.24 l-12.48 -6.24 Z M1031.52 431.5088 l12.48 6.4896 l12.48 -6.4896 M1044 437.9984 v11.9808" fill="none" stroke="#08765e" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1126" y="444" text-anchor="start" fill="#08765e" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="20" font-weight="700">运行</text>
+<path d="M676 489 L1208 489" fill="none" stroke="#cbd8e5" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="684" y="551" text-anchor="start" fill="#245cbb" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="34" font-weight="700">1 个作业停训</text>
+<text x="684" y="583" text-anchor="start" fill="#425e78" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="17" font-weight="400">× 表示选中驱逐的 Worker</text>
+<path d="M48 641 L1232 641" fill="none" stroke="#cbd8e5" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="49" y="666" width="5" height="24" rx="2" fill="#245cbb" stroke="none" stroke-width="1.6"/>
+<text x="68" y="685" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="20" font-weight="400">这是两种可行选择的业务代价示例。Gang 动作按受害 Job 分包，实际选择还受插件、排序和节点约束影响。</text>
+</svg>

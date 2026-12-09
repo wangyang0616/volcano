@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" role="img" aria-labelledby="title desc"><title id="title">从借用热备到训练恢复，哪些组件需要协同？</title><desc id="desc">建议由恢复控制器表达本次故障缺口，热备管理记录借用关系，调度器在指定拓扑域内选择受害任务。</desc>
+<defs>
+<marker id="a245cbb" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#245cbb"/></marker>
+<marker id="a142c49" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#142c49"/></marker>
+<marker id="a425e78" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#425e78"/></marker>
+<marker id="aa74f11" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#a74f11"/></marker>
+<marker id="a08765e" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#08765e"/></marker>
+<marker id="a634c9d" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#634c9d"/></marker>
+</defs>
+<rect x="0" y="0" width="1280" height="720" rx="0" fill="#ffffff" stroke="none" stroke-width="1.6"/>
+<path d="M49 32 l11 -5 l11 5 l-11 5 Z" fill="#ffffff" stroke="#245cbb" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M49 38 l11 -5 l11 5 l-11 5 Z" fill="#ffffff" stroke="#245cbb" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M49 44 l11 -5 l11 5 l-11 5 Z" fill="#ffffff" stroke="#245cbb" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="84" y="44" text-anchor="start" fill="#245cbb" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="17" font-weight="700">演进建议   /   热备故障恢复</text>
+<text x="1230" y="44" text-anchor="end" fill="#425e78" font-family="Menlo, Consolas, monospace" font-size="16" font-weight="400">10 / 10</text>
+<text x="48" y="106" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="41" font-weight="700">从借用热备到训练恢复，哪些组件需要协同？</text>
+<text x="50" y="148" text-anchor="start" fill="#425e78" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="22" font-weight="400">建议由恢复控制器表达本次故障缺口，热备管理记录借用关系，调度器在指定拓扑域内选择受害任务。</text>
+<path d="M48 173 L1232 173" fill="none" stroke="#cbd8e5" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="48" y="210" width="344" height="341" rx="12" fill="#f3f7fb" stroke="#cbd8e5" stroke-width="1.6"/>
+<text x="72" y="253" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="27" font-weight="700">恢复控制器</text>
+<text x="72" y="285" text-anchor="start" fill="#425e78" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="18" font-weight="400">平台配套 · 待对接</text>
+<path d="M72 305 L362 305" fill="none" stroke="#cbd8e5" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="73" y="348" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="22" font-weight="400">检测故障并隔离故障卡</text>
+<text x="73" y="396" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="22" font-weight="400">确定受影响的训练任务</text>
+<text x="73" y="443" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="22" font-weight="400">提交恢复请求和超节点范围</text>
+<rect x="468" y="210" width="344" height="341" rx="12" fill="#e9f2ff" stroke="#245cbb" stroke-width="1.6"/>
+<text x="491" y="253" text-anchor="start" fill="#245cbb" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="26" font-weight="700">Volcano Scheduler</text>
+<text x="491" y="285" text-anchor="start" fill="#245cbb" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="18" font-weight="400">现有 Gang 调度机制</text>
+<path d="M491 305 L786 305" fill="none" stroke="#cbd8e5" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="491" y="348" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="22" font-weight="400">按队列关系确定候选作业</text>
+<text x="491" y="396" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="22" font-weight="400">按 Gang 影响选择任务包</text>
+<text x="491" y="443" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="22" font-weight="400">在 HyperNode 内模拟放置</text>
+<rect x="887" y="210" width="344" height="341" rx="12" fill="#f3f7fb" stroke="#cbd8e5" stroke-width="1.6"/>
+<text x="911" y="253" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="27" font-weight="700">热备资源管理</text>
+<text x="911" y="285" text-anchor="start" fill="#425e78" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="18" font-weight="400">建议扩展 · 管理借用关系</text>
+<path d="M911 305 L1201 305" fill="none" stroke="#cbd8e5" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="911" y="348" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="22" font-weight="400">登记资源归属与所在拓扑域</text>
+<text x="911" y="396" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="22" font-weight="400">记录借用作业和退出时限</text>
+<text x="911" y="443" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="22" font-weight="400">校验归还权限并补足热备</text>
+<path d="M393 413 L464 413" fill="none" stroke="#245cbb" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#a245cbb)"/>
+<path d="M886 413 L815 413" fill="none" stroke="#245cbb" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#a245cbb)"/>
+<text x="429" y="387" text-anchor="middle" fill="#245cbb" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="17" font-weight="700">请求</text>
+<text x="851" y="387" text-anchor="middle" fill="#245cbb" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="17" font-weight="700">授权</text>
+<rect x="492" y="479" width="296" height="44" rx="8" fill="#ffffff" stroke="#245cbb" stroke-width="1.6"/>
+<text x="640" y="508" text-anchor="middle" fill="#245cbb" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700">提交可行驱逐计划</text>
+<path d="M640 552 V570 H219 V554" fill="none" stroke="#08765e" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#a08765e)"/>
+<text x="250" y="601" text-anchor="start" fill="#08765e" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700">跟踪资源释放与训练重建</text>
+<path d="M48 641 L1232 641" fill="none" stroke="#cbd8e5" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="49" y="666" width="5" height="24" rx="2" fill="#245cbb" stroke="none" stroke-width="1.6"/>
+<text x="68" y="685" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="20" font-weight="400">验收同时看指定超节点内的资源获取时间、训练可用度、热备有效产出，以及借用作业的停训数与重算量。</text>
+</svg>

@@ -1,0 +1,176 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" role="img" aria-labelledby="title desc"><title id="title">同样有 4 张可用卡，哪个超节点能放下两个 Worker？</title><desc id="desc">示例要求两个 Worker 位于同一超节点，每个 Worker 独占同一物理节点上的 2 张 NPU。</desc>
+<defs>
+<marker id="a245cbb" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#245cbb"/></marker>
+<marker id="a142c49" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#142c49"/></marker>
+<marker id="a425e78" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#425e78"/></marker>
+<marker id="aa74f11" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#a74f11"/></marker>
+<marker id="a08765e" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#08765e"/></marker>
+<marker id="a634c9d" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#634c9d"/></marker>
+</defs>
+<rect x="0" y="0" width="1280" height="720" rx="0" fill="#ffffff" stroke="none" stroke-width="1.6"/>
+<path d="M49 32 l11 -5 l11 5 l-11 5 Z" fill="#ffffff" stroke="#245cbb" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M49 38 l11 -5 l11 5 l-11 5 Z" fill="#ffffff" stroke="#245cbb" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M49 44 l11 -5 l11 5 l-11 5 Z" fill="#ffffff" stroke="#245cbb" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="84" y="44" text-anchor="start" fill="#245cbb" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="17" font-weight="700">拓扑放置   /   HyperNode</text>
+<text x="1230" y="44" text-anchor="end" fill="#425e78" font-family="Menlo, Consolas, monospace" font-size="16" font-weight="400">08 / 10</text>
+<text x="48" y="106" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="41" font-weight="700">同样有 4 张可用卡，哪个超节点能放下两个 Worker？</text>
+<text x="50" y="148" text-anchor="start" fill="#425e78" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="22" font-weight="400">示例要求两个 Worker 位于同一超节点，每个 Worker 独占同一物理节点上的 2 张 NPU。</text>
+<path d="M48 173 L1232 173" fill="none" stroke="#cbd8e5" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="48" y="207" width="580" height="381" rx="12" fill="#f3f7fb" stroke="#cbd8e5" stroke-width="1.6"/>
+<text x="338" y="249" text-anchor="middle" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="24" font-weight="700">候选超节点 A</text>
+<rect x="246" y="267" width="184" height="39" rx="4" fill="#e9f2ff" stroke="#245cbb" stroke-width="1.6"/>
+<text x="338" y="293" text-anchor="middle" fill="#245cbb" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="19" font-weight="700">高速互联</text>
+<path d="M338 307 V325 M201 340 V325 H474 V340" fill="none" stroke="#425e78" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="72" y="343" width="258" height="150" rx="8" fill="#ffffff" stroke="#cbd8e5" stroke-width="1.6"/>
+<text x="88" y="380" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700">节点 1</text>
+<rect x="93" y="404" width="38" height="30" rx="4" fill="#e4f6ef" stroke="#08765e" stroke-width="1.6"/>
+<path d="M100 400 L100 404" fill="none" stroke="#08765e" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M100 435 L100 439" fill="none" stroke="#08765e" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M110 400 L110 404" fill="none" stroke="#08765e" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M110 435 L110 439" fill="none" stroke="#08765e" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M120 400 L120 404" fill="none" stroke="#08765e" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M120 435 L120 439" fill="none" stroke="#08765e" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="112" y="425" text-anchor="middle" fill="#08765e" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="13" font-weight="700">可用</text>
+<rect x="150" y="404" width="38" height="30" rx="4" fill="#e0e6ed" stroke="#62758a" stroke-width="1.6"/>
+<path d="M157 400 L157 404" fill="none" stroke="#62758a" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M157 435 L157 439" fill="none" stroke="#62758a" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M167 400 L167 404" fill="none" stroke="#62758a" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M167 435 L167 439" fill="none" stroke="#62758a" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M177 400 L177 404" fill="none" stroke="#62758a" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M177 435 L177 439" fill="none" stroke="#62758a" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="169" y="425" text-anchor="middle" fill="#62758a" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="13" font-weight="700">占用</text>
+<rect x="207" y="404" width="38" height="30" rx="4" fill="#e0e6ed" stroke="#62758a" stroke-width="1.6"/>
+<path d="M214 400 L214 404" fill="none" stroke="#62758a" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M214 435 L214 439" fill="none" stroke="#62758a" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M224 400 L224 404" fill="none" stroke="#62758a" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M224 435 L224 439" fill="none" stroke="#62758a" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M234 400 L234 404" fill="none" stroke="#62758a" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M234 435 L234 439" fill="none" stroke="#62758a" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="226" y="425" text-anchor="middle" fill="#62758a" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="13" font-weight="700">占用</text>
+<rect x="264" y="404" width="38" height="30" rx="4" fill="#e0e6ed" stroke="#62758a" stroke-width="1.6"/>
+<path d="M271 400 L271 404" fill="none" stroke="#62758a" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M271 435 L271 439" fill="none" stroke="#62758a" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M281 400 L281 404" fill="none" stroke="#62758a" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M281 435 L281 439" fill="none" stroke="#62758a" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M291 400 L291 404" fill="none" stroke="#62758a" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M291 435 L291 439" fill="none" stroke="#62758a" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="283" y="425" text-anchor="middle" fill="#62758a" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="13" font-weight="700">占用</text>
+<text x="88" y="473" text-anchor="start" fill="#425e78" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="19" font-weight="400">预计可用   1 张</text>
+<rect x="345" y="343" width="258" height="150" rx="8" fill="#ffffff" stroke="#cbd8e5" stroke-width="1.6"/>
+<text x="361" y="380" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700">节点 2</text>
+<rect x="366" y="404" width="38" height="30" rx="4" fill="#e4f6ef" stroke="#08765e" stroke-width="1.6"/>
+<path d="M373 400 L373 404" fill="none" stroke="#08765e" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M373 435 L373 439" fill="none" stroke="#08765e" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M383 400 L383 404" fill="none" stroke="#08765e" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M383 435 L383 439" fill="none" stroke="#08765e" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M393 400 L393 404" fill="none" stroke="#08765e" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M393 435 L393 439" fill="none" stroke="#08765e" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="385" y="425" text-anchor="middle" fill="#08765e" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="13" font-weight="700">可用</text>
+<rect x="423" y="404" width="38" height="30" rx="4" fill="#e4f6ef" stroke="#08765e" stroke-width="1.6"/>
+<path d="M430 400 L430 404" fill="none" stroke="#08765e" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M430 435 L430 439" fill="none" stroke="#08765e" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M440 400 L440 404" fill="none" stroke="#08765e" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M440 435 L440 439" fill="none" stroke="#08765e" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M450 400 L450 404" fill="none" stroke="#08765e" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M450 435 L450 439" fill="none" stroke="#08765e" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="442" y="425" text-anchor="middle" fill="#08765e" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="13" font-weight="700">可用</text>
+<rect x="480" y="404" width="38" height="30" rx="4" fill="#e4f6ef" stroke="#08765e" stroke-width="1.6"/>
+<path d="M487 400 L487 404" fill="none" stroke="#08765e" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M487 435 L487 439" fill="none" stroke="#08765e" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M497 400 L497 404" fill="none" stroke="#08765e" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M497 435 L497 439" fill="none" stroke="#08765e" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M507 400 L507 404" fill="none" stroke="#08765e" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M507 435 L507 439" fill="none" stroke="#08765e" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="499" y="425" text-anchor="middle" fill="#08765e" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="13" font-weight="700">可用</text>
+<rect x="537" y="404" width="38" height="30" rx="4" fill="#e0e6ed" stroke="#62758a" stroke-width="1.6"/>
+<path d="M544 400 L544 404" fill="none" stroke="#62758a" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M544 435 L544 439" fill="none" stroke="#62758a" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M554 400 L554 404" fill="none" stroke="#62758a" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M554 435 L554 439" fill="none" stroke="#62758a" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M564 400 L564 404" fill="none" stroke="#62758a" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M564 435 L564 439" fill="none" stroke="#62758a" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="556" y="425" text-anchor="middle" fill="#62758a" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="13" font-weight="700">占用</text>
+<text x="361" y="473" text-anchor="start" fill="#425e78" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="19" font-weight="400">预计可用   3 张</text>
+<rect x="72" y="508" width="532" height="57" rx="5" fill="#fff0dc" stroke="none" stroke-width="1.6"/>
+<text x="338" y="546" text-anchor="middle" fill="#a74f11" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="25" font-weight="700">仅 1 个 Worker 能落位</text>
+<rect x="651" y="207" width="580" height="381" rx="12" fill="#f3f7fb" stroke="#cbd8e5" stroke-width="1.6"/>
+<text x="941" y="249" text-anchor="middle" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="24" font-weight="700">候选超节点 B</text>
+<rect x="849" y="267" width="184" height="39" rx="4" fill="#e9f2ff" stroke="#245cbb" stroke-width="1.6"/>
+<text x="941" y="293" text-anchor="middle" fill="#245cbb" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="19" font-weight="700">高速互联</text>
+<path d="M941 307 V325 M804 340 V325 H1077 V340" fill="none" stroke="#425e78" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="675" y="343" width="258" height="150" rx="8" fill="#ffffff" stroke="#cbd8e5" stroke-width="1.6"/>
+<text x="691" y="380" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700">节点 1</text>
+<rect x="696" y="404" width="38" height="30" rx="4" fill="#e4f6ef" stroke="#08765e" stroke-width="1.6"/>
+<path d="M703 400 L703 404" fill="none" stroke="#08765e" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M703 435 L703 439" fill="none" stroke="#08765e" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M713 400 L713 404" fill="none" stroke="#08765e" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M713 435 L713 439" fill="none" stroke="#08765e" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M723 400 L723 404" fill="none" stroke="#08765e" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M723 435 L723 439" fill="none" stroke="#08765e" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="715" y="425" text-anchor="middle" fill="#08765e" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="13" font-weight="700">可用</text>
+<rect x="753" y="404" width="38" height="30" rx="4" fill="#e4f6ef" stroke="#08765e" stroke-width="1.6"/>
+<path d="M760 400 L760 404" fill="none" stroke="#08765e" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M760 435 L760 439" fill="none" stroke="#08765e" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M770 400 L770 404" fill="none" stroke="#08765e" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M770 435 L770 439" fill="none" stroke="#08765e" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M780 400 L780 404" fill="none" stroke="#08765e" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M780 435 L780 439" fill="none" stroke="#08765e" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="772" y="425" text-anchor="middle" fill="#08765e" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="13" font-weight="700">可用</text>
+<rect x="810" y="404" width="38" height="30" rx="4" fill="#e0e6ed" stroke="#62758a" stroke-width="1.6"/>
+<path d="M817 400 L817 404" fill="none" stroke="#62758a" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M817 435 L817 439" fill="none" stroke="#62758a" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M827 400 L827 404" fill="none" stroke="#62758a" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M827 435 L827 439" fill="none" stroke="#62758a" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M837 400 L837 404" fill="none" stroke="#62758a" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M837 435 L837 439" fill="none" stroke="#62758a" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="829" y="425" text-anchor="middle" fill="#62758a" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="13" font-weight="700">占用</text>
+<rect x="867" y="404" width="38" height="30" rx="4" fill="#e0e6ed" stroke="#62758a" stroke-width="1.6"/>
+<path d="M874 400 L874 404" fill="none" stroke="#62758a" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M874 435 L874 439" fill="none" stroke="#62758a" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M884 400 L884 404" fill="none" stroke="#62758a" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M884 435 L884 439" fill="none" stroke="#62758a" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M894 400 L894 404" fill="none" stroke="#62758a" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M894 435 L894 439" fill="none" stroke="#62758a" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="886" y="425" text-anchor="middle" fill="#62758a" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="13" font-weight="700">占用</text>
+<text x="691" y="473" text-anchor="start" fill="#425e78" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="19" font-weight="400">预计可用   2 张</text>
+<rect x="948" y="343" width="258" height="150" rx="8" fill="#ffffff" stroke="#cbd8e5" stroke-width="1.6"/>
+<text x="964" y="380" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700">节点 2</text>
+<rect x="969" y="404" width="38" height="30" rx="4" fill="#e4f6ef" stroke="#08765e" stroke-width="1.6"/>
+<path d="M976 400 L976 404" fill="none" stroke="#08765e" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M976 435 L976 439" fill="none" stroke="#08765e" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M986 400 L986 404" fill="none" stroke="#08765e" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M986 435 L986 439" fill="none" stroke="#08765e" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M996 400 L996 404" fill="none" stroke="#08765e" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M996 435 L996 439" fill="none" stroke="#08765e" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="988" y="425" text-anchor="middle" fill="#08765e" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="13" font-weight="700">可用</text>
+<rect x="1026" y="404" width="38" height="30" rx="4" fill="#e4f6ef" stroke="#08765e" stroke-width="1.6"/>
+<path d="M1033 400 L1033 404" fill="none" stroke="#08765e" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1033 435 L1033 439" fill="none" stroke="#08765e" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1043 400 L1043 404" fill="none" stroke="#08765e" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1043 435 L1043 439" fill="none" stroke="#08765e" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1053 400 L1053 404" fill="none" stroke="#08765e" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1053 435 L1053 439" fill="none" stroke="#08765e" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1045" y="425" text-anchor="middle" fill="#08765e" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="13" font-weight="700">可用</text>
+<rect x="1083" y="404" width="38" height="30" rx="4" fill="#e0e6ed" stroke="#62758a" stroke-width="1.6"/>
+<path d="M1090 400 L1090 404" fill="none" stroke="#62758a" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1090 435 L1090 439" fill="none" stroke="#62758a" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1100 400 L1100 404" fill="none" stroke="#62758a" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1100 435 L1100 439" fill="none" stroke="#62758a" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1110 400 L1110 404" fill="none" stroke="#62758a" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1110 435 L1110 439" fill="none" stroke="#62758a" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1102" y="425" text-anchor="middle" fill="#62758a" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="13" font-weight="700">占用</text>
+<rect x="1140" y="404" width="38" height="30" rx="4" fill="#e0e6ed" stroke="#62758a" stroke-width="1.6"/>
+<path d="M1147 400 L1147 404" fill="none" stroke="#62758a" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1147 435 L1147 439" fill="none" stroke="#62758a" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1157 400 L1157 404" fill="none" stroke="#62758a" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1157 435 L1157 439" fill="none" stroke="#62758a" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1167 400 L1167 404" fill="none" stroke="#62758a" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1167 435 L1167 439" fill="none" stroke="#62758a" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1159" y="425" text-anchor="middle" fill="#62758a" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="13" font-weight="700">占用</text>
+<text x="964" y="473" text-anchor="start" fill="#425e78" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="19" font-weight="400">预计可用   2 张</text>
+<rect x="675" y="508" width="532" height="57" rx="5" fill="#e4f6ef" stroke="none" stroke-width="1.6"/>
+<text x="941" y="546" text-anchor="middle" fill="#08765e" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="25" font-weight="700">2 个 Worker 均能落位</text>
+<path d="M48 641 L1232 641" fill="none" stroke="#cbd8e5" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="49" y="666" width="5" height="24" rx="2" fill="#245cbb" stroke="none" stroke-width="1.6"/>
+<text x="68" y="685" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="20" font-weight="400">可用量按模拟驱逐后的节点状态计算。域内总量只用于预筛，调度器仍需逐 Pod 验证节点资源和其他放置约束。</text>
+</svg>

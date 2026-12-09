@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" role="img" aria-labelledby="title desc"><title id="title">调度实体决定进入哪个抢占扩展点</title><desc id="desc">对于常规待调度 Pod，启用 GenericWorkload 并声明原生组关系后，队列按 PodGroup 聚合成员。</desc>
+<defs>
+<marker id="a245cbb" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#245cbb"/></marker>
+<marker id="a142c49" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#142c49"/></marker>
+<marker id="a425e78" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#425e78"/></marker>
+<marker id="aa74f11" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#a74f11"/></marker>
+<marker id="a08765e" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#08765e"/></marker>
+<marker id="a634c9d" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#634c9d"/></marker>
+</defs>
+<rect x="0" y="0" width="1280" height="720" rx="0" fill="#ffffff" stroke="none" stroke-width="1.6"/>
+<path d="M49 32 l11 -5 l11 5 l-11 5 Z" fill="#ffffff" stroke="#245cbb" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M49 38 l11 -5 l11 5 l-11 5 Z" fill="#ffffff" stroke="#245cbb" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M49 44 l11 -5 l11 5 l-11 5 Z" fill="#ffffff" stroke="#245cbb" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="84" y="44" text-anchor="start" fill="#245cbb" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="17" font-weight="700">机制对比   /   kube-scheduler v1.37</text>
+<text x="1230" y="44" text-anchor="end" fill="#425e78" font-family="Menlo, Consolas, monospace" font-size="16" font-weight="400">05 / 10</text>
+<text x="48" y="106" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="41" font-weight="700">调度实体决定进入哪个抢占扩展点</text>
+<text x="50" y="148" text-anchor="start" fill="#425e78" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="22" font-weight="400">对于常规待调度 Pod，启用 GenericWorkload 并声明原生组关系后，队列按 PodGroup 聚合成员。</text>
+<path d="M48 173 L1232 173" fill="none" stroke="#cbd8e5" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="54" y="223" text-anchor="start" fill="#425e78" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700">调度队列中的实体</text>
+<text x="450" y="223" text-anchor="start" fill="#425e78" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700">本轮调度</text>
+<text x="875" y="223" text-anchor="start" fill="#425e78" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700">调度失败后的扩展点</text>
+<rect x="49" y="249" width="302" height="126" rx="8" fill="#e9f2ff" stroke="#245cbb" stroke-width="1.6"/>
+<path d="M99.7 305.5 L85.0 314.0 L70.3 305.5 L70.3 288.5 L85.0 280.0 L99.7 288.5 Z" fill="#ffffff" stroke="#245cbb" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M76.16 293.1104 l8.84 -4.42 l8.84 4.42 v8.84 l-8.84 4.42 l-8.84 -4.42 Z M76.16 293.1104 l8.84 4.5968 l8.84 -4.5968 M85 297.7072 v8.4864" fill="none" stroke="#245cbb" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="130" y="305" text-anchor="start" fill="#245cbb" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="23" font-weight="700">单个 Pod</text>
+<text x="72" y="348" text-anchor="start" fill="#245cbb" font-family="Menlo, Consolas, monospace" font-size="19" font-weight="400">QueuedPodInfo</text>
+<path d="M355 313 L436 313" fill="none" stroke="#245cbb" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#a245cbb)"/>
+<rect x="448" y="249" width="324" height="126" rx="8" fill="#ffffff" stroke="#cbd8e5" stroke-width="1.6"/>
+<text x="610.0" y="312.0" text-anchor="middle" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="23" font-weight="700">单 Pod 调度</text>
+<text x="610.0" y="339.0" text-anchor="middle" fill="#425e78" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="18" font-weight="400">当前 Pod 找不到可行节点</text>
+<path d="M777 313 L860 313" fill="none" stroke="#245cbb" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#a245cbb)"/>
+<rect x="872" y="249" width="357" height="126" rx="8" fill="#e9f2ff" stroke="#245cbb" stroke-width="1.6"/>
+<text x="892" y="296" text-anchor="start" fill="#425e78" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="20" font-weight="400">DefaultPreemption</text>
+<text x="892" y="336" text-anchor="start" fill="#245cbb" font-family="Menlo, Consolas, monospace" font-size="25" font-weight="700">PostFilter</text>
+<rect x="49" y="407" width="302" height="126" rx="8" fill="#f0ebfa" stroke="#634c9d" stroke-width="1.6"/>
+<path d="M99.7 463.5 L85.0 472.0 L70.3 463.5 L70.3 446.5 L85.0 438.0 L99.7 446.5 Z" fill="#ffffff" stroke="#634c9d" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M76.16 451.1104 l8.84 -4.42 l8.84 4.42 v8.84 l-8.84 4.42 l-8.84 -4.42 Z M76.16 451.1104 l8.84 4.5968 l8.84 -4.5968 M85 455.7072 v8.4864" fill="none" stroke="#634c9d" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M118.7 463.5 L104.0 472.0 L89.3 463.5 L89.3 446.5 L104.0 438.0 L118.7 446.5 Z" fill="#ffffff" stroke="#634c9d" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M95.16 451.1104 l8.84 -4.42 l8.84 4.42 v8.84 l-8.84 4.42 l-8.84 -4.42 Z M95.16 451.1104 l8.84 4.5968 l8.84 -4.5968 M104 455.7072 v8.4864" fill="none" stroke="#634c9d" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M99.7 482.5 L85.0 491.0 L70.3 482.5 L70.3 465.5 L85.0 457.0 L99.7 465.5 Z" fill="#ffffff" stroke="#634c9d" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M76.16 470.1104 l8.84 -4.42 l8.84 4.42 v8.84 l-8.84 4.42 l-8.84 -4.42 Z M76.16 470.1104 l8.84 4.5968 l8.84 -4.5968 M85 474.7072 v8.4864" fill="none" stroke="#634c9d" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="130" y="463" text-anchor="start" fill="#634c9d" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="23" font-weight="700">原生 PodGroup</text>
+<text x="72" y="506" text-anchor="start" fill="#634c9d" font-family="Menlo, Consolas, monospace" font-size="19" font-weight="400">QueuedPodGroupInfo</text>
+<path d="M355 471 L436 471" fill="none" stroke="#634c9d" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#a634c9d)"/>
+<rect x="448" y="407" width="324" height="126" rx="8" fill="#ffffff" stroke="#cbd8e5" stroke-width="1.6"/>
+<text x="610.0" y="470.0" text-anchor="middle" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="23" font-weight="700">组调度</text>
+<text x="610.0" y="497.0" text-anchor="middle" fill="#425e78" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="18" font-weight="400">组整体返回 Unschedulable</text>
+<path d="M777 471 L860 471" fill="none" stroke="#634c9d" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#a634c9d)"/>
+<rect x="872" y="407" width="357" height="126" rx="8" fill="#f0ebfa" stroke="#634c9d" stroke-width="1.6"/>
+<text x="892" y="454" text-anchor="start" fill="#425e78" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="20" font-weight="400">DefaultPreemption</text>
+<text x="892" y="494" text-anchor="start" fill="#634c9d" font-family="Menlo, Consolas, monospace" font-size="25" font-weight="700">PodGroupPostFilter</text>
+<text x="50" y="592" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="23" font-weight="700">组周期内跳过成员的普通 PostFilter。组级计划失败后，按组等待后续重试。</text>
+<path d="M48 641 L1232 641" fill="none" stroke="#cbd8e5" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="49" y="666" width="5" height="24" rx="2" fill="#245cbb" stroke="none" stroke-width="1.6"/>
+<text x="68" y="685" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="20" font-weight="400">受害组的 disruptionMode 控制一次可中断的成员范围。即使目标仅为单 Pod，也可能选中一个整组受害单元。</text>
+</svg>

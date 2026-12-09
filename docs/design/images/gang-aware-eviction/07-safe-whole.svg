@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" role="img" aria-labelledby="title desc"><title id="title">同一个受害作业，哪些成员能先让出？</title><desc id="desc">示例中有 1 个 PS、3 个 Worker，均在当前候选域内就绪。Job 至少需 2 个成员，两个角色各至少保留 1 个。</desc>
+<defs>
+<marker id="a245cbb" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#245cbb"/></marker>
+<marker id="a142c49" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#142c49"/></marker>
+<marker id="a425e78" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#425e78"/></marker>
+<marker id="aa74f11" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#a74f11"/></marker>
+<marker id="a08765e" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#08765e"/></marker>
+<marker id="a634c9d" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#634c9d"/></marker>
+</defs>
+<rect x="0" y="0" width="1280" height="720" rx="0" fill="#ffffff" stroke="none" stroke-width="1.6"/>
+<path d="M49 32 l11 -5 l11 5 l-11 5 Z" fill="#ffffff" stroke="#245cbb" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M49 38 l11 -5 l11 5 l-11 5 Z" fill="#ffffff" stroke="#245cbb" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M49 44 l11 -5 l11 5 l-11 5 Z" fill="#ffffff" stroke="#245cbb" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="84" y="44" text-anchor="start" fill="#245cbb" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="17" font-weight="700">算法示例   /   受害任务包</text>
+<text x="1230" y="44" text-anchor="end" fill="#425e78" font-family="Menlo, Consolas, monospace" font-size="16" font-weight="400">07 / 10</text>
+<text x="48" y="106" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="41" font-weight="700">同一个受害作业，哪些成员能先让出？</text>
+<text x="50" y="148" text-anchor="start" fill="#425e78" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="22" font-weight="400">示例中有 1 个 PS、3 个 Worker，均在当前候选域内就绪。Job 至少需 2 个成员，两个角色各至少保留 1 个。</text>
+<path d="M48 173 L1232 173" fill="none" stroke="#cbd8e5" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="49" y="210" width="403" height="383" rx="12" fill="#f3f7fb" stroke="#cbd8e5" stroke-width="1.6"/>
+<text x="72" y="251" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="27" font-weight="700">受害 Job</text>
+<text x="72" y="284" text-anchor="start" fill="#425e78" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="19" font-weight="400">任务均通过初筛，角色保护生效</text>
+<path d="M140.6 373.5 L112.0 390.0 L83.4 373.5 L83.4 340.5 L112.0 324.0 L140.6 340.5 Z" fill="#f0ebfa" stroke="#634c9d" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M94.84 349.4496 l17.16 -8.58 l17.16 8.58 v17.16 l-17.16 8.58 l-17.16 -8.58 Z M94.84 349.4496 l17.16 8.9232 l17.16 -8.9232 M112 358.3728 v16.4736" fill="none" stroke="#634c9d" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="112" y="422" text-anchor="middle" fill="#142c49" font-family="Menlo, Consolas, monospace" font-size="22" font-weight="700">PS</text>
+<path d="M226.6 373.5 L198.0 390.0 L169.4 373.5 L169.4 340.5 L198.0 324.0 L226.6 340.5 Z" fill="#e9f2ff" stroke="#245cbb" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M180.84 349.4496 l17.16 -8.58 l17.16 8.58 v17.16 l-17.16 8.58 l-17.16 -8.58 Z M180.84 349.4496 l17.16 8.9232 l17.16 -8.9232 M198 358.3728 v16.4736" fill="none" stroke="#245cbb" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="198" y="422" text-anchor="middle" fill="#142c49" font-family="Menlo, Consolas, monospace" font-size="22" font-weight="700">W1</text>
+<path d="M312.6 373.5 L284.0 390.0 L255.4 373.5 L255.4 340.5 L284.0 324.0 L312.6 340.5 Z" fill="#e9f2ff" stroke="#245cbb" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M266.84 349.4496 l17.16 -8.58 l17.16 8.58 v17.16 l-17.16 8.58 l-17.16 -8.58 Z M266.84 349.4496 l17.16 8.9232 l17.16 -8.9232 M284 358.3728 v16.4736" fill="none" stroke="#245cbb" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="284" y="422" text-anchor="middle" fill="#142c49" font-family="Menlo, Consolas, monospace" font-size="22" font-weight="700">W2</text>
+<path d="M398.6 373.5 L370.0 390.0 L341.4 373.5 L341.4 340.5 L370.0 324.0 L398.6 340.5 Z" fill="#e9f2ff" stroke="#245cbb" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M352.84 349.4496 l17.16 -8.58 l17.16 8.58 v17.16 l-17.16 8.58 l-17.16 -8.58 Z M352.84 349.4496 l17.16 8.9232 l17.16 -8.9232 M370 358.3728 v16.4736" fill="none" stroke="#245cbb" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="370" y="422" text-anchor="middle" fill="#142c49" font-family="Menlo, Consolas, monospace" font-size="22" font-weight="700">W3</text>
+<path d="M72 455 L425 455" fill="none" stroke="#cbd8e5" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="72" y="503" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="22" font-weight="400">Job 余量     4 − 2 = 2</text>
+<text x="72" y="550" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="22" font-weight="400">角色余量     PS 0，Worker 2</text>
+<path d="M453 399 H507 V296 H548" fill="none" stroke="#08765e" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#a08765e)"/>
+<path d="M507 399 V495 H548" fill="none" stroke="#a74f11" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#aa74f11)"/>
+<rect x="560" y="210" width="672" height="184" rx="12" fill="#e4f6ef" stroke="#08765e" stroke-width="1.6"/>
+<text x="585" y="253" text-anchor="start" fill="#08765e" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="28" font-weight="700">Safe Bundle</text>
+<text x="587" y="288" text-anchor="start" fill="#08765e" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="20" font-weight="400">优先选择</text>
+<path d="M1057.8 276.0 L1037.0 288.0 L1016.2 276.0 L1016.2 252.0 L1037.0 240.0 L1057.8 252.0 Z" fill="#ffffff" stroke="#08765e" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1024.52 258.5088 l12.48 -6.24 l12.48 6.24 v12.48 l-12.48 6.24 l-12.48 -6.24 Z M1024.52 258.5088 l12.48 6.4896 l12.48 -6.4896 M1037 264.9984 v11.9808" fill="none" stroke="#08765e" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1037" y="310" text-anchor="middle" fill="#08765e" font-family="Menlo, Consolas, monospace" font-size="18" font-weight="700">W1</text>
+<path d="M1152.8 276.0 L1132.0 288.0 L1111.2 276.0 L1111.2 252.0 L1132.0 240.0 L1152.8 252.0 Z" fill="#ffffff" stroke="#08765e" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1119.52 258.5088 l12.48 -6.24 l12.48 6.24 v12.48 l-12.48 6.24 l-12.48 -6.24 Z M1119.52 258.5088 l12.48 6.4896 l12.48 -6.4896 M1132 264.9984 v11.9808" fill="none" stroke="#08765e" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1132" y="310" text-anchor="middle" fill="#08765e" font-family="Menlo, Consolas, monospace" font-size="18" font-weight="700">W2</text>
+<path d="M585 328 L1203 328" fill="none" stroke="#08765e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="585" y="364" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="22" font-weight="400">让出后，PS 和 Worker 仍各有 1 个。</text>
+<rect x="560" y="409" width="672" height="184" rx="12" fill="#fff0dc" stroke="#a74f11" stroke-width="1.6"/>
+<text x="585" y="452" text-anchor="start" fill="#a74f11" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="28" font-weight="700">Whole Bundle</text>
+<text x="587" y="487" text-anchor="start" fill="#a74f11" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="20" font-weight="400">默认允许</text>
+<path d="M1057.8 475.0 L1037.0 487.0 L1016.2 475.0 L1016.2 451.0 L1037.0 439.0 L1057.8 451.0 Z" fill="#ffffff" stroke="#a74f11" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1024.52 457.5088 l12.48 -6.24 l12.48 6.24 v12.48 l-12.48 6.24 l-12.48 -6.24 Z M1024.52 457.5088 l12.48 6.4896 l12.48 -6.4896 M1037 463.9984 v11.9808" fill="none" stroke="#a74f11" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1037" y="509" text-anchor="middle" fill="#a74f11" font-family="Menlo, Consolas, monospace" font-size="18" font-weight="700">PS</text>
+<path d="M1152.8 475.0 L1132.0 487.0 L1111.2 475.0 L1111.2 451.0 L1132.0 439.0 L1152.8 451.0 Z" fill="#ffffff" stroke="#a74f11" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1119.52 457.5088 l12.48 -6.24 l12.48 6.24 v12.48 l-12.48 6.24 l-12.48 -6.24 Z M1119.52 457.5088 l12.48 6.4896 l12.48 -6.4896 M1132 463.9984 v11.9808" fill="none" stroke="#a74f11" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1132" y="509" text-anchor="middle" fill="#a74f11" font-family="Menlo, Consolas, monospace" font-size="18" font-weight="700">W3</text>
+<path d="M585 527 L1203 527" fill="none" stroke="#a74f11" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="585" y="563" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="22" font-weight="400">继续让出将打破角色或 Job 门槛。</text>
+<path d="M48 641 L1232 641" fill="none" stroke="#cbd8e5" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="49" y="666" width="5" height="24" rx="2" fill="#245cbb" stroke="none" stroke-width="1.6"/>
+<text x="68" y="685" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="20" font-weight="400">示例假设 W1、W2 先于 W3 被检查。Whole 包仅含本域剩余候选。当 Job 已低于总门槛，本域候选会全部归为 Safe。</text>
+</svg>

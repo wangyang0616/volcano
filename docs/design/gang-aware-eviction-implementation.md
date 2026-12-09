@@ -31,29 +31,30 @@
 
 资源回收需要同时回答两个问题：**所需拓扑域内有哪些可用资源，以及回收这些资源会中断哪些作业。** Gang 感知抢占先选择不破坏相关门槛的富余成员；资源仍不足且策略允许时，再选择可能使受害作业失去运行条件的任务包。当前实现支持这种影响分类和选择顺序，但不保证中断作业数或重算成本最小。
 
-```mermaid
-flowchart LR
-    A[训练正常运行] --> B[热备资源承载借用作业]
-    C[万卡训练发生资源故障] --> D[确定恢复需求及超节点范围]
-    B --> E[按借用作业评估 Gang 影响]
-    D --> E
-    E --> F[优先取回可让出的富余资源]
-    F -->|满足恢复需求| I[归还资源并恢复大训练]
-    F -->|不足且策略允许| H[选择需接受停训影响的借用作业]
-    H -->|满足恢复需求| I
-    I --> J[修复故障并补足热备]
-    J --> B
-```
+![图 1　万卡训练在指定超节点内收回借用热备，域外空闲卡无法满足恢复要求](images/gang-aware-eviction/01-hot-standby.svg)
 
 该场景有三项业务目标：保障大训练 98% 的可用度、提高约 30% 热备资源的有效利用率、控制借用作业的停训和重算损失。评估时需要同时统计资源获取、借用任务退出和训练重建耗时，以及被中断的作业数量和重算量。
 
 Gang 感知抢占负责资源选择与调度计划。故障检测、恢复任务创建、热备借用规则、任务退出时限和训练重建由平台其他组件负责。98% 可用度需要整个恢复流程共同保障；相关演进项见第三部分。
+
+**5,000 节点集群中的一次单节点故障。** 示例 VCJob 使用 16,384（2¹⁴）张 NPU 卡。每个 Pod 申请 8 卡，每 32 个 Pod 组成一个 256 卡亲和组。整个作业共 2,048 个 Pod，恰好分成 64 个亲和组。每组成员必须位于同一超节点，不同组可以共享超节点。集群按每柜 8 个节点、每超节点 16 柜计算，可组成 39 个完整超节点，另余 1 柜，图中未将余柜算作完整超节点。
+
+![16,384 卡训练的两种恢复路径，以及 gangpreempt 如何从低优先级实验作业 A 驱逐一个富余 Pod，保留推理作业 B 的全部成员](images/gang-aware-eviction/11-vcjob-16384-npu-recovery.svg)
+
+- **整作业重启。** 控制器重启 VCJob，调度器为全部 2,048 个 Pod 重新选址。原作业释放的健康节点可以再次承载训练。对于仍有缺口的超节点，才需要从符合策略的小任务获取资源。因此，16,384 卡是重新放置的规模，实际驱逐量取决于新方案能复用多少资源。
+- **只恢复故障亲和组。** 其余 63 组保留 Pod 和资源，暂停同步训练。若原超节点还能复用故障组的 31 个健康位置，只需在该超节点再腾出一个能运行 8 卡 Pod 的健康节点。若必须整组迁移，则要在另一个超节点内为 32 个 Pod 找到共 256 卡的落位方案。该方案能利用的空闲或释放资源越多，需从小任务收回的资源就越少。
+
+**两条路径如何选择被驱逐的 Pod。** 图中以同队列的 `gangpreempt` 为例。假设训练只差超节点 S 内一个 8 卡位置。实验 A 和推理 B 的作业优先级都低于训练 VCJob，其候选 Pod 各自独占 S 内一个健康的 8 卡节点。两个作业都至少需要 4 个 Pod，且没有更严格的角色或子组要求。A 有 5 个就绪 Pod，可以让出 1 个。B 正好有 4 个，驱逐任意一个都会使 B 跌破门槛。调度器优先选中 A 的 1 个富余 Pod，在模拟中验证训练 Pod 能放入 S。训练 VCJob 达到 `JobPipelined` 条件后才提交驱逐。待该 Pod 退出，训练重新获得 8 卡，A 和 B 各保留 4 个 Pod。
+
+当 Safe Bundle 无法使恢复任务落位时，只有启用 `allowWholeBundle` 才会进一步尝试 Whole Bundle，此时可能中断受害作业。若最终方案未满足训练作业的 Gang 提交条件，本轮撤销模拟驱逐。局部恢复还要求控制器和训练运行时能保留健康组并重建通信。当前 Gang 动作的入口受 `JobStarving` 等条件约束，单个 Pod 故障不会自动触发上述局部恢复流程。
 
 #### 降低被抢占作业的连带中断
 
 分布式训练失去必要进程后可能整组停训，协同推理失去必要组件后也可能无法提供服务。因此，驱逐 Pod 数量少，不代表业务影响小；少量分散驱逐也可能中断多个作业。
 
 Gang 感知抢占将这些依赖纳入受害者选择，优先回收富余成员，并明确识别会打破 Gang 门槛的选择。业务收益是保留更多作业的有效进度，减少连带停训。策略允许时仍可中断受害 Gang，但需要明确记录其影响。
+
+![图 2　从两个作业各驱逐两个成员会使两组停训，从一个作业收回四个成员则保留另一组](images/gang-aware-eviction/02-victim-impact.svg)
 
 #### 保障关键训练与验证按期交付
 
@@ -167,6 +168,8 @@ Volcano 按 `actions` 配置顺序执行调度动作，`tiers` 中的插件提�
 | 5 | 跨队列 Gang 回收 | `gangreclaim`；目标 Job、受害 Job 包和拓扑域 | 其他可回收 Queue；按队列份额许可，不要求受害 Job 优先级更低 | 收回资源份额时同时评估借用作业的 Gang 影响，控制借用方的停训、重算和重新排队代价 |
 
 抢占能力可按两个维度区分：资源关系上，`preempt`／`gangpreempt` 处理同队列优先级竞争，`reclaim`／`gangreclaim` 处理跨队列份额归还；决策粒度上，旧动作逐任务选择，新动作按受害 Job 划分任务包。Volcano 的 Queue 份额回收不是 Kubernetes 原生优先级抢占。 [社区 Actions 说明](https://volcano.sh/docs/scheduler/actions/)
+
+![图 3　gangpreempt 按同队列 Job 优先级筛选，gangreclaim 按跨队列回收资格筛选](images/gang-aware-eviction/03-queue-boundaries.svg)
 
 ### 2. 四个资源竞争 action 的行为边界
 
@@ -355,6 +358,8 @@ Gang 动作使用 HyperNode 梯度，`maxDomains` 默认 8，`allowWholeBundle` 
 
 例如一个节点无空闲资源，A 请求 2 CPU、B 请求 6 CPU，目标 Pod 需要 6 CPU，受害顺序是 A、B。普通路径移除 A 后仍不足，再移除 B，可能提交两个受害者；开启路径在回加 B 时失败，但回加 A 后目标仍可获得 6 CPU，最终只保留 B 为受害者。又如两个节点都可行，普通路径可能选得分更高但要驱逐优先级 90 Pod 的节点；开启路径可能选另一个只需驱逐优先级 10 Pod 的节点。例子只展示算法差异，实际还须通过 Queue、Predicate 和所有保护规则。
 
+![图 4　同样的 6 核 CPU 缺口，旧 preempt 开启拓扑抢占后可通过回加保留任务 A](images/gang-aware-eviction/04-topology-switch.svg)
+
 #### 5.4 配置与搜索成本
 
 下面是加在旧 `preempt` 动作链配置中的 `configurations` 部分：
@@ -458,17 +463,7 @@ v1.37 要求成员使用相同的 `schedulerName`，且成员优先级与根组�
 
 组调度仍会逐成员调用节点过滤和评分，但 CycleState 标记为组调度周期。成员失败时，`schedulingAlgorithm` 检查 `IsPodGroupSchedulingCycle()` 并跳过普通 `PostFilter`，由组周期末尾统一处理。组级抢占失败、被 `Never` 拒绝或缺少对应插件时，不会自动退回逐 Pod 抢占。只有组整体返回适用的失败状态才执行组级 PostFilter；成员不足而未入队、不可通过抢占解决的失败或内部错误，不等于触发抢占。[成员 PostFilter 跳过逻辑](https://github.com/kubernetes/kubernetes/blob/v1.37.0/pkg/scheduler/schedule_one.go)、[组级失败处理](https://github.com/kubernetes/kubernetes/blob/v1.37.0/pkg/scheduler/schedule_one_podgroup.go)、[两个插件入口](https://github.com/kubernetes/kubernetes/blob/v1.37.0/pkg/scheduler/framework/plugins/defaultpreemption/default_preemption.go)
 
-```mermaid
-flowchart TD
-    A[常规待调度 Pod 入队] --> B{启用 GenericWorkload 且声明原生组关系}
-    B -->|否| C[单 Pod 调度实体]
-    C --> D[常规调度失败]
-    D --> E[PostFilter 单 Pod 抢占]
-    B -->|是| F[PodGroup 调度实体]
-    F --> G[组调度 成员跳过普通 PostFilter]
-    G -->|组整体 Unschedulable| H[PodGroupPostFilter 组级抢占]
-    H --> I[等待资源释放或后续重试]
-```
+![图 5　kube-scheduler v1.37 按发起实体分派 Pod 和 PodGroup 抢占扩展点](images/gang-aware-eviction/05-native-routing.svg)
 
 **v1.36：还由独立的 `WorkloadAwarePreemption` 开关控制。** 关闭 WAP 时，未受拓扑限制的成员可以执行普通 Pod `PostFilter`；开启 WAP 后，带 `schedulingGroup` 的成员会被 `DefaultPreemption.PostFilter` 显式跳过，由组调度失败后的 `runWorkloadAwarePreemption` 统一评估。v1.36 的组拓扑限制仍然适用。[成员级开关判断](https://github.com/kubernetes/kubernetes/blob/v1.36.1/pkg/scheduler/framework/plugins/defaultpreemption/default_preemption.go)、[组级调用条件](https://github.com/kubernetes/kubernetes/blob/v1.36.1/pkg/scheduler/schedule_one_podgroup.go)
 
@@ -798,21 +793,7 @@ spec:
 
 ### 架构设计
 
-```mermaid
-flowchart LR
-    Config[Scheduler actions 与插件配置] --> GP[gangpreempt]
-    Config --> GR[gangreclaim]
-    GP --> Domain[PurposeEvict 候选 HyperNode]
-    GR --> Domain
-    Domain --> Bundle[按受害 Job 划分 Safe 与 Whole 包]
-    Bundle --> Filter[UnifiedEvictable 插件过滤]
-    Filter --> Sim[BuildNominationPlanInDomain]
-    Sim -->|失败| Next[追加包或尝试下一域]
-    Next --> Domain
-    Sim -->|成功| Stmt[Statement 恢复并提交]
-    Stmt --> Nom[Pod 节点提名与 SubJob 域提示]
-    Nom --> Alloc[下一轮 allocate 复核并分配]
-```
+![图 6　Volcano 两个 Gang 动作在 Session 内共享候选域搜索、分包、过滤和放置模拟](images/gang-aware-eviction/06-scheduler-architecture.svg)
 
 各模块的职责如下：
 
@@ -861,6 +842,8 @@ groupSurplus[g]   = readySubJobs[g] - MinSubJobs[g]
 
 `Safe.LocalRes` 和 `Whole.LocalRes` 分别是包内任务的资源请求总量。`Safe.GlobalRes` 为零，`Whole.GlobalRes` 为受害 Job 全部任务的资源请求总量，用于估算中断成本；实际驱逐范围仍限于包内成员。
 
+![图 7　一个 PS、三个 Worker 的运行作业如何划分 Safe 和 Whole 包](images/gang-aware-eviction/07-safe-whole.svg)
+
 #### 3. 排序与插件过滤
 
 两次排序依次比较包类型、Job／Queue 顺序、ROI 和稳定排序键。Safe 始终先于 Whole；同类包在 `gangpreempt` 中按逆向 `JobOrderFn`，在 `gangreclaim` 中按 `VictimQueueOrderFn` 排序。`ROI = localGain / globalCost` 仅计算目标请求的资源维度，各维 localGain 不超过目标需求。Safe 的 `GlobalRes` 为零，ROI 为正无穷。最后按 Job UID、首个任务 UID 等稳定排序。
@@ -871,9 +854,13 @@ groupSurplus[g]   = readySubJobs[g] - MinSubJobs[g]
 
 #### 4. 拓扑域内模拟调度与事务
 
+![图 8　候选超节点均有四张可用卡，节点间的分布决定两个 Worker 能否同时落位](images/gang-aware-eviction/08-domain-placement.svg)
+
 `BuildNominationPlanInDomain` 先用临时 `Statement` 将受害任务标记为 `Releasing`，再按工作表顺序模拟目标 SubJob。每个任务检查 Queue `Allocatable`、候选节点、PrePredicate 和抢占 Predicate，然后在满足 `Idle`／`FutureIdle` 条件的节点中评分并 `Pipeline`。子组须达到 `SubJobReady` 或 `SubJobPipelined`；累计达到 `JobPipelined` 后停止。
 
 模拟失败时撤销相关子组和操作链。成功时保存操作链、撤销临时状态，再由外层 `Statement` 恢复计划。`Commit` 逐项发起驱逐，缓存更新将 Pipeline 状态发布为 Pod 节点提名；外部错误记录到日志，不保证 API 操作原子性。`ApplySubJobNominations` 随后写入域提示，并标记 Job 缓存需要回写。 [后续缓存更新](../../pkg/scheduler/cache/cache.go)
+
+![图 9　从会话内模拟、撤销及恢复计划，到提交驱逐和下一轮分配的时序](images/gang-aware-eviction/09-commit-sequence.svg)
 
 #### 5. 提名节点分配
 
@@ -977,6 +964,8 @@ configurations:
 | P2 | 多级组树与设备拓扑 | 当前以平铺 SubJob 和现有设备检查为主 | 在分配、模拟和提名执行中一致支持多级组树、GPU／动态资源及拓扑约束 |
 
 P0 优先补齐策略与兼容性；P1 提高调度成功率并控制受害规模；P2 优化业务成本和复杂拓扑。对照社区版本已合并 PDB Unified 回调，本地尚未包含；部署时仍需验证 tier 组合和异步执行结果。
+
+![图 10　演进建议：故障恢复控制器、现有 Volcano 调度器与热备管理的职责和交互](images/gang-aware-eviction/10-recovery-architecture.svg)
 
 ### 第一阶段：建立清晰的策略边界和保护规则
 

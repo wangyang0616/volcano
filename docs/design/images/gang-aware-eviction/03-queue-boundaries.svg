@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" role="img" aria-labelledby="title desc"><title id="title">谁有资格让出资源？先看队列关系</title><desc id="desc">两个 Gang 动作共享分包和模拟算法，但选择候选作业的规则不同。</desc>
+<defs>
+<marker id="a245cbb" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#245cbb"/></marker>
+<marker id="a142c49" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#142c49"/></marker>
+<marker id="a425e78" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#425e78"/></marker>
+<marker id="aa74f11" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#a74f11"/></marker>
+<marker id="a08765e" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#08765e"/></marker>
+<marker id="a634c9d" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#634c9d"/></marker>
+</defs>
+<rect x="0" y="0" width="1280" height="720" rx="0" fill="#ffffff" stroke="none" stroke-width="1.6"/>
+<path d="M49 32 l11 -5 l11 5 l-11 5 Z" fill="#ffffff" stroke="#245cbb" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M49 38 l11 -5 l11 5 l-11 5 Z" fill="#ffffff" stroke="#245cbb" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M49 44 l11 -5 l11 5 l-11 5 Z" fill="#ffffff" stroke="#245cbb" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="84" y="44" text-anchor="start" fill="#245cbb" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="17" font-weight="700">策略边界   /   Volcano Queue</text>
+<text x="1230" y="44" text-anchor="end" fill="#425e78" font-family="Menlo, Consolas, monospace" font-size="16" font-weight="400">03 / 10</text>
+<text x="48" y="106" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="41" font-weight="700">谁有资格让出资源？先看队列关系</text>
+<text x="50" y="148" text-anchor="start" fill="#425e78" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="22" font-weight="400">两个 Gang 动作共享分包和模拟算法，但选择候选作业的规则不同。</text>
+<path d="M48 173 L1232 173" fill="none" stroke="#cbd8e5" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="48" y="227" text-anchor="start" fill="#245cbb" font-family="Menlo, Consolas, monospace" font-size="32" font-weight="700">gangpreempt</text>
+<text x="48" y="262" text-anchor="start" fill="#425e78" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="400">同一队列 · 按 Job 优先级</text>
+<text x="658" y="227" text-anchor="start" fill="#634c9d" font-family="Menlo, Consolas, monospace" font-size="32" font-weight="700">gangreclaim</text>
+<text x="658" y="262" text-anchor="start" fill="#425e78" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="400">跨队列 · 按回收资格和份额</text>
+<rect x="48" y="292" width="565" height="206" rx="8" fill="#e9f2ff" stroke="#245cbb" stroke-width="1.6"/>
+<text x="69" y="330" text-anchor="start" fill="#245cbb" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="22" font-weight="700">Queue A</text>
+<rect x="71" y="357" width="190" height="101" rx="8" fill="#ffffff" stroke="#cbd8e5" stroke-width="1.6"/>
+<text x="166.0" y="407.5" text-anchor="middle" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="23" font-weight="700">发起 Job</text>
+<text x="166.0" y="434.5" text-anchor="middle" fill="#425e78" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="18" font-weight="400">优先级 100</text>
+<rect x="392" y="357" width="196" height="101" rx="8" fill="#ffffff" stroke="#cbd8e5" stroke-width="1.6"/>
+<text x="490.0" y="407.5" text-anchor="middle" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="23" font-weight="700">受害 Job</text>
+<text x="490.0" y="434.5" text-anchor="middle" fill="#425e78" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="18" font-weight="400">优先级 10</text>
+<path d="M269 408 L382 408" fill="none" stroke="#245cbb" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#a245cbb)"/>
+<rect x="658" y="292" width="246" height="206" rx="8" fill="#f0ebfa" stroke="#634c9d" stroke-width="1.6"/>
+<text x="678" y="330" text-anchor="start" fill="#634c9d" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="22" font-weight="700">Queue A</text>
+<rect x="678" y="357" width="205" height="101" rx="8" fill="#ffffff" stroke="#cbd8e5" stroke-width="1.6"/>
+<text x="780.5" y="407.5" text-anchor="middle" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="23" font-weight="700">发起 Job</text>
+<text x="780.5" y="434.5" text-anchor="middle" fill="#425e78" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="18" font-weight="400">队列有回收资格</text>
+<rect x="982" y="292" width="249" height="206" rx="8" fill="#f0ebfa" stroke="#634c9d" stroke-width="1.6"/>
+<text x="1001" y="330" text-anchor="start" fill="#634c9d" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="22" font-weight="700">Queue B</text>
+<rect x="1001" y="357" width="209" height="101" rx="8" fill="#ffffff" stroke="#cbd8e5" stroke-width="1.6"/>
+<text x="1105.5" y="407.5" text-anchor="middle" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="23" font-weight="700">受害 Job</text>
+<text x="1105.5" y="434.5" text-anchor="middle" fill="#425e78" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="18" font-weight="400">队列允许回收</text>
+<path d="M909 408 L974 408" fill="none" stroke="#634c9d" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#a634c9d)"/>
+<text x="50" y="547" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="23" font-weight="700">受害 Job 优先级必须严格更低。</text>
+<text x="50" y="584" text-anchor="start" fill="#425e78" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="19" font-weight="400">候选任务状态为 Bound 或 Running。</text>
+<text x="658" y="547" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="23" font-weight="700">受害 Job 可以具有更高优先级。</text>
+<text x="658" y="584" text-anchor="start" fill="#425e78" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="19" font-weight="400">仅选 Running 任务，仍须通过已配置的份额过滤。</text>
+<path d="M48 641 L1232 641" fill="none" stroke="#cbd8e5" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="49" y="666" width="5" height="24" rx="2" fill="#245cbb" stroke="none" stroke-width="1.6"/>
+<text x="68" y="685" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="20" font-weight="400">箭头从发起方指向受害方。通过队列初筛后，两个动作都检查可抢占属性，并评估受害作业的 Gang 影响。</text>
+</svg>

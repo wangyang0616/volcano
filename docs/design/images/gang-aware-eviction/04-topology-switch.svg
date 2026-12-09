@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" role="img" aria-labelledby="title desc"><title id="title">同一个节点，回加如何减少驱逐量？</title><desc id="desc">示例节点无空闲 CPU，A 占 2 核，B 占 6 核。目标 Pod 请求 6 核，受害顺序为 A、B。</desc>
+<defs>
+<marker id="a245cbb" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#245cbb"/></marker>
+<marker id="a142c49" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#142c49"/></marker>
+<marker id="a425e78" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#425e78"/></marker>
+<marker id="aa74f11" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#a74f11"/></marker>
+<marker id="a08765e" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#08765e"/></marker>
+<marker id="a634c9d" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 9 5 L 0 10 Z" fill="#634c9d"/></marker>
+</defs>
+<rect x="0" y="0" width="1280" height="720" rx="0" fill="#ffffff" stroke="none" stroke-width="1.6"/>
+<path d="M49 32 l11 -5 l11 5 l-11 5 Z" fill="#ffffff" stroke="#245cbb" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M49 38 l11 -5 l11 5 l-11 5 Z" fill="#ffffff" stroke="#245cbb" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M49 44 l11 -5 l11 5 l-11 5 Z" fill="#ffffff" stroke="#245cbb" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="84" y="44" text-anchor="start" fill="#245cbb" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="17" font-weight="700">机制对比   /   Volcano preempt</text>
+<text x="1230" y="44" text-anchor="end" fill="#425e78" font-family="Menlo, Consolas, monospace" font-size="16" font-weight="400">04 / 10</text>
+<text x="48" y="106" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="41" font-weight="700">同一个节点，回加如何减少驱逐量？</text>
+<text x="50" y="148" text-anchor="start" fill="#425e78" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="22" font-weight="400">示例节点无空闲 CPU，A 占 2 核，B 占 6 核。目标 Pod 请求 6 核，受害顺序为 A、B。</text>
+<path d="M48 173 L1232 173" fill="none" stroke="#cbd8e5" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="48" y="211" width="1183" height="174" rx="10" fill="#ffffff" stroke="#cbd8e5" stroke-width="1.6"/>
+<rect x="48" y="211" width="253" height="174" rx="10" fill="#e9f2ff" stroke="none" stroke-width="1.6"/>
+<text x="70" y="274" text-anchor="start" fill="#245cbb" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="31" font-weight="700">关闭</text>
+<text x="70" y="313" text-anchor="start" fill="#245cbb" font-family="Menlo, Consolas, monospace" font-size="16" font-weight="700">normalPreempt</text>
+<rect x="48" y="416" width="1183" height="174" rx="10" fill="#ffffff" stroke="#cbd8e5" stroke-width="1.6"/>
+<rect x="48" y="416" width="253" height="174" rx="10" fill="#e4f6ef" stroke="none" stroke-width="1.6"/>
+<text x="70" y="479" text-anchor="start" fill="#08765e" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="31" font-weight="700">开启</text>
+<text x="70" y="518" text-anchor="start" fill="#08765e" font-family="Menlo, Consolas, monospace" font-size="16" font-weight="700">topologyAwarePreempt</text>
+<text x="332" y="255" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700">先移除 A</text>
+<rect x="332" y="273" width="36" height="41" rx="4" fill="#fff0dc" stroke="#a74f11" stroke-width="1.6"/>
+<text x="350" y="301" text-anchor="middle" fill="#a74f11" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700">×</text>
+<rect x="372" y="273" width="36" height="41" rx="4" fill="#fff0dc" stroke="#a74f11" stroke-width="1.6"/>
+<text x="390" y="301" text-anchor="middle" fill="#a74f11" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700">×</text>
+<rect x="412" y="273" width="36" height="41" rx="4" fill="#e9f2ff" stroke="#245cbb" stroke-width="1.6"/>
+<text x="430" y="301" text-anchor="middle" fill="#245cbb" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700">B</text>
+<rect x="452" y="273" width="36" height="41" rx="4" fill="#e9f2ff" stroke="#245cbb" stroke-width="1.6"/>
+<text x="470" y="301" text-anchor="middle" fill="#245cbb" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700">B</text>
+<rect x="492" y="273" width="36" height="41" rx="4" fill="#e9f2ff" stroke="#245cbb" stroke-width="1.6"/>
+<text x="510" y="301" text-anchor="middle" fill="#245cbb" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700">B</text>
+<rect x="532" y="273" width="36" height="41" rx="4" fill="#e9f2ff" stroke="#245cbb" stroke-width="1.6"/>
+<text x="550" y="301" text-anchor="middle" fill="#245cbb" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700">B</text>
+<rect x="572" y="273" width="36" height="41" rx="4" fill="#e9f2ff" stroke="#245cbb" stroke-width="1.6"/>
+<text x="590" y="301" text-anchor="middle" fill="#245cbb" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700">B</text>
+<rect x="612" y="273" width="36" height="41" rx="4" fill="#e9f2ff" stroke="#245cbb" stroke-width="1.6"/>
+<text x="630" y="301" text-anchor="middle" fill="#245cbb" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700">B</text>
+<text x="332" y="345" text-anchor="start" fill="#425e78" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="19" font-weight="400">暂得 2 核，继续尝试。</text>
+<path d="M669 293 L736 293" fill="none" stroke="#245cbb" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#a245cbb)"/>
+<text x="770" y="255" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700">再移除 B</text>
+<rect x="770" y="273" width="36" height="41" rx="4" fill="#fff0dc" stroke="#a74f11" stroke-width="1.6"/>
+<text x="788" y="301" text-anchor="middle" fill="#a74f11" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700">×</text>
+<rect x="810" y="273" width="36" height="41" rx="4" fill="#fff0dc" stroke="#a74f11" stroke-width="1.6"/>
+<text x="828" y="301" text-anchor="middle" fill="#a74f11" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700">×</text>
+<rect x="850" y="273" width="36" height="41" rx="4" fill="#fff0dc" stroke="#a74f11" stroke-width="1.6"/>
+<text x="868" y="301" text-anchor="middle" fill="#a74f11" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700">×</text>
+<rect x="890" y="273" width="36" height="41" rx="4" fill="#fff0dc" stroke="#a74f11" stroke-width="1.6"/>
+<text x="908" y="301" text-anchor="middle" fill="#a74f11" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700">×</text>
+<rect x="930" y="273" width="36" height="41" rx="4" fill="#fff0dc" stroke="#a74f11" stroke-width="1.6"/>
+<text x="948" y="301" text-anchor="middle" fill="#a74f11" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700">×</text>
+<rect x="970" y="273" width="36" height="41" rx="4" fill="#fff0dc" stroke="#a74f11" stroke-width="1.6"/>
+<text x="988" y="301" text-anchor="middle" fill="#a74f11" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700">×</text>
+<rect x="1010" y="273" width="36" height="41" rx="4" fill="#fff0dc" stroke="#a74f11" stroke-width="1.6"/>
+<text x="1028" y="301" text-anchor="middle" fill="#a74f11" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700">×</text>
+<rect x="1050" y="273" width="36" height="41" rx="4" fill="#fff0dc" stroke="#a74f11" stroke-width="1.6"/>
+<text x="1068" y="301" text-anchor="middle" fill="#a74f11" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700">×</text>
+<text x="770" y="345" text-anchor="start" fill="#425e78" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="19" font-weight="400">共腾出 8 核，选中 A 和 B。</text>
+<text x="332" y="460" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700">模拟移除 A、B</text>
+<rect x="332" y="478" width="36" height="41" rx="4" fill="#fff0dc" stroke="#a74f11" stroke-width="1.6"/>
+<text x="350" y="506" text-anchor="middle" fill="#a74f11" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700">×</text>
+<rect x="372" y="478" width="36" height="41" rx="4" fill="#fff0dc" stroke="#a74f11" stroke-width="1.6"/>
+<text x="390" y="506" text-anchor="middle" fill="#a74f11" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700">×</text>
+<rect x="412" y="478" width="36" height="41" rx="4" fill="#fff0dc" stroke="#a74f11" stroke-width="1.6"/>
+<text x="430" y="506" text-anchor="middle" fill="#a74f11" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700">×</text>
+<rect x="452" y="478" width="36" height="41" rx="4" fill="#fff0dc" stroke="#a74f11" stroke-width="1.6"/>
+<text x="470" y="506" text-anchor="middle" fill="#a74f11" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700">×</text>
+<rect x="492" y="478" width="36" height="41" rx="4" fill="#fff0dc" stroke="#a74f11" stroke-width="1.6"/>
+<text x="510" y="506" text-anchor="middle" fill="#a74f11" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700">×</text>
+<rect x="532" y="478" width="36" height="41" rx="4" fill="#fff0dc" stroke="#a74f11" stroke-width="1.6"/>
+<text x="550" y="506" text-anchor="middle" fill="#a74f11" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700">×</text>
+<rect x="572" y="478" width="36" height="41" rx="4" fill="#fff0dc" stroke="#a74f11" stroke-width="1.6"/>
+<text x="590" y="506" text-anchor="middle" fill="#a74f11" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700">×</text>
+<rect x="612" y="478" width="36" height="41" rx="4" fill="#fff0dc" stroke="#a74f11" stroke-width="1.6"/>
+<text x="630" y="506" text-anchor="middle" fill="#a74f11" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700">×</text>
+<text x="332" y="550" text-anchor="start" fill="#425e78" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="19" font-weight="400">目标可放置后，按逆序回加。</text>
+<path d="M669 499 L736 499" fill="none" stroke="#08765e" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#a08765e)"/>
+<text x="770" y="460" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700">回加 B 失败，回加 A 成功</text>
+<rect x="770" y="478" width="36" height="41" rx="4" fill="#e9f2ff" stroke="#245cbb" stroke-width="1.6"/>
+<text x="788" y="506" text-anchor="middle" fill="#245cbb" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700">A</text>
+<rect x="810" y="478" width="36" height="41" rx="4" fill="#e9f2ff" stroke="#245cbb" stroke-width="1.6"/>
+<text x="828" y="506" text-anchor="middle" fill="#245cbb" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700">A</text>
+<rect x="850" y="478" width="36" height="41" rx="4" fill="#fff0dc" stroke="#a74f11" stroke-width="1.6"/>
+<text x="868" y="506" text-anchor="middle" fill="#a74f11" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700">×</text>
+<rect x="890" y="478" width="36" height="41" rx="4" fill="#fff0dc" stroke="#a74f11" stroke-width="1.6"/>
+<text x="908" y="506" text-anchor="middle" fill="#a74f11" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700">×</text>
+<rect x="930" y="478" width="36" height="41" rx="4" fill="#fff0dc" stroke="#a74f11" stroke-width="1.6"/>
+<text x="948" y="506" text-anchor="middle" fill="#a74f11" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700">×</text>
+<rect x="970" y="478" width="36" height="41" rx="4" fill="#fff0dc" stroke="#a74f11" stroke-width="1.6"/>
+<text x="988" y="506" text-anchor="middle" fill="#a74f11" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700">×</text>
+<rect x="1010" y="478" width="36" height="41" rx="4" fill="#fff0dc" stroke="#a74f11" stroke-width="1.6"/>
+<text x="1028" y="506" text-anchor="middle" fill="#a74f11" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700">×</text>
+<rect x="1050" y="478" width="36" height="41" rx="4" fill="#fff0dc" stroke="#a74f11" stroke-width="1.6"/>
+<text x="1068" y="506" text-anchor="middle" fill="#a74f11" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700">×</text>
+<text x="770" y="550" text-anchor="start" fill="#425e78" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="19" font-weight="400">最终只驱逐 B，腾出 6 核。</text>
+<path d="M48 641 L1232 641" fill="none" stroke="#cbd8e5" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="49" y="666" width="5" height="24" rx="2" fill="#245cbb" stroke="none" stroke-width="1.6"/>
+<text x="68" y="685" text-anchor="start" fill="#142c49" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="20" font-weight="400">enableTopologyAwarePreemption 仅控制旧 preempt。跨 Job 路径仍须满足发起 Job 的 Pipeline 条件才提交。</text>
+</svg>
