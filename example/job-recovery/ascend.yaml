@@ -1,0 +1,60 @@
+# Enable JobRecovery=true on both the admission and controller managers.
+# Use a dedicated namespace, a TaskD-enabled training image and an existing
+# checkpoint configuration. The example image is a placeholder.
+# Before enabling PodFaultDetected, restrict writes to the ClusterD summaries,
+# allocation annotations and reset ConfigMaps to the trusted components.
+apiVersion: batch.volcano.sh/v1alpha1
+kind: Job
+metadata:
+  name: demo
+  namespace: train
+spec:
+  schedulerName: volcano
+  queue: default
+  minAvailable: 3
+  maxRetry: 3
+  plugins:
+    # The webhook adds svc with publish-not-ready-addresses and hcclrank.
+    ascend-recovery: []
+  policies:
+    - events: [PodFailed, PodFaultDetected]
+      action: Recover
+      recovery:
+        steps:
+          - scope: Pod
+            fallbackOn: [NotApplicable, Failure, Timeout]
+            timeoutSeconds: 120
+          - scope: Job
+  tasks:
+    - name: worker
+      replicas: 3
+      minAvailable: 3
+      template:
+        spec:
+          restartPolicy: Never
+          # This is a user-declared layout constraint for TaskD's reset directory.
+          affinity:
+            podAntiAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                - topologyKey: kubernetes.io/hostname
+                  labelSelector:
+                    matchLabels:
+                      volcano.sh/job-name: demo
+                      volcano.sh/task-spec: worker
+          containers:
+            - name: trainer
+              image: example.invalid/trainer:taskd
+              resources:
+                limits:
+                  huawei.com/Ascend910: 8
+              volumeMounts:
+                - name: reset
+                  mountPath: /user/restore/reset/config
+                  readOnly: true
+          volumes:
+            - name: reset
+              hostPath:
+                # The Device Plugin writes only this Job's reset directory.
+                # Update the namespace and job name in this path together.
+                path: /user/restore/reset/train.reset-config-demo
+                type: DirectoryOrCreate

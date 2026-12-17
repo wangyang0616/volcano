@@ -62,9 +62,9 @@ class Job:
         self.pods[i] = new_uid
         return True
 
-    def finish(self, key, *, requirements_met):
-        # The caller checks the current members, known conflicts and any required notification.
-        if not self.active or self.key() != key or not requirements_met:
+    def finish(self, key, *, requirements_met, allocation_conflict=False):
+        # The caller checks membership, current allocation identity and any required notification.
+        if not self.active or self.key() != key or not requirements_met or allocation_conflict:
             return False
         if self.active.scope == "Pod":
             if self.group != self.active.pod_group_uid:
@@ -82,8 +82,8 @@ class Reset:
     def __init__(self):
         self.rv, self.count, self.marker = 1, 0, None
 
-    def update(self, job, key, rv, scheduled=True):
-        if not job.active or key != job.key() or not scheduled:
+    def update(self, job, key, rv, scheduled=True, *, allocation_conflict=False):
+        if not job.active or key != job.key() or not scheduled or allocation_conflict:
             return False
         if self.marker == key:
             return True
@@ -99,6 +99,61 @@ class RecoveryExamples(unittest.TestCase):
     def setUp(self):
         self.j, self.cm = Job(), Reset()
         self.a = [(3, "old-3")]
+
+    def test_same_card_without_clear(self):
+        # A one-way source supplies immutable event IDs and occurrence times.
+        # No clear message is generated. Both bindings use the same card.
+        def sources(job, binding, event, previous_id=None):
+            uid, device, bound_at = binding
+            event_id, failed_device, occurred_at = event
+            if event_id == previous_id or job.pods[3] != uid:
+                return []
+            if device == failed_device and bound_at < occurred_at:
+                return [(3, uid)]
+            return []
+
+        for scope in ("Pod", "Job"):
+            with self.subTest(scope=scope):
+                j, cm = Job(first=scope), Reset()
+                a, b = ("old-3", "card-3", 10), ("B", "card-3", 30)
+                original = ("F1", "card-3", 20)
+                self.assertTrue(j.submit(j.rv, 21, sources(j, a, original)))
+                key = j.key()
+                if scope == "Pod":
+                    self.assertTrue(j.replace(key, 3, "old-3", "B"))
+                else:
+                    j.group = "pg-b"
+                    j.pods = {i: f"new-{i}" for i in range(8)}
+                    j.pods[3] = "B"
+                self.assertEqual(sources(j, b, original), [])
+                self.assertEqual(sources(j, b, ("F1", "card-3", 40), previous_id="F1"), [])
+                self.assertFalse(j.finish(key, requirements_met=j.pods[3] == a[0]))
+                if scope == "Pod":
+                    self.assertTrue(cm.update(j, key, cm.rv))
+                    self.assertTrue(cm.update(j, key, cm.rv))
+                self.assertTrue(j.finish(key, requirements_met=j.pods[3] == b[0]))
+                self.assertFalse(j.submit(j.rv, 500, sources(j, b, original)))
+                self.assertEqual((j.retry, cm.count), (1, 1 if scope == "Pod" else 0))
+                new = sources(j, b, ("F2", "card-3", 509), previous_id="F1")
+                self.assertTrue(j.submit(j.rv, 510, new))
+
+    def test_current_isolation_conflict(self):
+        for sent in (False, True):
+            with self.subTest(already_notified=sent):
+                j, cm = Job(), Reset()
+                self.assertTrue(j.submit(j.rv, 0, self.a))
+                key = j.key()
+                self.assertTrue(j.replace(key, 3, "old-3", "B"))
+                if sent:
+                    self.assertTrue(cm.update(j, key, cm.rv))
+                # The enforcing source still forbids this allocation, even if
+                # the original fault has disappeared from the aggregate.
+                self.assertFalse(cm.update(j, key, cm.rv, allocation_conflict=True))
+                self.assertFalse(j.finish(key, requirements_met=True, allocation_conflict=True))
+                self.assertEqual((cm.count, j.retry, j.pods[3]), (int(sent), 1, "B"))
+                self.assertTrue(cm.update(j, key, cm.rv, allocation_conflict=False))
+                self.assertTrue(j.finish(key, requirements_met=cm.marker == key))
+                self.assertEqual((cm.count, j.retry), (1, 1))
 
     def test_duplicate_sources_and_two_workers(self):
         j = self.j

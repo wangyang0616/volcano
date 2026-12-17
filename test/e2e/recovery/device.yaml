@@ -1,0 +1,29 @@
+# Only for a disposable Kind cluster. Each worker registers eight test IDs
+# per product and exposes the selected IDs to CPU-only trainer containers.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: recovery-device
+  namespace: mindx-dl
+spec:
+  selector:
+    matchLabels:
+      app: recovery-device
+  template:
+    metadata:
+      labels:
+        app: recovery-device
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: device
+          image: volcanosh/fake-device:vc-recovery-test
+          imagePullPolicy: Never
+          volumeMounts:
+            - name: registration
+              mountPath: /var/lib/kubelet/device-plugins
+      volumes:
+        - name: registration
+          hostPath:
+            path: /var/lib/kubelet/device-plugins
+            type: Directory

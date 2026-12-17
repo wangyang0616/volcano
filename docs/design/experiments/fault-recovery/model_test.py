@@ -122,6 +122,13 @@ class Model(unittest.TestCase):
         self.assertIsNone(d.observe(0, "matched"))
         self.assertIsNone(d.observe(10, "failed"))
         self.assertEqual(d.observe(20, "clear"), "restart")
+        d = Decision(delay=30)
+        self.assertIsNone(d.observe(0, "matched"))
+        self.assertIsNone(d.observe(20, "clear"))
+        self.assertIsNone(d.observe(30))
+        self.assertIsNone(d.observe(40, "matched"))
+        self.assertEqual(d.observe(70), "recover")
+        self.assertEqual(d.observe(71, "clear"), "recover")
 
     def test_fault_interval(self):
         active, last = False, 0

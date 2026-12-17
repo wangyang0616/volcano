@@ -138,15 +138,15 @@ data:
 - 监听 add/update/delete，按分片 UID 替换本地贡献，按节点合并。键相同且内容相同去重。冲突、缩容遗留空串、短时缺片或解码失败只使相应视图待核实。完整 list 后仍须核对来源时间。分片没有全局事务号，跨片冲突不触发删除或清除。
 - 将逗号分隔的 `fault_code` 规范化为有序集合，逐码关联 `fault_time_and_level_map`。物理故障和分配区间只作 informer 索引，不设持久化故障清单。换主时先以全量视图建立基线。缺少历史清除或发生时间证据时，仅告警并复查，不猜测新旧。
 
-**故障何时算清除**
+**故障清除只影响候选和去重。** 以下区间仅供判断未提交的硬件候选是否仍有效、相同故障是否复发。Job worker 执行已提交动作时不读取区间作为通知、完成或回退条件。旧报告持续存在时不要求用户刷新分片。
 
 | 输入 | 区间与写入规则 |
 | --- | --- |
 | 初次确认 | 物理键取来源、Node UID、资源、物理卡、故障类型与码。在内存索引记录区间开始、可信发生时间、最高源时间和受影响绑定。相同物理键持续为故障时，即使告警时间被重写也不重开。不同码仍须独立证明在本次分配期内发生 |
 | 反复收到旧值 | 相同源时间和内容不推进，时间倒退不覆盖，新时间仍带同码只延长区间。分片搬迁、leader 切换、新 Pod UID、重复 LIST 均不产生第二次删除。首次 LIST 只建基线。缺少可复核的新发证据时可能错过停机期间的故障，不能仅凭当前分配触发 |
 | 确认故障区间结束 | 同一 Node UID 的完整可信更新，源时间晚于最后故障样本。`-Fault` 是有效数组且已移除原码，目标不在对应的 `-Unhealthy`、`-NetworkUnhealthy`、`-Recovering` 及隔离集合中，设备身份可核实。例 `-Fault="[]"` 且健康字段一致。重读最新分片与节点身份排除并发冲突后即可关闭，记录清除水位。无需等待第二个递增时间。仅缺键、空串、数组解码失败、时间相同内容冲突或计时器到期均不算 |
-| 重新允许分配 | 设备能否重新分配由 Device Plugin 与 kubelet 决定。关闭故障区间只用于事件去重，不能代替设备健康上报。节点总数恢复不能证明某张卡可用，替代实例仍要复核实际分配。晚于清除水位且命中当前绑定的新故障才可重开。若同码跨越过久且清除过程丢失，转人工核实，不能靠改写时间推断复发 |
-| 旧值持续或字段冲突 | 未清故障超过证据年龄、`-Unhealthy` 为空但 `-Fault` 仍保留旧码、来源不一致时，保留区间和高水位，标为待核实，不再据此产生动作。已清的稳定视图不因时间不变重新变成故障。若确认新分配仍使用已隔离的故障设备，报告 `AllocationConflict`，不循环重建。无新证据时由运维核实设备与上报链路，禁止 TTL 自动解封 |
+| 同卡重新分配 | Device Plugin 与 kubelet 决定设备是否可分配。A 的旧记录不能归到 B。B 复用该卡时，按第 3.2 节核实本次分配，无需观察到清除。区间仍打开时仅抑制旧故障重放。缺少清除且不能独立证明同码复发时，可能漏报本次复发 |
+| 旧值持续或字段冲突 | 未清故障超过证据年龄、`-Unhealthy` 为空但 `-Fault` 仍保留旧码、来源不一致时，保留区间和高水位，仅将该故障候选标为待核实，不据此启动新动作或阻塞当前编排。过期不证明健康，也不证明存在隔离冲突。已清的稳定视图不因时间不变重新变成故障 |
 
 **现场定位顺序**　按节点对照 `kube-system/mindx-dl-deviceinfo-<node>` 的 `DeviceInfoCfg.DeviceInfo`、所有聚合分片中同一 `CmName` 的 `UpdateTime/DeviceList`、Pod 分配与 kubelet 可分配量。[设备侧](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/ascend-device-plugin/pkg/device/ascend910.go#L666)分别写入可用、恢复中、不健康及故障数组。原始内容仍旧先查设备状态、故障缓存和写入错误。原始已清而汇总仍保留旧码，查 ClusterD 收集、各故障处理器、选主和写失败。内容都正确但时间不动，先考虑正常去重。两边都已清还反复重建，再查消费端水位、Pod 绑定和两路事件。原始 CM 由运维按需只读核对，不给常驻 Job worker 增加 kube-system 权限。
 
@@ -276,7 +276,7 @@ spec:
 原版 [BeforeCloseHandler](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/ascend-for-volcano/plugin/factory.go#L557) 在 `SchedulingTaskNum == 0` 时调用 [updateResetConfigMap](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/ascend-for-volcano/plugin/job.go#L453)。它检查单 Pod 开关、会话内去重和进程模式，先 GET 已有对象再更新。
 
 - 原生 [setSchedulingTaskNum](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/ascend-for-volcano/plugin/job.go#L660) 在 `MinAvailable` 与任务数不相等时设为[哨兵值 -1](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/ascend-for-volcano/plugin/const.go#L91)，相等时再[统计没有 NodeName 的任务](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/ascend-for-volcano/common/util/job.go#L186)。[会话标记](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/ascend-for-volcano/plugin/factory.go#L124)区分局部与整组，并保留已完成的通知。不能从“缓存中看不到 Pending”直接推断可通知。
-- Volcano 以实际对象为准。核对所有预期副本存在、未终止、身份正确且 `spec.nodeName` 非空，未发现明确的隔离或分配冲突，才处理局部通知。缺副本、旧 UID 尚在或只满足较小的 Gang 下限时不通知。先绑定后通知，不等 Pod Ready 或训练进度。对照原生会话时刻测量差异，不宣称两者严格同步。
+- Volcano 以实际对象为准。核对所有预期副本存在、未终止、身份正确且 `spec.nodeName` 非空，且无已确认的实际分配冲突，才处理局部通知。旧故障是否清除不参与判断。缺副本、旧 UID 尚在或只满足较小的 Gang 下限时不通知。先绑定后通知，不等 Pod Ready 或训练进度。对照原生会话时刻测量差异，不宣称两者严格同步。
 
 以下是从初始 0 变到 1 的测试向量。另由 worker 写入真实 VCJob ownerReference 和本次动作注解，更新时带原对象 UID 校验和 resourceVersion。
 
@@ -379,7 +379,7 @@ Volcano 不选择检查点、不指定路径、不要求新增提交清单。沿
 | 调用点 | 输入和输出 | 谁决定下一步 |
 | --- | --- | --- |
 | Job worker 创建资源前 | 插件名、有效规则、模板 → 支持的范围与具体字段错误 | 发现不兼容就报告并停止创建。不能因未知厂商默认走 Job |
-| 故障关联与当前分配校验 | 可信来源与实际分配 → 当前 Job、Pod UID、故障节点或设备及隔离证据。若仅订阅 PodFailed，直接使用已有失败事件 | 公共逻辑重新核实属主、版本和当前 UID，按有效策略选择重建范围。厂商不指定动作，不返回 Pod 调度补丁 |
+| 故障关联与当前分配校验 | 触发时核对故障与当时分配。补位时核对新成员的分配身份，无需故障源回报清除。若仅订阅 PodFailed，直接使用已有失败事件 | 公共逻辑重新核实属主、版本和当前 UID，按有效策略选择重建范围。厂商不指定动作，不返回 Pod 调度补丁 |
 | 选择局部范围 | 当前成员和目标 → 可替换、明确不适用或证据不足 | 只有明确不适用可评估 NotApplicable。0 号限制在昇腾实现内 |
 | 执行所需通知 | 当前动作键、已核实的成员和原生对象 → 已满足、待重查或已确认失败 | 无通知要求直接跳过。写结果不明先重读。只有公共 worker 根据策略升级 |
 
@@ -421,8 +421,53 @@ Volcano 不选择检查点、不指定路径、不要求新增提交清单。沿
 
 **排查顺序**　按 Job UID、版本、retryCount 和原 Pod UID 串联节点设备 CM、集群分片、当前分配、策略、PodGroup、绑定、reset 的 resourceVersion 与 RetryTime，最后对照节点文件、TaskD 日志和原有训练记录。API 写成功、文件落地、进程重启和恢复训练逐项记录。
 
+### 分配冲突长时间未解除
+
+**作业用户。** 仅有 ClusterD 旧告警时，无需等待清除、删 Pod 或重提作业。若有 `AllocationConflict`，应核对当前仍生效的隔离证据。运行中的 Pod 不会因 Warning 被暂停或迁移。用下列只读命令查看当前动作、事件和补位实例。把 Job UID、替代 Pod UID、节点、卡号及冲突时间交给平台。若可能损坏训练结果或不愿继续占用资源，通过平台正常终止整个 VCJob，并请平台确认旧执行者已退出或可靠隔离。勿反复删除单个 Pod、改写恢复状态或手动增加 reset。当前设计没有强制确认健康的用户开关。
+
+```sh
+ns=train
+job=demo
+pod=demo-worker-3
+kubectl -n "$ns" describe jobs.batch.volcano.sh "$job"
+kubectl -n "$ns" get pod "$pod" -o json | jq '{
+  uid:.metadata.uid, node:.spec.nodeName, phase:.status.phase,
+  devices:(.metadata.annotations // {} | with_entries(select(
+    .key=="huawei.com/kltDev" or .key=="huawei.com/AscendReal" or
+    (.key | startswith("ascend.kubectl.kubernetes.io/ascend-")))))}'
+```
+
+**平台运维。** 先对照事件中的 UID，避免排查到同名新实例。再按第 3 节核对物理设备，读取节点原始报告和全部汇总分片。命令仅用于诊断，不向 Job worker 增加读取节点原始 CM 的权限。
+
+```sh
+node=npu-03
+key="mindx-dl-deviceinfo-$node"
+kubectl -n kube-system get cm "$key" -o json |
+  jq -e '.data.DeviceInfoCfg | fromjson | .DeviceInfo | {UpdateTime,DeviceList}'
+kubectl -n mindx-dl get cm -l mx-consumer-volcano=true -o json |
+  jq -e --arg key "$key" '.items[] | .metadata.name as $cm |
+    select($cm | test("^cluster-info-device-[0-9]+$")) |
+    .data[$cm] as $raw | select($raw != "") |
+    ($raw | fromjson | .[$key]) as $row | select($row != null) |
+    {shard:$cm, CmName:$row.CmName, UpdateTime:$row.UpdateTime, DeviceList:$row.DeviceList}'
+```
+
+| 现场证据 | 处置及对当前作业的影响 |
+| --- | --- |
+| 仍有硬件风险，或确实分到了隔离卡 | 先由平台阻止该卡继续分配，检查设备插件、kubelet 与实际卡号。整机故障才按节点流程禁调。禁调不会停止已运行的容器。存在写入风险时先停止作业并核实隔离 |
+| 节点已恢复可分配，汇总仍有旧故障 | 核实新分配。旧报告不妨碍通知和完成，平台可独立排查采集、处理、选主和写出。不要修改汇总或刷新时间戳。若作业仍未完成，检查成员、分配映射、有效隔离和通知结果 |
+| 清除后汇总时间不再变化 | 内容相同时可能正常去重。清除可以结束旧故障区间，不能代替原隔离来源的解除证据，不能重启已完成动作 |
+| 已确认的实际隔离冲突短期无法解除，业务需要换资源 | 平台先确认故障设备不会再被分配。若已有授权且能安全交接，可走原有整组回退。否则用户可终止原作业，确认旧进程停止或可靠隔离、旧协议对象清理完成后，从可用检查点重新提交。重提属于新作业，不能计为本次快恢成功 |
+
 ## 9. 开发顺序和开工验证
 
-1. A3、A5 分别用两台节点加一个备用位置试跑原版环境。关闭专用分配，验证无 Operator 的设备视图、同名分配、reset 单写与首次落盘。核对一次局部动作的原生计数增量和实际续训结果。Agent 上报顺序与 Manager 重建行为仅供运行时排查。
-2. 开发已有 worker 中的策略、当前动作及删除保护。通过重复投递、条件更新冲突、响应丢失、换主、局部升级与普通作业回归测试。
-3. 使用真实 8 worker 对照组独立验收 Job、单 Pod、多 Pod 和回退。若组件或镜像不支持，列出不支持的产品组合和失败环节。独立核实实际续训，不能据无卡实验开放生产能力。
+**社区开发与无卡验证。** 公共 worker 的策略、动作重放和删除保护与[无卡用例](./multi-vendor-fault-recovery-acceptance.md#社区无卡自验证)同步开发。测试侧只替代厂商输入，公共用例按对象身份和操作次数判断结果，厂商字段留在昇腾测试数据和断言中。
+
+| 测试边界 | 如何生成输入或观察输出 |
+| --- | --- |
+| 设备分配 | 测试 DaemonSet 参考 [Kubernetes 设备健康测试](https://github.com/kubernetes/kubernetes/blob/v1.36.1/test/e2e_node/device_plugin_failures_test.go#L128)，通过标准设备插件接口注册模拟 ID，按 kubelet 的 Allocate 请求返回，无需驱动或设备挂载。Allocate 不带 Pod UID。测试侧通过本节点 PodResources 和当前 Pod 核对名称、容器、节点、资源和分配 ID，确认属于当前实例后按第 3.2 节填写注解，写入带 UID 前置校验。同名旧记录未排除时不生成有效证据 |
+| 产品差异 | 分别加载[首接产品表](#首接产品与设备身份)的 A3 和 A5 资源名、注解键与故障字段。A5 至少覆盖一组逻辑 ID 与物理 ID 不同的映射和一组缺映射的反例。不用同一份 A3 样本简单改名，也不依赖定制选卡注解 |
+| 故障注入 | 独立控制 ListAndWatch 设备健康变更、第 3.1 节聚合分片更新和容器退出的顺序。有效记录取自本轮实际分配和可信时间。负例保留过期时间、错误 UID 或不完整配置。测试身份仅在独立测试集群获准写对应输入，生产权限和归属检查不变 |
+| 通知与续训 | 测试只读观察 Volcano 写出的 reset 内容、校验值和动作键，区分初始化、局部递增和整组归零。社区不代写通知或模拟成功回执。文件同步、TaskD 实际消费和训练恢复由原版环境验证 |
+
+**厂商联调。** A3、A5 分别用两个 worker 加一个备用位置试跑，关闭专用分配，验证无 Operator 的设备视图、同名分配、reset 单写和首次落盘。再以 8 个 worker 对照组独立验收 Job、单 Pod、多 Pod 和回退，按场景准备备用位置。分别记录训练进度及失败组合。

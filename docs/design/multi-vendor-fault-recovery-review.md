@@ -10,6 +10,8 @@
 
 | 发现 | 设计决定 | 验证依据 |
 | --- | --- | --- |
+| ClusterD 会保留旧时间和旧故障。等待清除可能阻塞已重新分配的同卡副本 | 只在提交前取消候选、同码去重时利用清除。新成员按实际分配和有效隔离约束核验，通知与完成不查旧故障区间 | I04、I07、I08、P06、P11、R05 |
+| 社区开发者没有 NPU，规则模型也无法发现真实管控组件与 kubelet 的集成问题 | 用 Kind 跑实际 Volcano 和 CPU 容器，仅在测试侧模拟设备、分配及故障报告。社区编排合入与产品续训分开判定 | [无卡自验证](./multi-vendor-fault-recovery-acceptance.md#社区无卡自验证)、J01、P01、P06、F01、T01、T07 |
 | 在 webhook 按有效步骤决定依赖，会重复实现 Task 和 Job 策略匹配 | 只按 `ascend-recovery` 键补齐 `svc`、`hcclrank`，保留显式参数。纯 Job 同样有网络与 rank 变化。Job worker 仅在实际需要局部协议时要求发布未就绪地址 | [依赖合并实验](./experiments/fault-recovery/README.md#4-volcano-网络插件和控制器模型)、A11–A13 |
 | 静态模板不能证明镜像、训练进程和网络可用。通用框架也不一定有物理卡分配接口 | 运行条件交部署和端到端验证。仅订阅 PodFailed 不要求设备接口。使用硬件来源时由厂商核实归属 | E01–E11、R05 |
 | 整组按旧版本清理。局部目标表既多余又会漏掉已补位的成员 | Job 只保留范围和旧 PodGroup UID。Pod 另存目标，授权超时才存起点。升级时原子替换当前动作 | P10、R08、T04 |
@@ -55,7 +57,7 @@
 
 | 编号与场景 | 原生行为或证据 | v10 结果及差异 |
 | --- | --- | --- |
-| C08　设备故障命中和清除 | 常规判定会取[节点不健康卡清单](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/ascend-for-volcano/internal/rescheduling/node.go#L121)与[任务实际用卡的交集](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/ascend-for-volcano/internal/rescheduling/task.go#L115)，[组装原因](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/ascend-for-volcano/internal/rescheduling/reschedule.go#L1044)时过滤 `NotHandleFault`。故障明细、健康清单和作业归属各有用途 | **统一按当前分配求交，保留保守限制。** 同一完整视图中不健康清单、可处理级别和有效分配一致才触发。隔离类需确认实际占用，复位类不并发处理。缺少明细、跨片冲突或 A5 映射不明时仍可能比原生少触发。分别验明清除和恢复可分配。 |
+| C08　设备故障命中和清除 | 常规判定会取[节点不健康卡清单](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/ascend-for-volcano/internal/rescheduling/node.go#L121)与[任务实际用卡的交集](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/ascend-for-volcano/internal/rescheduling/task.go#L115)，[组装原因](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/ascend-for-volcano/internal/rescheduling/reschedule.go#L1044)时过滤 `NotHandleFault`。故障明细、健康清单和作业归属各有用途 | **统一按当前分配求交，保留保守限制。** 同一完整视图中不健康清单、可处理级别和有效分配一致才触发。隔离类需确认实际占用，复位类不并发处理。缺少明细、跨片冲突或 A5 映射不明时仍可能比原生少触发。分别验明故障去重和恢复可分配。清除丢失可能漏识别同码复发，不能阻塞已提交动作。 |
 | C09　节点、网络、关联和亚健康 | [节点数据](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/ascend-for-volcano/internal/rescheduling/node.go#L241)和[任务分类](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/ascend-for-volcano/internal/rescheduling/reschedule.go#L1121)还判断节点不健康、非首轮节点缺失、适用的 DPU/RDMA 影响、关联故障及亚健康。[可选策略](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/docs/zh/scheduling/04_usage/05_fault_recovery/01_resumable_training/02_configuration/01_configuring_fault_handling_policies.md#L47)允许忽略或按条件退出重调度。单独一条网络告警不保证触发 | **覆盖较窄**。无 NodeD。Node Ready、污点和可选 NPD 默认用于诊断。启用可信来源、故障归属明确且节点已显式禁调才可据此触发。无完整网络、公共故障、关联域推导或亚健康退出策略。节点仍 Ready 的局部故障可能漏报。需按源证明影响域、隔离、解隔离与重调度，不能把 NPD 当成全部原生信号 |
 | C10　业务异常和信号乱序 | [无条件重试](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/docs/zh/scheduling/06_api/15_yaml_configuration.md#L411)要求异常能转为失败且有可用次数。[原生 VCJob 配置](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/docs/zh/scheduling/06_api/15_yaml_configuration.md#L426)按场景去掉普通策略或用 `PodFailed → Ignore`，让原生插件接管。硬件可在 Pod 仍运行时单独触发 | **配置可映射，时序有差异**。目标侧若两类故障都要快恢，显式订阅两个事件的 `Recover`。只复制 `Ignore` 不会启动业务快恢。保留普通 `PodFailed → RestartJob` 时仅提交前可关联，窗口初值 10 秒。普通重启先提交会失去局部机会。全员同时失败时在普通终态判断前先裁决有效请求，见 I13 |
 | C11　重试次数和连续故障 | [VCJob 文档](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/docs/zh/scheduling/06_api/15_yaml_configuration.md#L120)描述 `maxRetry` 缺省或 0 时默认 3 次重调度，并规定与 `fault-retry-times` 的组合上限。[原生插件](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/ascend-for-volcano/internal/rescheduling/reschedule.go#L611)在重启调用成功且原因为 `PodFailed` 时扣业务余量。该点尚未证明训练已恢复 | **预算不等价。** 按 Job 现有上限，实际提交的 Pod 和 Job 各扣一次。重复投递不扣，跳过局部直达 Job 只扣一次。TaskD 内部余量独立 |
@@ -69,7 +71,7 @@
 
 ### 开发优先级与发布口径
 
-优先验证 C07、C08、C16。若原版组件无法稳定通知或重新组网，记录失败组合，不能要求客户补脚本。功能、能力对照和性能收益分别验收。只有 Job 成功、Pod 全部升级时，不能发布为两种粒度均已支持。
+社区 PR 先通过无卡编排测试。厂商联调优先验证 C07、C08、C16。若原版组件无法稳定通知或重新组网，记录失败组合，不能要求客户补脚本。功能、能力对照和性能收益分别验收。只有 Job 成功、Pod 全部升级时，不能发布为两种粒度均已支持。
 
 ## v10 公共 API 复核
 
@@ -98,7 +100,7 @@ ClusterD 发布的节点和设备视图是 `mindx-dl/cluster-info-node-cm` 和�
 
 - 用节点身份、资源类型和物理卡 ID 建反向索引，交叉核对实际分配记录（昇腾候选字段为 `huawei.com/AscendReal`）、Pod UID、控制器属主和 Job UID。按节点作用的故障走节点索引。仅凭资源请求、同节点部署或 Pod 名称，证据不足以删除 Pod。
 - 将“禁止新分配”和“必须中断当前训练”分别判断。厂商负责解释故障级别、作用范围和恢复信号。通用策略只处理明确授权的动作。数据过期、映射缺失则重查并报告，不能把一个分片暂时消失当作故障解除。
-- 持续故障不能随新 UID 重开。优先核对原始发生时间和分配区间。没有连续证据时重列只建基线。时间戳前进或长时间静默均不等于清除。
+- 持续故障不能随新 UID 重开。优先核对原始发生时间和分配区间。没有连续证据时重列只建基线。时间戳前进或长时间静默均不等于清除。仅提供单向事件的厂商可用独立事件身份和可信发生时间区分新旧，无需提供清除接口。
 
 源码依据见 MindCluster `component/clusterd/pkg/application/resource/report.go:163–204`，`component/ascend-for-volcano/internal/rescheduling/{type.go:39–45,cache.go:222–249,task.go:77–95}` 和 `plugin/factory.go:652–697`。
 

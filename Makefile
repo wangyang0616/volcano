@@ -194,6 +194,20 @@ manifests: controller-gen
 		paths="./staging/src/volcano.sh/apis/pkg/apis/flow/v1alpha1" \
 		output:crd:artifacts:config=config/crd/jobflow/bases
 
+.PHONY: test-recovery
+# CPU-only recovery tests use real Job workers and fake Kubernetes clients.
+test-recovery:
+	GOOS=${OS} go test -count=1 -run '^TestRecovery' ./pkg/controllers/job ./pkg/controllers/job/recovery ./pkg/controllers/job/plugins/ascend ./pkg/webhooks/admission/jobs/mutate ./pkg/webhooks/admission/jobs/validate
+
+.PHONY: test-recovery-integration
+# KUBEBUILDER_ASSETS must contain kube-apiserver and etcd for envtest.
+test-recovery-integration:
+	GOOS=${OS} go test -count=1 -timeout=5m -tags=recovery_integration -run '^TestRecoveryControlPlane$$' -v ./pkg/controllers/job
+
+.PHONY: e2e-test-recovery
+e2e-test-recovery: vc-scheduler-image vc-controller-manager-image vc-webhook-manager-image
+	GOOS=${OS} TAG=$(TAG) ./test/e2e/recovery/run.sh
+
 unit-test:
 	go clean -testcache
 	if [ ${OS} = 'darwin' ];then\

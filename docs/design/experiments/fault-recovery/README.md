@@ -4,6 +4,12 @@
 
 2026-12-17，在 macOS arm64、Go 1.26.3、Python 3.14 上执行。MindCluster 使用 [v26.2.1](https://gitcode.com/Ascend/mind-cluster/tree/v26.2.1) 的 `9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb`。Volcano 实验使用本仓库 `72f73da86`，`svc.go` 与详设上游 `ad94316f0` 内容相同。未修改生产代码，未连接用户集群，无昇腾卡、CANN、HCCL 或真实 MindIO 运行库。
 
+**只跑设计模型。** 在 Volcano 仓库根目录执行下列命令。只需 Python 3，不需要外部源码、集群或设备。当前共 15 项，覆盖事件顺序、目标身份、计时、预算和重放。它们没有运行真实恢复控制器。要运行当前实现，请使用[控制面和 Kind 自验证入口](../../multi-vendor-fault-recovery-acceptance.md#社区无卡自验证)。
+
+```sh
+(cd docs/design/experiments/fault-recovery && python3 -B -m unittest model_test recovery_test)
+```
+
 ## 开工判断
 
 | 检视项 | 实验结论 | 仍需的证据 |
@@ -53,7 +59,7 @@
 
 [发布包默认分级](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/ascend-device-plugin/build/faultCode.json#L15)和[可选改级示例](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/docs/zh/scheduling/04_usage/04_fault_detection_and_diagnosis/03_configuration/05_task_hang_detection.md#L61)用于构造这两种输入。这里只证明 ClusterD 对给定节点 CM 的汇总行为。探针没有触发真实卡死、运行设备检测器或证明改级本身会生成何种卡清单。
 
-**结果解释**　26.2.1 的业务去重忽略纯时间变化。可以确认源时间长期不变并不必然代表上报中断。1003、1303 两次注入验证了源端冲突可传到汇总，不能据此认定现场一定是 Device Plugin 或 ClusterD 的缺陷。用一份比原故障更新且各字段一致的清除报告关闭区间，保留清除水位。不能等两个时间递增的健康报告，也不能只看 `-Unhealthy`。详设第 3 节列出源码与现场定位步骤。
+**结果解释**　26.2.1 的业务去重忽略纯时间变化。可以确认源时间长期不变并不必然代表上报中断。1003、1303 两次注入验证了源端冲突可传到汇总，不能据此认定现场一定是 Device Plugin 或 ClusterD 的缺陷。一份比原故障更新且各字段一致的清除报告可关闭去重区间。仅凭 `-Unhealthy` 为空无法判断清除。上表验证的是汇总行为，已提交的恢复动作无需等待清除。详设第 3 节列出源码与现场定位步骤。
 
 [Device Plugin 探针](./device_test.go.txt)直接调用 [checkPod](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/ascend-device-plugin/pkg/kubeclient/cur_node_informer.go#L67) 和 [ResourceEventHandler](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/ascend-device-plugin/pkg/kubeclient/kubeclient.go#L399)。仅有 AscendReal 不匹配，分别新增 `huawei.com/Ascend910` 或 `huawei.com/npu` 注解均使对应过滤器从 false 变 true，入队一次 Add，匹配后普通 Pod 更新不入队。通过过滤后的 CM 仅更改资源版本也入队一次 Update。未执行 [设备包落盘](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/ascend-device-plugin/pkg/device/ascendtolerance.go#L384)，目录存在性、截断重读与权限仍是 E07 前提。没有据此要求伪造选卡注解。
 
@@ -93,7 +99,7 @@
 
 另在该探针中注册仅模拟 `MINDX_TASK_ID` 注入的测试回调，与真实 `svc`、`hcclrank` 一起经过 `pluginOnPodCreate`。初建、补位、整组重建均使用同一 Job UID，同名重提改用新值。重复执行身份回调只保留一项，同名冲突、重复和未知引用被拒绝。模板和 Pod 亲和性保持不变，四次创建均保留 `volcano.sh/template-uid=demo-worker`。未实现正式插件或运行拟议的恢复分支。I13 和 P08 仍须验证真实换主、并发和重复交付。
 
-[控制器模型](./model_test.py)的四个测试仅执行拟议规则，覆盖信号正反序、同轮、错 UID、普通重启提交后迟报、取消、硬件延迟期清除、持续告警、清除后复发及删除前置条件。不能替代未来 Volcano 集成测试。实际 [syncJob](https://github.com/volcano-sh/volcano/blob/ad94316f0c420614c3e0108453148d271d79407e/pkg/controllers/job/job_controller_actions.go#L535) 会识别失同步注解并进入[删除分支](https://github.com/volcano-sh/volcano/blob/ad94316f0c420614c3e0108453148d271d79407e/pkg/controllers/job/job_controller_actions.go#L615)，因此恢复中不写该注解。
+[控制器模型](./model_test.py)的四个测试仅执行拟议规则，覆盖信号正反序、同轮、错 UID、普通重启提交后迟报、取消、硬件延迟期清除、提交后迟到的清除、持续告警、清除后复发及删除前置条件。不能替代未来 Volcano 集成测试。实际 [syncJob](https://github.com/volcano-sh/volcano/blob/ad94316f0c420614c3e0108453148d271d79407e/pkg/controllers/job/job_controller_actions.go#L535) 会识别失同步注解并进入[删除分支](https://github.com/volcano-sh/volcano/blob/ad94316f0c420614c3e0108453148d271d79407e/pkg/controllers/job/job_controller_actions.go#L615)，因此恢复中不写该注解。
 
 ### 节点禁调与解除
 
@@ -111,11 +117,13 @@
 
 ### v10 当前动作与重复投递
 
-[当前动作模型](./recovery_test.py)的九个测试均通过。模拟同一 Job 的条件更新、原生通知防重和无需通知的第二家厂商。未运行实际的快恢控制器或训练 Pod。
+[当前动作模型](./recovery_test.py)的 11 个测试均通过。模拟同一 Job 的条件更新、原生通知防重和无需通知的第二家厂商。未运行实际的快恢控制器或训练 Pod。
 
 | 重放输入 | 检查点 |
 | --- | --- |
 | 同一来源重复、多目标与旧资源版本提交 | 只保留两个不同目标，扣一次 |
+| 同卡替换，单向事件源不发清除 | Pod 和 Job 两条路径均可结束，分配身份不符不能完成。F1 迟报或同标识改时间无效。B 分配后独立发生的 F2 可再次提交 |
+| 本次分配违反有效隔离约束 | 尚未通知时暂缓，已通知时不重发。解除真实冲突后复用 B，最终只递增一次 |
 | 同名替换、响应丢失、动作已结束后再发旧事件 | 新 UID 不被旧请求删掉，reset 不双增。新 Pod 独立失败仍可再提交 |
 | 执行中出现第二个故障目标 | 不并发新增局部动作。只有 Failure 获授权才扩大一次，升级后不再持有局部目标和时限，旧动作不能继续写 |
 | 等待资源及超时边界 | 无授权时不存起点，继续原调度。获授权时保留提交时刻，到期可升级，旧 Pod 已消失也能判断时间。缺失必要的起始时间时不升级、不扣账 |
@@ -145,7 +153,7 @@
 
 ## 5. 复现
 
-在 Volcano 仓库根目录执行。要求已校验的干净 MindCluster 发布源码、Go 与 Python 3，首次可能下载 Go 模块。权限实验另需 openssl、kubectl 及两个本地可执行文件，路径由参数指定。仅在开发机运行实验，勿使用生产凭据。
+在 Volcano 仓库根目录执行。完整的 `run.py` 实验要求已校验的干净 MindCluster 发布源码、Go 与 Python 3，首次可能下载 Go 模块。权限实验另需 openssl、kubectl 及两个本地可执行文件，路径由参数指定。仅在开发机运行实验，勿使用生产凭据。
 
 ```sh
 probe=docs/design/experiments/fault-recovery
@@ -155,7 +163,7 @@ python3 "$probe/model_test.py"
 python3 "$probe/recovery_test.py"
 ```
 
-第一条执行原生范围选择、Volcano svc、Job 控制器函数、调度过滤、四个 MindCluster 包和 CPU 进程实验，包含四项信号模型和九项当前动作示例。最后两条可在没有外部源码时单跑规则模型。范围选择使用上述临时模块，其余 Go 实验使用临时 overlay 添加测试并隐藏被测 MindCluster 包自带的测试文件，避免测试初始化和二进制打桩干扰。macOS 上 DCMI 的 C 枚举类型无法直接编译。仅设备编号测试在临时 overlay 中将两个未使用的多 Die 策略方法改为调用即失败，未修改被测编号函数或原版工作树。模块文件在临时目录中更新，保留原模块的相对路径规则。请使用 Python 默认模式，以保留断言。
+第一条执行原生范围选择、Volcano svc、Job 控制器函数、调度过滤、四个 MindCluster 包和 CPU 进程实验，包含4 项信号模型和 11 项当前动作示例。最后两条可在没有外部源码时单跑规则模型。范围选择使用上述临时模块，其余 Go 实验使用临时 overlay 添加测试并隐藏被测 MindCluster 包自带的测试文件，避免测试初始化和二进制打桩干扰。macOS 上 DCMI 的 C 枚举类型无法直接编译。仅设备编号测试在临时 overlay 中将两个未使用的多 Die 策略方法改为调用即失败，未修改被测编号函数或原版工作树。模块文件在临时目录中更新，保留原模块的相对路径规则。请使用 Python 默认模式，以保留断言。
 
 补充复现 EndpointSlice 测试。临时 modfile 保留本仓库的版本替换。
 
