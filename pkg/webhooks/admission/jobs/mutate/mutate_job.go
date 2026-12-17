@@ -19,7 +19,9 @@ package mutate
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
+	"strings"
 
 	admissionv1 "k8s.io/api/admission/v1"
 	whv1 "k8s.io/api/admissionregistration/v1"
@@ -27,6 +29,7 @@ import (
 	"k8s.io/klog/v2"
 
 	"volcano.sh/apis/pkg/apis/batch/v1alpha1"
+	"volcano.sh/volcano/pkg/controllers/job/plugins/ascend"
 	"volcano.sh/volcano/pkg/controllers/job/plugins/distributed-framework/mpi"
 	"volcano.sh/volcano/pkg/controllers/job/plugins/distributed-framework/pytorch"
 	"volcano.sh/volcano/pkg/controllers/job/plugins/distributed-framework/ray"
@@ -259,6 +262,17 @@ func patchDefaultPlugins(job *v1alpha1.Job) *patchOperation {
 		}
 	}
 
+	if _, ok := plugins[ascend.Name]; ok {
+		if _, found := plugins["hcclrank"]; !found {
+			plugins["hcclrank"] = []string{}
+		}
+		if !slices.ContainsFunc(plugins["svc"], func(arg string) bool {
+			name, _, _ := strings.Cut(arg, "=")
+			return name == "--publish-not-ready-addresses" || name == "-publish-not-ready-addresses"
+		}) {
+			plugins["svc"] = append(slices.Clone(plugins["svc"]), "--publish-not-ready-addresses=true")
+		}
+	}
 	return &patchOperation{
 		Op:    "replace",
 		Path:  "/spec/plugins",

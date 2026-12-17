@@ -42,6 +42,11 @@ func (cc *jobcontroller) pluginOnPodCreate(job *batch.Job, pod *v1.Pod) error {
 			return err
 		}
 	}
+	for name, provider := range cc.recoveryProviders {
+		if _, ok := job.Spec.Plugins[name]; ok {
+			return provider.VerifyPod(job, pod)
+		}
+	}
 	return nil
 }
 

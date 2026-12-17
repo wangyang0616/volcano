@@ -44,11 +44,11 @@ spec:
     # Valid policy events
     - name: validEvents
       expression: |
-        ["*","PodFailed","PodEvicted","PodPending","Unknown","TaskCompleted","JobUpdated","TaskFailed"]
+        ["*","PodFailed","PodFaultDetected","PodEvicted","PodPending","Unknown","TaskCompleted","JobUpdated","TaskFailed"]
     # Valid policy actions
     - name: validActions
       expression: |
-        ["AbortJob", "RestartJob", "RestartTask", "RestartPod", "TerminateJob", "CompleteJob", "ResumeJob"]
+        ["AbortJob", "Recover", "RestartJob", "RestartTask", "RestartPod", "TerminateJob", "CompleteJob", "ResumeJob"]
   validations:
     # Basic job validations
     # Validate minAvailable >= 0

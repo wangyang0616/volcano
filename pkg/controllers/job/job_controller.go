@@ -54,6 +54,7 @@ import (
 	"volcano.sh/volcano/pkg/controllers/apis"
 	jobcache "volcano.sh/volcano/pkg/controllers/cache"
 	"volcano.sh/volcano/pkg/controllers/framework"
+	"volcano.sh/volcano/pkg/controllers/job/recovery"
 	"volcano.sh/volcano/pkg/controllers/job/state"
 	"volcano.sh/volcano/pkg/features"
 )
@@ -92,6 +93,10 @@ type delayAction struct {
 
 // jobcontroller the Job jobcontroller type.
 type jobcontroller struct {
+	recoveryProviders map[string]recovery.Provider
+	runFaultSource    func(<-chan struct{})
+	failedSince       sync.Map // Pod UID -> time.Time, only for failures without FinishedAt
+
 	kubeClient kubernetes.Interface
 	vcClient   vcclientset.Interface
 
@@ -263,6 +268,11 @@ func (cc *jobcontroller) Initialize(opt *framework.ControllerOption) error {
 
 	cc.delayActionMap = make(map[string]map[string]*delayAction)
 
+	if cc.jobLister != nil && utilfeature.DefaultFeatureGate.Enabled(features.JobRecovery) {
+		if err := cc.initRecovery(); err != nil {
+			return err
+		}
+	}
 	// Register actions
 	state.SyncJob = cc.syncJob
 	state.KillJob = cc.killJob
@@ -272,6 +282,9 @@ func (cc *jobcontroller) Initialize(opt *framework.ControllerOption) error {
 
 // Run start JobController.
 func (cc *jobcontroller) Run(stopCh <-chan struct{}) {
+	if cc.runFaultSource != nil {
+		go cc.runFaultSource(stopCh)
+	}
 	cc.informerFactory.Start(stopCh)
 	cc.vcInformerFactory.Start(stopCh)
 
@@ -372,6 +385,10 @@ func (cc *jobcontroller) processNextReq(count uint32) bool {
 	}
 
 	delayAct := applyPolicies(jobInfo.Job, &req)
+	if cc.handleRecovery(jobInfo, req, delayAct) {
+		queue.Forget(req)
+		return true
+	}
 
 	if delayAct.delay != 0 {
 		klog.V(3).Infof("Execute <%v> on Job <%s/%s> after %s",
@@ -490,6 +507,14 @@ func (cc *jobcontroller) AddDelayActionForJob(req apis.Request, delayAct *delayA
 			return
 		}
 
+		// A timer must never execute a concurrent lifecycle action while a
+		// recovery is being committed by the Job worker.
+		if recovery.Enabled(jobInfo.Job) {
+			req.Action = delayAct.action
+			cc.cleanupDelayActions(delayAct)
+			cc.getWorkerQueue(delayAct.jobKey).Add(req)
+			return
+		}
 		st := state.NewState(jobInfo)
 		if st == nil {
 			klog.Errorf("Invalid state <%s> of Job <%v/%v>",

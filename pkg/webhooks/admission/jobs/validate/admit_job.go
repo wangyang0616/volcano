@@ -39,7 +39,10 @@ import (
 	schedulingv1beta1 "volcano.sh/apis/pkg/apis/scheduling/v1beta1"
 	jobhelpers "volcano.sh/volcano/pkg/controllers/job/helpers"
 	"volcano.sh/volcano/pkg/controllers/job/plugins"
+	"volcano.sh/volcano/pkg/controllers/job/plugins/ascend"
 	controllerMpi "volcano.sh/volcano/pkg/controllers/job/plugins/distributed-framework/mpi"
+	"volcano.sh/volcano/pkg/controllers/job/recovery"
+	"volcano.sh/volcano/pkg/features"
 	"volcano.sh/volcano/pkg/webhooks/router"
 	"volcano.sh/volcano/pkg/webhooks/schema"
 	"volcano.sh/volcano/pkg/webhooks/util"
@@ -119,6 +122,10 @@ func AdmitJobs(ar admissionv1.AdmissionReview) *admissionv1.AdmissionResponse {
 
 func validateJobCreate(job *v1alpha1.Job, reviewResponse *admissionv1.AdmissionResponse) string {
 	var b strings.Builder
+	if _, ok := job.Spec.Plugins[ascend.Name]; ok && !utilfeature.DefaultFeatureGate.Enabled(features.JobRecovery) {
+		reviewResponse.Allowed = false
+		return "spec.plugins.ascend-recovery requires JobRecovery"
+	}
 	taskNames := map[string]struct{}{}
 	var totalReplicas int32
 
@@ -164,7 +171,7 @@ func validateJobCreate(job *v1alpha1.Job, reviewResponse *admissionv1.AdmissionR
 		} else {
 			taskNames[task.Name] = struct{}{}
 		}
-		if err := validatePolicies(task.Policies, field.NewPath("spec.tasks.policies")); err != nil {
+		if err := validatePolicies(task.Policies, field.NewPath("spec", "tasks").Index(index).Child("policies")); err != nil {
 			b.WriteString(err.Error())
 			fmt.Fprintf(&b, " valid events are %v, valid actions are %v;",
 				getValidEvents(), getValidActions())
@@ -266,6 +273,16 @@ func validateJobUpdate(old, new *v1alpha1.Job) error {
 
 	if len(old.Spec.Tasks) != len(new.Spec.Tasks) {
 		return fmt.Errorf("job updates may not add or remove tasks")
+	}
+	if recovery.Enabled(old) {
+		if new.Spec.MinAvailable != old.Spec.MinAvailable {
+			return fmt.Errorf("recovery requires a fixed minAvailable")
+		}
+		for i := range old.Spec.Tasks {
+			if old.Spec.Tasks[i].Replicas != new.Spec.Tasks[i].Replicas || !apiequality.Semantic.DeepEqual(old.Spec.Tasks[i].MinAvailable, new.Spec.Tasks[i].MinAvailable) {
+				return fmt.Errorf("recovery requires fixed replicas and minAvailable in spec.tasks[%d]", i)
+			}
+		}
 	}
 	// other fields under spec are not allowed to mutate
 	new.Spec.MinAvailable = old.Spec.MinAvailable

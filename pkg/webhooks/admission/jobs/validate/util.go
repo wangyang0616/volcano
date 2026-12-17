@@ -21,29 +21,34 @@ import (
 
 	"github.com/hashicorp/go-multierror"
 	"k8s.io/apimachinery/pkg/util/validation/field"
+	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	"k8s.io/kubernetes/pkg/apis/core/validation"
 
 	batchv1alpha1 "volcano.sh/apis/pkg/apis/batch/v1alpha1"
 	busv1alpha1 "volcano.sh/apis/pkg/apis/bus/v1alpha1"
+	"volcano.sh/volcano/pkg/controllers/job/recovery"
+	"volcano.sh/volcano/pkg/features"
 )
 
 // policyEventMap defines all policy events and whether to allow external use.
 var policyEventMap = map[busv1alpha1.Event]bool{
-	busv1alpha1.AnyEvent:           true,
-	busv1alpha1.PodFailedEvent:     true,
-	busv1alpha1.PodEvictedEvent:    true,
-	busv1alpha1.PodPendingEvent:    true,
-	busv1alpha1.JobUnknownEvent:    true,
-	busv1alpha1.TaskCompletedEvent: true,
-	busv1alpha1.TaskFailedEvent:    true,
-	busv1alpha1.JobUpdatedEvent:    true,
-	busv1alpha1.OutOfSyncEvent:     false,
-	busv1alpha1.CommandIssuedEvent: false,
-	busv1alpha1.PodRunningEvent:    false,
+	busv1alpha1.AnyEvent:              true,
+	busv1alpha1.PodFaultDetectedEvent: true,
+	busv1alpha1.PodFailedEvent:        true,
+	busv1alpha1.PodEvictedEvent:       true,
+	busv1alpha1.PodPendingEvent:       true,
+	busv1alpha1.JobUnknownEvent:       true,
+	busv1alpha1.TaskCompletedEvent:    true,
+	busv1alpha1.TaskFailedEvent:       true,
+	busv1alpha1.JobUpdatedEvent:       true,
+	busv1alpha1.OutOfSyncEvent:        false,
+	busv1alpha1.CommandIssuedEvent:    false,
+	busv1alpha1.PodRunningEvent:       false,
 }
 
 // policyActionMap defines all policy actions and whether to allow external use.
 var policyActionMap = map[busv1alpha1.Action]bool{
+	busv1alpha1.RecoverAction:          true,
 	busv1alpha1.AbortJobAction:         true,
 	busv1alpha1.RestartJobAction:       true,
 	busv1alpha1.RestartTaskAction:      true,
@@ -64,7 +69,15 @@ func validatePolicies(policies []batchv1alpha1.LifecyclePolicy, fldPath *field.P
 	policyEvents := map[busv1alpha1.Event]struct{}{}
 	exitCodes := map[int32]struct{}{}
 
-	for _, policy := range policies {
+	for i, policy := range policies {
+		if recovery.UsesRecovery(policy) {
+			if !utilfeature.DefaultFeatureGate.Enabled(features.JobRecovery) {
+				return field.Forbidden(fldPath.Index(i), "JobRecovery is disabled")
+			}
+			if e := recovery.ValidatePolicy(policy); e != nil {
+				return field.Invalid(fldPath.Index(i), policy.Action, e.Error())
+			}
+		}
 		if (policy.Event != "" || len(policy.Events) != 0) && policy.ExitCode != nil {
 			err = multierror.Append(err, fmt.Errorf("must not specify event and exitCode simultaneously"))
 			break
@@ -146,7 +159,7 @@ func removeDuplicates(eventList []busv1alpha1.Event) []busv1alpha1.Event {
 func getValidEvents() []busv1alpha1.Event {
 	var events []busv1alpha1.Event
 	for e, allow := range policyEventMap {
-		if allow {
+		if allow && (e != busv1alpha1.PodFaultDetectedEvent || utilfeature.DefaultFeatureGate.Enabled(features.JobRecovery)) {
 			events = append(events, e)
 		}
 	}
@@ -157,7 +170,7 @@ func getValidEvents() []busv1alpha1.Event {
 func getValidActions() []busv1alpha1.Action {
 	var actions []busv1alpha1.Action
 	for a, allow := range policyActionMap {
-		if allow {
+		if allow && (a != busv1alpha1.RecoverAction || utilfeature.DefaultFeatureGate.Enabled(features.JobRecovery)) {
 			actions = append(actions, a)
 		}
 	}

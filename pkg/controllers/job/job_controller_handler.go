@@ -99,7 +99,8 @@ func (cc *jobcontroller) updateJob(oldObj, newObj interface{}) {
 
 	// NOTE: Since we only reconcile job based on Spec, we will ignore other attributes
 	// For Job status, it's used internally and always been updated via our controller.
-	if equality.Semantic.DeepEqual(newJob.Spec, oldJob.Spec) && newJob.Status.State.Phase == oldJob.Status.State.Phase {
+	if equality.Semantic.DeepEqual(newJob.Spec, oldJob.Spec) && newJob.Status.State.Phase == oldJob.Status.State.Phase &&
+		equality.Semantic.DeepEqual(newJob.Status.Recovery, oldJob.Status.Recovery) {
 		klog.V(6).Infof("Job update event is ignored since no update in 'Spec'.")
 		return
 	}
@@ -391,6 +392,7 @@ func (cc *jobcontroller) deletePod(obj interface{}) {
 		JobVersion:  int32(dVersion),
 	}
 
+	cc.failedSince.Delete(pod.UID)
 	if err := cc.cache.DeletePod(pod); err != nil {
 		klog.Errorf("Failed to delete Pod <%s/%s>: %v in cache",
 			pod.Namespace, pod.Name, err)
@@ -438,6 +440,7 @@ func (cc *jobcontroller) processNextCommand() bool {
 	req := apis.Request{
 		Namespace: cmd.Namespace,
 		JobName:   cmd.TargetObject.Name,
+		JobUid:    cmd.TargetObject.UID,
 		Event:     bus.CommandIssuedEvent,
 		Action:    bus.Action(cmd.Action),
 	}

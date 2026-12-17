@@ -19,6 +19,7 @@ package plugins
 import (
 	"sync"
 
+	"volcano.sh/volcano/pkg/controllers/job/plugins/ascend"
 	"volcano.sh/volcano/pkg/controllers/job/plugins/distributed-framework/hcclrank"
 	"volcano.sh/volcano/pkg/controllers/job/plugins/distributed-framework/mpi"
 	"volcano.sh/volcano/pkg/controllers/job/plugins/distributed-framework/pytorch"
@@ -31,6 +32,7 @@ import (
 )
 
 func init() {
+	RegisterPluginBuilder(ascend.Name, ascend.New)
 	RegisterPluginBuilder("ssh", ssh.New)
 	RegisterPluginBuilder("env", env.New)
 	RegisterPluginBuilder("svc", svc.New)

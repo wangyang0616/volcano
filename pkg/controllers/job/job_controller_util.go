@@ -232,7 +232,7 @@ func applyPolicies(job *batch.Job, req *apis.Request) (delayAct *delayAction) {
 					policyEvents := getEventlist(policy)
 
 					if len(policyEvents) > 0 && len(req.Event) > 0 {
-						if checkEventExist(policyEvents, req.Event) || checkEventExist(policyEvents, v1alpha1.AnyEvent) {
+						if checkEventExist(policyEvents, req.Event) || (req.Event != v1alpha1.PodFaultDetectedEvent && checkEventExist(policyEvents, v1alpha1.AnyEvent)) {
 							// Check if the event requires a timeout configuration, and whether a timeout policy is specified.
 							// If the event does not require a timeout (shouldConfigureTimeout returns false),
 							// or if a timeout policy is already set (policy.Timeout != nil),
@@ -267,7 +267,7 @@ func applyPolicies(job *batch.Job, req *apis.Request) (delayAct *delayAction) {
 		policyEvents := getEventlist(policy)
 
 		if len(policyEvents) > 0 && len(req.Event) > 0 {
-			if checkEventExist(policyEvents, req.Event) || checkEventExist(policyEvents, v1alpha1.AnyEvent) {
+			if checkEventExist(policyEvents, req.Event) || (req.Event != v1alpha1.PodFaultDetectedEvent && checkEventExist(policyEvents, v1alpha1.AnyEvent)) {
 				if !(shouldConfigureTimeout(req.Event) && policy.Timeout == nil) {
 					delayAct.action = policy.Action
 					if policy.Timeout != nil {

@@ -230,6 +230,8 @@ func (cc *jobcontroller) killPods(jobInfo *apis.JobInfo, podRetainPhase state.Ph
 	job.Status.Terminating = terminating
 	job.Status.Unknown = unknown
 	job.Status.TaskStatusCount = taskStatusCount
+	// Explicit termination and abort cancel a committed recovery.
+	job.Status.Recovery = nil
 
 	if updateStatus != nil {
 		if updateStatus(&job.Status) {
@@ -285,6 +287,18 @@ func (cc *jobcontroller) killPods(jobInfo *apis.JobInfo, podRetainPhase state.Ph
 		}
 	}
 
+	switch newJob.Status.State.Phase {
+	case batch.Completed, batch.Failed, batch.Terminated:
+		if newJob.Status.Terminating == 0 && newJob.Status.Running == 0 && newJob.Status.Pending == 0 && newJob.Status.Unknown == 0 {
+			for name, provider := range cc.recoveryProviders {
+				if _, enabled := newJob.Spec.Plugins[name]; enabled {
+					if err := provider.Cleanup(context.TODO(), newJob); err != nil {
+						cc.recorder.Event(newJob, v1.EventTypeWarning, "RecoveryCleanupFailed", err.Error())
+					}
+				}
+			}
+		}
+	}
 	// NOTE(k82cn): DO NOT delete input/output until job is deleted.
 
 	return nil
@@ -831,43 +845,7 @@ func (cc *jobcontroller) createOrUpdatePodGroup(job *batch.Job) error {
 				job.Namespace, job.Name, err)
 			return err
 		}
-		minTaskMember := map[string]int32{}
-		for _, task := range job.Spec.Tasks {
-			minTaskMember[task.Name] = cc.getMinTaskMember(task)
-		}
-
-		pg := &scheduling.PodGroup{
-			ObjectMeta: metav1.ObjectMeta{
-				Namespace: job.Namespace,
-				// add job.UID into its name when create new PodGroup
-				Name:        cc.generateRelatedPodGroupName(job),
-				Annotations: job.Annotations,
-				Labels:      job.Labels,
-				OwnerReferences: []metav1.OwnerReference{
-					*metav1.NewControllerRef(job, helpers.JobKind),
-				},
-			},
-			Spec: scheduling.PodGroupSpec{
-				MinMember:         job.Spec.MinAvailable,
-				MinTaskMember:     minTaskMember,
-				Queue:             job.Spec.Queue,
-				MinResources:      cc.calcPGMinResources(job),
-				PriorityClassName: job.Spec.PriorityClassName,
-			},
-		}
-		if job.Spec.NetworkTopology != nil {
-			nt := &scheduling.NetworkTopologySpec{
-				Mode: scheduling.NetworkTopologyMode(job.Spec.NetworkTopology.Mode),
-			}
-			if job.Spec.NetworkTopology.HighestTierAllowed != nil {
-				nt.HighestTierAllowed = job.Spec.NetworkTopology.HighestTierAllowed
-			} else if job.Spec.NetworkTopology.HighestTierName != "" {
-				nt.HighestTierName = job.Spec.NetworkTopology.HighestTierName
-			}
-			pg.Spec.NetworkTopology = nt
-		}
-		// Adding PgSubGroupPolicy Information for PodGroup
-		setPgSubGroupPolicy(pg, job.Spec.Tasks)
+		pg := cc.newPodGroup(job)
 
 		if _, err = cc.vcClient.SchedulingV1beta1().PodGroups(job.Namespace).Create(context.TODO(), pg, metav1.CreateOptions{}); err != nil {
 			if !apierrors.IsAlreadyExists(err) {
@@ -893,6 +871,48 @@ func (cc *jobcontroller) createOrUpdatePodGroup(job *batch.Job) error {
 			job.Namespace, job.Name, err)
 	}
 	return err
+}
+
+func (cc *jobcontroller) newPodGroup(job *batch.Job) *scheduling.PodGroup {
+	minTaskMember := map[string]int32{}
+	for _, task := range job.Spec.Tasks {
+		minTaskMember[task.Name] = cc.getMinTaskMember(task)
+	}
+
+	pg := &scheduling.PodGroup{
+		ObjectMeta: metav1.ObjectMeta{
+			Namespace: job.Namespace,
+			// add job.UID into its name when create new PodGroup
+			Name:        cc.generateRelatedPodGroupName(job),
+			Annotations: job.Annotations,
+			Labels:      job.Labels,
+			OwnerReferences: []metav1.OwnerReference{
+				*metav1.NewControllerRef(job, helpers.JobKind),
+			},
+		},
+		Spec: scheduling.PodGroupSpec{
+			MinMember:         job.Spec.MinAvailable,
+			MinTaskMember:     minTaskMember,
+			Queue:             job.Spec.Queue,
+			MinResources:      cc.calcPGMinResources(job),
+			PriorityClassName: job.Spec.PriorityClassName,
+		},
+	}
+	if job.Spec.NetworkTopology != nil {
+		nt := &scheduling.NetworkTopologySpec{
+			Mode: scheduling.NetworkTopologyMode(job.Spec.NetworkTopology.Mode),
+		}
+		if job.Spec.NetworkTopology.HighestTierAllowed != nil {
+			nt.HighestTierAllowed = job.Spec.NetworkTopology.HighestTierAllowed
+		} else if job.Spec.NetworkTopology.HighestTierName != "" {
+			nt.HighestTierName = job.Spec.NetworkTopology.HighestTierName
+		}
+		pg.Spec.NetworkTopology = nt
+	}
+	// Adding PgSubGroupPolicy Information for PodGroup
+	setPgSubGroupPolicy(pg, job.Spec.Tasks)
+
+	return pg
 }
 
 func (cc *jobcontroller) getMinTaskMember(task batch.TaskSpec) int32 {

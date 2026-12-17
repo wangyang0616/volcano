@@ -205,6 +205,10 @@ func (ji *JobInfo) DeletePod(pod *v1.Pod) error {
 	}
 
 	if pods, found := ji.Pods[taskName]; found {
+		// A delayed tombstone must not remove the replacement from either index.
+		if current := pods[pod.Name]; current != nil && current.UID != pod.UID {
+			return nil
+		}
 		delete(pods, pod.Name)
 		if len(pods) == 0 {
 			delete(ji.Pods, taskName)
@@ -244,8 +248,8 @@ func (ji *JobInfo) HasPod(pod *v1.Pod) bool {
 	if !found {
 		return false
 	}
-	_, found = pods[pod.Name]
-	return found
+	current, found := pods[pod.Name]
+	return found && current != nil && current.UID == pod.UID
 }
 
 func GetPartitionID(pod *v1.Pod) string {
