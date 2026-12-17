@@ -1,0 +1,196 @@
+package resource
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"ascend-common/api"
+	"ascend-common/common-utils/hwlog"
+	"clusterd/pkg/application/faultmanager"
+	"clusterd/pkg/application/faultmanager/cmprocess"
+	"clusterd/pkg/common/constant"
+	"clusterd/pkg/common/util"
+	"clusterd/pkg/domain/device"
+	"clusterd/pkg/domain/faultdomain"
+	"clusterd/pkg/interface/kube"
+	v1 "k8s.io/api/core/v1"
+	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/wait"
+	"k8s.io/client-go/kubernetes/fake"
+	"k8s.io/client-go/rest"
+	vc "volcano.sh/apis/pkg/apis/batch/v1alpha1"
+)
+
+type missingAC struct{ failed chan string }
+
+func (m missingAC) RoundTrip(r *http.Request) (*http.Response, error) {
+	rsp := &http.Response{Request: r, StatusCode: 200, Header: http.Header{"Content-Type": []string{"application/json"}}}
+	if !strings.HasPrefix(r.URL.Path, "/apis/batch.volcano.sh/") {
+		select {
+		case m.failed <- r.URL.Path:
+		default:
+		}
+		rsp.StatusCode = 404
+		rsp.Body = io.NopCloser(strings.NewReader(`{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"NotFound","code":404}`))
+	} else if r.URL.Query().Get("watch") == "true" {
+		rd, wr := io.Pipe()
+		rsp.Body = rd
+		go func() { <-r.Context().Done(); wr.Close() }()
+	} else {
+		rsp.Body = io.NopCloser(strings.NewReader(`{"kind":"JobList","apiVersion":"batch.volcano.sh/v1alpha1","metadata":{"resourceVersion":"1"},"items":[{"metadata":{"name":"train","namespace":"ns","uid":"u"}}]}`))
+	}
+	return rsp, nil
+}
+
+func TestReviewCluster(t *testing.T) {
+	ctx := context.Background()
+	if err := hwlog.InitRunLogger(&hwlog.LogConfig{OnlyToStdout: true}, ctx); err != nil {
+		t.Fatal(err)
+	}
+	failed := make(chan string, 4)
+	core := fake.NewSimpleClientset()
+	if err := kube.ReviewClients(core, &rest.Config{Host: "https://probe.invalid", Transport: missingAC{failed}}); err != nil {
+		t.Fatal(err)
+	}
+	acDone := make(chan struct{})
+	go func() { kube.InitACJobInformer(); close(acDone) }()
+	select {
+	case path := <-failed:
+		if !strings.Contains(path, "ascend") {
+			t.Fatal(path)
+		}
+		t.Log("404", path)
+	case <-time.After(5 * time.Second):
+		t.Fatal("no AC request")
+	}
+	jobs := make(chan string, 4)
+	kube.AddVCJobFunc("test", func(_, n *vc.Job, _ string) { jobs <- n.Name })
+	vcDone := make(chan struct{})
+	go func() { kube.InitVCJobInformer(); close(vcDone) }()
+	select {
+	case <-vcDone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("VC sync")
+	}
+	select {
+	case name := <-jobs:
+		if name != "train" {
+			t.Fatal(name)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("VC add")
+	}
+	obs := make(chan *constant.DeviceInfo, 4)
+	kube.AddCmDeviceFunc("test", func(old, n *constant.DeviceInfo, op string) {
+		faultmanager.DeviceInfoCollector(old, n, op)
+		obs <- n
+	})
+	kube.InitCMInformer()
+	// InitCMInformer starts asynchronously. The fake tracker cannot replay a
+	// Create between the initial LIST and WATCH from a resource version.
+	if err := wait.PollImmediate(10*time.Millisecond, 5*time.Second, func() (bool, error) {
+		for _, a := range core.Actions() {
+			if a.GetVerb() == "watch" && a.GetResource().Resource == "configmaps" {
+				return true, nil
+			}
+		}
+		return false, nil
+	}); err != nil {
+		t.Fatalf("waiting for the fake ConfigMap watch: %v", err)
+	}
+	for _, tc := range []struct{ node, prefix string }{{"n1", "Ascend910"}, {"n2", "npu"}} {
+		t.Run(tc.prefix, func(t *testing.T) {
+			resource := "huawei.com/" + tc.prefix
+			cm := &v1.ConfigMap{ObjectMeta: meta.ObjectMeta{Name: constant.DeviceInfoPrefix + tc.node, Namespace: api.KubeNS, Labels: map[string]string{api.CIMCMLabelKey: constant.CmConsumerValue}}}
+			for i, ts := range []int64{100, 400, 401, 701, 1001, 1002, 1003, 1303, 1304, 1305, 1605, 1606, 1607} {
+				fault, available, details := "Ascend910-1", "Ascend910-0", `[{"fault_type":"CardUnhealthy","npu_name":"Ascend910-1","fault_code":"810103","fault_level":"RestartBusiness","fault_handling":"RestartBusiness","large_model_fault_level":"RestartBusiness","fault_time_and_level_map":{"810103":{"fault_time":99000,"fault_level":"RestartBusiness"}}}]`
+				if i >= 5 {
+					details = strings.Replace(details, "99000", "1002000", 1)
+				}
+				if i >= 6 {
+					fault, available = "", "Ascend910-0,Ascend910-1"
+				}
+				code, level := "810103", "RestartBusiness"
+				// Synthetic node CMs, not a real hardware detector or level mapper.
+				if ts == 1305 || ts == 1605 || ts == 1607 {
+					code, level = "200001002", "NotHandleFault"
+					if ts == 1607 {
+						level, fault, available = "SeparateNPU", "Ascend910-1", "Ascend910-0"
+					}
+					details = strings.NewReplacer("810103", code, "RestartBusiness", level,
+						"1002000", "1305000").Replace(details)
+					if ts == 1607 {
+						details = strings.Replace(details, "1305000", "1607000", 1)
+					}
+				}
+				if i >= 2 && i < 5 || ts == 1304 || ts == 1606 {
+					fault, available, details = "", "Ascend910-0,Ascend910-1", "[]"
+				}
+				rename := strings.NewReplacer("Ascend910-", tc.prefix+"-")
+				fault, available, details = rename.Replace(fault), rename.Replace(available), rename.Replace(details)
+				info := constant.DeviceInfoNoName{DeviceList: map[string]string{resource + "-Unhealthy": fault, resource: available, resource + "-Fault": details, resource + "-Recovering": "", resource + "-NetworkUnhealthy": ""}, UpdateTime: ts}
+				data, err := json.Marshal(constant.DeviceInfoCM{DeviceInfo: info, CheckCode: util.MakeDataHash(info)})
+				if err != nil {
+					t.Fatal(err)
+				}
+				cm.Data = map[string]string{api.DeviceInfoCMDataKey: string(data)}
+				cm.Annotations = map[string]string{"round": string(rune('a' + i))}
+				c := core.CoreV1().ConfigMaps(api.KubeNS)
+				if i == 0 {
+					_, err = c.Create(ctx, cm, meta.CreateOptions{})
+				} else {
+					_, err = c.Update(ctx, cm, meta.UpdateOptions{})
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				select {
+				case n := <-obs:
+					// Invoke the real processing and report functions synchronously.
+					if n.UpdateTime != ts {
+						t.Fatal("wrong informer input", n)
+					}
+					cmprocess.DeviceCenter.Process()
+					data := faultdomain.AdvanceFaultMapToOriginalFaultMap[*constant.DeviceInfo](faultmanager.QueryDeviceInfoToReport())
+					updateDeviceInfoCm(device.GetSafeData(data))
+					key := constant.ClusterDeviceInfo + "0"
+					out, err := kube.GetConfigMap(key, api.DLNamespace)
+					if err != nil {
+						t.Fatal(err)
+					}
+					var decoded map[string]constant.DeviceInfo
+					if err = json.Unmarshal([]byte(out.Data[key]), &decoded); err != nil {
+						t.Fatal(err)
+					}
+					got := decoded[cm.Name]
+					value, ok := got.DeviceList[resource+"-Unhealthy"]
+					t.Logf("VC synced, %s input=%d aggregate=%d unhealthy=%q fault=%q", key, ts, got.UpdateTime, value, got.DeviceList[resource+"-Fault"])
+					var faults []constant.DeviceFault
+					if err := json.Unmarshal([]byte(got.DeviceList[resource+"-Fault"]), &faults); err != nil {
+						t.Fatal(err)
+					}
+					if details == "[]" && len(faults) != 0 || details != "[]" && (len(faults) != 1 ||
+						faults[0].NPUName != tc.prefix+"-1" || faults[0].FaultCode != code || faults[0].FaultHandling != level) {
+						t.Fatal("fault mismatch", faults)
+					}
+					if !ok || value != fault || got.UpdateTime != []int64{100, 100, 401, 401, 401, 1002, 1003, 1003, 1304, 1305, 1305, 1606, 1607}[i] {
+						t.Fatal(got)
+					}
+
+				case <-time.After(5 * time.Second):
+					t.Fatal("no device event")
+				}
+			}
+		})
+	}
+	select {
+	case <-acDone:
+		t.Fatal("AC unexpectedly synced")
+	default:
+	}
+}

@@ -1,0 +1,149 @@
+package job
+
+import (
+	"fmt"
+	"reflect"
+	"testing"
+
+	v1 "k8s.io/api/core/v1"
+	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/util/workqueue"
+
+	batch "volcano.sh/apis/pkg/apis/batch/v1alpha1"
+	bus "volcano.sh/apis/pkg/apis/bus/v1alpha1"
+	"volcano.sh/volcano/pkg/controllers/apis"
+	jobcache "volcano.sh/volcano/pkg/controllers/cache"
+	"volcano.sh/volcano/pkg/controllers/job/plugins"
+	pi "volcano.sh/volcano/pkg/controllers/job/plugins/interface"
+)
+
+// Only model the training identity callback for a validated TaskD workload.
+// The Job controller, svc and hcclrank implementations are unmodified.
+type reviewIdentity struct{ pi.PluginInterface }
+
+func (reviewIdentity) OnPodCreate(p *v1.Pod, j *batch.Job) error {
+	if j.UID == "" || !meta.IsControlledBy(p, j) {
+		return fmt.Errorf("invalid controller UID")
+	}
+	c := &p.Spec.Containers[0]
+	seen := false
+	for _, env := range c.Env {
+		if env.Name == "MINDX_TASK_ID" {
+			if seen || env.ValueFrom != nil || env.Value != string(j.UID) {
+				return fmt.Errorf("conflicting MINDX_TASK_ID")
+			}
+			seen = true
+		}
+	}
+	if !seen {
+		c.Env = append(c.Env, v1.EnvVar{Name: "MINDX_TASK_ID", Value: string(j.UID)})
+	}
+	return nil
+}
+
+func TestReviewIdentityOnly(t *testing.T) {
+	plugins.RegisterPluginBuilder("review-identity", func(pi.PluginClientset, []string) pi.PluginInterface { return reviewIdentity{} })
+	j := &batch.Job{ObjectMeta: meta.ObjectMeta{Name: "demo", Namespace: "train", UID: "job-a"}}
+	j.Spec.Plugins = map[string][]string{"svc": {"--publish-not-ready-addresses=true"}, "hcclrank": {}, "review-identity": {}}
+	j.Spec.Tasks = []batch.TaskSpec{{Name: "worker", Replicas: 2}}
+	task := &j.Spec.Tasks[0]
+	template := &v1.PodTemplateSpec{ObjectMeta: meta.ObjectMeta{Name: task.Name}}
+	template.Spec.Containers = []v1.Container{{Name: "trainer"}}
+	template.Spec.Affinity = &v1.Affinity{PodAntiAffinity: &v1.PodAntiAffinity{RequiredDuringSchedulingIgnoredDuringExecution: []v1.PodAffinityTerm{{
+		TopologyKey: v1.LabelHostname, LabelSelector: &meta.LabelSelector{MatchLabels: map[string]string{batch.JobNameKey: j.Name, batch.TaskSpecKey: task.Name}},
+	}}}}
+	orig := template.DeepCopy()
+	cc := &jobcontroller{}
+	for i := 0; i < 4; i++ {
+		switch i {
+		case 1:
+			j.Status.RetryCount++
+		case 2:
+			j.Status.Version++
+			j.Status.RetryCount++
+		case 3:
+			j.UID = "job-b"
+			j.Status = batch.JobStatus{}
+		}
+		p := createJobPod(j, template, 1, false, nil, task)
+		if err := cc.pluginOnPodCreate(j, p); err != nil {
+			t.Fatal(err)
+		}
+		if err := (reviewIdentity{}).OnPodCreate(p, j); err != nil {
+			t.Fatal(err)
+		}
+		count := 0
+		for _, env := range p.Spec.Containers[0].Env {
+			if env.Name == "MINDX_TASK_ID" && env.Value == string(j.UID) {
+				count++
+			}
+		}
+		if count != 1 || p.Annotations[batch.PodTemplateKey] != "demo-worker" ||
+			p.Annotations["hccl/rankIndex"] != "1" || p.Spec.Subdomain != j.Name ||
+			!reflect.DeepEqual(orig, template) || !reflect.DeepEqual(p.Spec.Affinity, orig.Spec.Affinity) {
+			t.Fatalf("unexpected pod at iteration %d: %v", i, p)
+		}
+	}
+	for _, env := range [][]v1.EnvVar{
+		{{Name: "MINDX_TASK_ID", Value: "job-a"}},
+		{{Name: "MINDX_TASK_ID", ValueFrom: &v1.EnvVarSource{}}},
+		{{Name: "MINDX_TASK_ID", Value: "job-b"}, {Name: "MINDX_TASK_ID", Value: "job-b"}},
+	} {
+		p := createJobPod(j, template, 0, false, nil, task)
+		p.Spec.Containers[0].Env = env
+		if err := (reviewIdentity{}).OnPodCreate(p, j); err == nil {
+			t.Fatal("accepted an ambiguous or stale identity")
+		}
+	}
+}
+
+// This probe records current controller behavior before Recover is implemented.
+func TestReviewJobIdentityAndRelist(t *testing.T) {
+	job := &batch.Job{ObjectMeta: meta.ObjectMeta{Name: "demo", Namespace: "train", UID: "job-u"}}
+	job.Status.Version = 7
+	task := &batch.TaskSpec{Name: "worker", Replicas: 8}
+	template := &v1.PodTemplateSpec{ObjectMeta: meta.ObjectMeta{Name: task.Name}}
+	old := createJobPod(job, template, 3, false, nil, task)
+	job.Status.RetryCount++
+	replacement := createJobPod(job, template, 3, false, nil, task)
+	if old.Name != replacement.Name || meta.GetControllerOf(replacement).UID != job.UID ||
+		old.Annotations[batch.JobVersion] != "7" || replacement.Annotations[batch.JobVersion] != "7" ||
+		old.Annotations[batch.JobRetryCountKey] != "0" || replacement.Annotations[batch.JobRetryCountKey] != "1" ||
+		replacement.Annotations[batch.TaskIndex] != "3" {
+		t.Fatalf("unexpected pod identity: %v -> %v", old.ObjectMeta, replacement.ObjectMeta)
+	}
+	t.Logf("same name %s, version 7, creation retry 0 -> 1", replacement.Name)
+
+	for _, relist := range []bool{true, false} {
+		q := workqueue.NewTypedRateLimitingQueue(workqueue.DefaultTypedControllerRateLimiter[any]())
+		defer q.ShutDown()
+		cc := &jobcontroller{workers: 1, queueList: []workqueue.TypedRateLimitingInterface[any]{q}, cache: jobcache.New()}
+		check := func(want bus.Event) {
+			t.Helper()
+			if q.Len() != 1 {
+				t.Fatalf("unexpected queue length %d", q.Len())
+			}
+			item, _ := q.Get()
+			defer q.Done(item)
+			req := item.(apis.Request)
+			if req.Event != want || req.PodUID != "pod-a" || req.JobUid != job.UID {
+				t.Fatalf("unexpected request: %+v", req)
+			}
+			t.Logf("initial list with Failed=%t, event=%s", relist, req.Event)
+		}
+		pod := old.DeepCopy()
+		pod.UID, pod.ResourceVersion = "pod-a", "1"
+		pod.Status.Phase = v1.PodRunning
+		if relist {
+			pod.Status.Phase = v1.PodFailed
+		}
+		cc.addPod(pod)
+		check(bus.PodPendingEvent)
+		if !relist {
+			failed := pod.DeepCopy()
+			failed.ResourceVersion, failed.Status.Phase = "2", v1.PodFailed
+			cc.updatePod(pod, failed)
+			check(bus.PodFailedEvent)
+		}
+	}
+}

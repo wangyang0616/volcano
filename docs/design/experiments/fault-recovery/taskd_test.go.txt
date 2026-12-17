@@ -1,0 +1,107 @@
+package podrescheduling
+
+import (
+	"ascend-common/common-utils/hwlog"
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"taskd/common/constant"
+	"taskd/framework_backend/manager/infrastructure/storage"
+	"taskd/toolkit_backend/net/common"
+	"testing"
+)
+
+func TestReviewTaskD(t *testing.T) {
+	if err := hwlog.InitRunLogger(&hwlog.LogConfig{OnlyToStdout: true}, context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	a, b := common.AgentRole+"0", common.AgentRole+"1"
+	agents := map[string]*storage.AgentInfo{a: {Status: map[string]string{constant.ReportRestartTime: "8"}}, b: {Status: map[string]string{constant.ReportRestartTime: "8"}}}
+	snap := storage.SnapShot{AgentInfos: &storage.AgentInfos{Agents: agents}}
+	fresh := func() *PodReschedulingPlugin { return NewPodReschedulingPlugin().(*PodReschedulingPlugin) }
+	p := fresh()
+	write := func(data string) {
+		if err := os.WriteFile(constant.ResetConfigPath, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := func(label string, want bool, exit, restart int) {
+		r, e := p.Predicate(snap)
+		if e != nil || (r.CandidateStatus == constant.CandidateStatus) != want {
+			t.Fatalf("%s predicate=%v err=%v", label, r, e)
+		}
+		if want {
+			if _, e = p.Handle(); e != nil {
+				t.Fatal(e)
+			}
+		}
+		msgs, e := p.PullMsg()
+		if e != nil {
+			t.Fatal(e)
+		}
+		x, y := 0, 0
+		for _, m := range msgs {
+			switch m.Body.Code {
+			case constant.ExitAgentCode:
+				x += len(m.Receiver)
+				for _, id := range m.Receiver {
+					if id != b {
+						t.Fatal("wrong exit", id)
+					}
+				}
+			case constant.RestartAgentCode:
+				if label == "counter" {
+					buf, err := json.Marshal(m)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err = os.WriteFile(filepath.Join(filepath.Dir(constant.ResetConfigPath), "command.json"), buf, 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				y += len(m.Receiver)
+				for _, id := range m.Receiver {
+					if exit == 1 && id != a {
+						t.Fatal("wrong restart", id)
+					}
+				}
+			}
+		}
+		if x != exit || y != restart {
+			t.Fatalf("%s exit=%d restart=%d", label, x, y)
+		}
+		t.Logf("%s selected=%v exit=%d restart=%d", label, want, x, y)
+	}
+	const zero = `{"RetryTime":0}`
+	const one = `{"RetryTime":1}`
+	write(zero)
+	run("baseline", false, 0, 0)
+	write("{")
+	run("partial", false, 0, 0)
+	write(one)
+	run("counter", true, 0, 2)
+	run("replay", false, 0, 0)
+	p = fresh()
+	run("manager-recreated", true, 0, 2)
+	agents[a].Status[constant.ReportFaultRank] = "[0]"
+	run("rank-zero", false, 0, 0)
+	delete(agents[a].Status, constant.ReportFaultRank)
+	for _, early := range []bool{true, false} {
+		p = fresh()
+		write(zero)
+		agents[b].Status[constant.ReportFaultRank] = "[1]"
+		run("agent-fault", true, 1, 1)
+		if early {
+			write(one)
+		}
+		delete(agents[b].Status, constant.ReportFaultRank)
+		run("agent-cleared", true, 0, 0)
+		write(one)
+		if early {
+			run("absorbed", false, 0, 0)
+		} else {
+			run("second-restart", true, 0, 2)
+		}
+	}
+}

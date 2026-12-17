@@ -1,0 +1,23 @@
+package kube
+
+import (
+	ac "ascend-common/api/ascend-operator/client/clientset/versioned"
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
+	vc "volcano.sh/apis/pkg/client/clientset/versioned"
+)
+
+func ReviewClients(core kubernetes.Interface, cfg *rest.Config) error {
+	k8sClient = &K8sClient{ClientSet: core}
+	v, err := vc.NewForConfig(cfg)
+	if err != nil {
+		return err
+	}
+	vcK8sClient = &VcK8sClient{ClientSet: v}
+	a, err := ac.NewForConfig(cfg)
+	if err != nil {
+		return err
+	}
+	operatorClient = &OperatorClient{ClientSet: a}
+	return nil
+}

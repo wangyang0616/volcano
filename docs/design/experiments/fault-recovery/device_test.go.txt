@@ -1,0 +1,54 @@
+package kubeclient
+
+import (
+	"ascend-common/common-utils/hwlog"
+	"context"
+	v1 "k8s.io/api/core/v1"
+	"k8s.io/client-go/util/workqueue"
+	"testing"
+)
+
+type recorder struct {
+	workqueue.RateLimitingInterface
+	events []Event
+}
+
+func (q *recorder) AddRateLimited(item interface{}) { q.events = append(q.events, item.(Event)) }
+func TestReviewDevice(t *testing.T) {
+	if err := hwlog.InitRunLogger(&hwlog.LogConfig{OnlyToStdout: true}, context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for _, prefix := range []string{"Ascend910", "npu"} {
+		t.Run(prefix, func(t *testing.T) {
+			q := &recorder{}
+			client := &ClientK8s{Queue: q}
+			h := client.ResourceEventHandler(PodResource, checkPod)
+			p := &v1.Pod{}
+			p.Name = "worker"
+			p.Namespace = "train"
+			p.Annotations = map[string]string{"huawei.com/AscendReal": prefix + "-1"}
+			if checkPod(p) {
+				t.Fatal("unexpected filter match")
+			}
+			n := p.DeepCopy()
+			n.Annotations["huawei.com/"+prefix] = prefix + "-1"
+			h.OnUpdate(p, n)
+			n2 := n.DeepCopy()
+			n2.ResourceVersion = "2"
+			h.OnUpdate(n, n2)
+			if len(q.events) != 1 || q.events[0].Type != EventTypeAdd {
+				t.Fatal(q.events)
+			}
+			c := &v1.ConfigMap{}
+			c.Name = "reset"
+			c.Namespace = p.Namespace
+			next := c.DeepCopy()
+			next.ResourceVersion = "2"
+			client.ResourceEventHandler(CMResource, func(interface{}) bool { return true }).OnUpdate(c, next)
+			if len(q.events) != 2 || q.events[1].Type != EventTypeUpdate {
+				t.Fatal(q.events)
+			}
+			t.Log("filtered pod + accepted pod update + prefiltered CM update", q.events)
+		})
+	}
+}

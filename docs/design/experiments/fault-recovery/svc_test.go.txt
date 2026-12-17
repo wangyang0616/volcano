@@ -1,0 +1,179 @@
+package svc
+
+import (
+	"context"
+	v1 "k8s.io/api/core/v1"
+	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes/fake"
+	"reflect"
+	"strconv"
+	"strings"
+	"testing"
+	batch "volcano.sh/apis/pkg/apis/batch/v1alpha1"
+	"volcano.sh/volcano/pkg/controllers/job/plugins/distributed-framework/hcclrank"
+	plugins "volcano.sh/volcano/pkg/controllers/job/plugins/interface"
+)
+
+func TestReviewService(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		flags    []string
+		publish  bool
+		policies int
+	}{
+		{"default", nil, false, 1},
+		{"selected", []string{"--publish-not-ready-addresses=true"}, true, 1},
+		{"external", []string{"--publish-not-ready-addresses=true", "--disable-network-policy=true"}, true, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			k := fake.NewSimpleClientset()
+			p := New(plugins.PluginClientset{KubeClients: k}, c.flags)
+			j := &batch.Job{ObjectMeta: meta.ObjectMeta{Namespace: "train", Name: "demo", UID: "job-u"}}
+			j.Status.ControlledResources = map[string]string{}
+			j.Spec.Tasks = []batch.TaskSpec{{Name: "worker", Replicas: 2}}
+			for i := 0; i < 2; i++ {
+				if err := p.OnJobAdd(j); err != nil {
+					t.Fatal(err)
+				}
+			}
+			pod := &v1.Pod{ObjectMeta: meta.ObjectMeta{Name: "demo-worker-0", Namespace: "train"}}
+			pod.Spec.Containers = []v1.Container{{Name: "trainer"}}
+			if err := p.OnPodCreate(pod, j); err != nil {
+				t.Fatal(err)
+			}
+			if pod.Spec.Hostname != pod.Name || pod.Spec.Subdomain != j.Name {
+				t.Fatal(pod.Spec.Hostname, pod.Spec.Subdomain)
+			}
+			ctx := context.Background()
+			services := k.CoreV1().Services(j.Namespace)
+			policies := k.NetworkingV1().NetworkPolicies(j.Namespace)
+			s, err := services.Get(ctx, j.Name, meta.GetOptions{})
+			if err != nil || s.Spec.ClusterIP != "None" || s.Spec.PublishNotReadyAddresses != c.publish {
+				t.Fatal(s, err)
+			}
+			n, err := policies.List(ctx, meta.ListOptions{})
+			if err != nil || len(n.Items) != c.policies {
+				t.Fatal(n, err)
+			}
+			if err := p.OnJobDelete(j); err != nil {
+				t.Fatal(err)
+			}
+			ss, err := services.List(ctx, meta.ListOptions{})
+			if err != nil || len(ss.Items) != 0 {
+				t.Fatal(ss, err)
+			}
+			n, err = policies.List(ctx, meta.ListOptions{})
+			if err != nil || len(n.Items) != 0 {
+				t.Fatal(n, err)
+			}
+		})
+	}
+}
+
+// Model the proposed key-based merge after framework defaulting. No policy,
+// scope, Job status or cluster lookup is available to this function.
+// The dependency callbacks below are the real Volcano plugins.
+func TestReviewAscendDependencies(t *testing.T) {
+	type config = map[string][]string
+	normalize := func(m config) {
+		if _, enabled := m["ascend-recovery"]; !enabled {
+			return
+		}
+		if _, ok := m["hcclrank"]; !ok {
+			m["hcclrank"] = []string{}
+		}
+		for _, arg := range m["svc"] {
+			key, _, _ := strings.Cut(arg, "=")
+			if key == "--publish-not-ready-addresses" || key == "-publish-not-ready-addresses" {
+				return
+			}
+		}
+		m["svc"] = append(m["svc"], "--publish-not-ready-addresses=true")
+	}
+	t.Run("merge-only", func(t *testing.T) {
+		for _, c := range []struct {
+			name        string
+			input, want config
+		}{
+			{"no-ascend", config{"mpi": {}, "svc": {}, "ssh": {}}, config{"mpi": {}, "svc": {}, "ssh": {}}},
+			{"framework-defaults", config{"ascend-recovery": {}, "mpi": {}, "svc": {}, "ssh": {}},
+				config{"ascend-recovery": {}, "mpi": {}, "svc": {"--publish-not-ready-addresses=true"}, "ssh": {}, "hcclrank": {}}},
+			{"custom", config{"ascend-recovery": {}, "svc": {"--disable-network-policy=true"}, "hcclrank": {"--worker=worker"}},
+				config{"ascend-recovery": {}, "svc": {"--disable-network-policy=true", "--publish-not-ready-addresses=true"}, "hcclrank": {"--worker=worker"}}},
+			{"explicit-false", config{"ascend-recovery": {}, "svc": {"--publish-not-ready-addresses=false"}},
+				config{"ascend-recovery": {}, "svc": {"--publish-not-ready-addresses=false"}, "hcclrank": {}}},
+			{"short-form", config{"ascend-recovery": {}, "svc": {"-publish-not-ready-addresses"}},
+				config{"ascend-recovery": {}, "svc": {"-publish-not-ready-addresses"}, "hcclrank": {}}},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				normalize(c.input)
+				normalize(c.input)
+				if !reflect.DeepEqual(c.input, c.want) {
+					t.Fatalf("got %v, want %v", c.input, c.want)
+				}
+			})
+		}
+	})
+	expected := config{"ascend-recovery": {}, "svc": {"--publish-not-ready-addresses=true"}, "hcclrank": {}}
+	for name, m := range map[string]config{
+		"single":          {"ascend-recovery": {}},
+		"svc-only-extra":  {"ascend-recovery": {}, "svc": {}},
+		"rank-only-extra": {"ascend-recovery": {}, "hcclrank": {}},
+		"explicit":        {"ascend-recovery": {}, "svc": {}, "hcclrank": {}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			normalize(m)
+			normalize(m)
+			if !reflect.DeepEqual(m, expected) {
+				t.Fatal(m)
+			}
+			k := fake.NewSimpleClientset()
+			client := plugins.PluginClientset{KubeClients: k}
+			job := &batch.Job{ObjectMeta: meta.ObjectMeta{Name: "demo", Namespace: "train", UID: "j1"}}
+			job.Spec.Plugins = m
+			job.Spec.Tasks = []batch.TaskSpec{{Name: "worker", Replicas: 2}}
+			job.Status.ControlledResources = map[string]string{}
+			for _, reverse := range []bool{false, true} {
+				callbacks := []plugins.PluginInterface{New(client, m["svc"]), hcclrank.New(client, m["hcclrank"])}
+				if reverse {
+					callbacks[0], callbacks[1] = callbacks[1], callbacks[0]
+				}
+				for _, p := range callbacks {
+					if err := p.OnJobAdd(job); err != nil {
+						t.Fatal(err)
+					}
+				}
+				// Construct a fresh Pod every time, including the replacement worker.
+				for _, idx := range []int{0, 1, 1} {
+					rank := strconv.Itoa(idx)
+					pod := &v1.Pod{ObjectMeta: meta.ObjectMeta{Name: "demo-worker-" + rank, Namespace: "train",
+						Labels: map[string]string{batch.TaskIndex: rank}, Annotations: map[string]string{batch.TaskSpecKey: "worker"}}}
+					pod.Spec.Containers = []v1.Container{{Name: "trainer", Env: []v1.EnvVar{{Name: "NODE_RANK", Value: rank}}}}
+					for _, p := range callbacks {
+						if err := p.OnPodCreate(pod, job); err != nil {
+							t.Fatal(err)
+						}
+					}
+					c := pod.Spec.Containers[0]
+					if pod.Annotations[hcclrank.HCCLRankKey] != rank || pod.Spec.Hostname != pod.Name ||
+						pod.Spec.Subdomain != job.Name || len(pod.Spec.Volumes) != 1 || len(c.VolumeMounts) != 1 || len(c.Env) != 3 {
+						t.Fatalf("rank or service injection mismatch: %+v", pod)
+					}
+				}
+			}
+			ctx := context.Background()
+			svcs, err := k.CoreV1().Services(job.Namespace).List(ctx, meta.ListOptions{})
+			if err != nil || len(svcs.Items) != 1 || !svcs.Items[0].Spec.PublishNotReadyAddresses || svcs.Items[0].Spec.ClusterIP != "None" {
+				t.Fatal(svcs, err)
+			}
+			cms, err := k.CoreV1().ConfigMaps(job.Namespace).List(ctx, meta.ListOptions{})
+			if err != nil || len(cms.Items) != 1 {
+				t.Fatal(cms, err)
+			}
+			policies, err := k.NetworkingV1().NetworkPolicies(job.Namespace).List(ctx, meta.ListOptions{})
+			if err != nil || len(policies.Items) != 1 {
+				t.Fatal(policies, err)
+			}
+		})
+	}
+}

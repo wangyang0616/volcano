@@ -1,0 +1,78 @@
+package predicates
+
+import (
+	"testing"
+
+	v1 "k8s.io/api/core/v1"
+
+	batch "volcano.sh/apis/pkg/apis/batch/v1alpha1"
+	"volcano.sh/volcano/pkg/scheduler/api"
+	"volcano.sh/volcano/pkg/scheduler/conf"
+	"volcano.sh/volcano/pkg/scheduler/framework"
+	"volcano.sh/volcano/pkg/scheduler/uthelper"
+	"volcano.sh/volcano/pkg/scheduler/util"
+)
+
+// Compare Kubernetes node snapshots using the default Volcano predicates.
+// No recovery-specific selector, toleration or template annotation is added.
+func TestReviewRecoveryPlacement(t *testing.T) {
+	const faultKey = "example.com/hardware-fault"
+	pod := util.BuildPod("train", "demo-worker-1", "", v1.PodPending, api.BuildResourceList("1", "1G"), "pg", nil, nil)
+	pod.Annotations[batch.PodTemplateKey] = "demo-worker"
+	original := pod.DeepCopy()
+	for _, tc := range []struct {
+		name     string
+		ready    v1.ConditionStatus
+		taint    string
+		custom   bool
+		cordon   bool
+		tolerate bool
+		wantFit  bool
+	}{
+		{name: "ready-false-before-taint", ready: v1.ConditionFalse, wantFit: true},
+		{name: "not-ready", ready: v1.ConditionFalse, taint: v1.TaintNodeNotReady},
+		{name: "unreachable", ready: v1.ConditionUnknown, taint: v1.TaintNodeUnreachable},
+		{name: "custom-condition-only", ready: v1.ConditionTrue, custom: true, wantFit: true},
+		{name: "custom-no-schedule", ready: v1.ConditionTrue, custom: true, taint: faultKey},
+		{name: "explicit-toleration", ready: v1.ConditionTrue, custom: true, taint: faultKey, tolerate: true, wantFit: true},
+		{name: "cordon", ready: v1.ConditionTrue, cordon: true},
+		{name: "after-removal", ready: v1.ConditionTrue, wantFit: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			n := util.BuildNode("node-3", api.BuildResourceList("16", "16G", []api.ScalarResource{{Name: "pods", Value: "20"}}...), nil)
+			n.Status.Conditions = []v1.NodeCondition{{Type: v1.NodeReady, Status: tc.ready}}
+			if tc.custom {
+				n.Status.Conditions = append(n.Status.Conditions, v1.NodeCondition{Type: "HardwareFault", Status: v1.ConditionTrue})
+			}
+			n.Spec.Unschedulable = tc.cordon
+			if tc.taint != "" {
+				n.Spec.Taints = []v1.Taint{{Key: tc.taint, Effect: v1.TaintEffectNoSchedule}}
+			}
+			test := uthelper.TestCommonStruct{
+				Plugins: map[string]framework.PluginBuilder{PluginName: New},
+				Nodes:   []*v1.Node{n},
+			}
+			enabled := true
+			opt := conf.PluginOption{Name: PluginName, EnabledPredicate: &enabled}
+			ssn := test.RegisterSession([]conf.Tier{{Plugins: []conf.PluginOption{opt}}}, nil)
+			defer test.Close()
+			candidate := pod.DeepCopy()
+			if tc.tolerate {
+				candidate.Spec.Tolerations = []v1.Toleration{{Key: faultKey, Operator: v1.TolerationOpExists, Effect: v1.TaintEffectNoSchedule}}
+			}
+			task := api.NewTaskInfo(candidate)
+			if err := ssn.PrePredicateFn(task); err != nil {
+				t.Fatal(err)
+			}
+			node := ssn.Nodes[n.Name]
+			alloc := ssn.PredicateForAllocateAction(task, node)
+			preempt := ssn.PredicateForPreemptAction(task, node)
+			if (alloc == nil) != tc.wantFit || (preempt == nil) != tc.wantFit {
+				t.Fatalf("want fit=%t allocate=%v preempt=%v", tc.wantFit, alloc, preempt)
+			}
+			if candidate.Annotations[batch.PodTemplateKey] != original.Annotations[batch.PodTemplateKey] || candidate.Spec.Affinity != nil {
+				t.Fatal("unexpected Pod changes")
+			}
+		})
+	}
+}

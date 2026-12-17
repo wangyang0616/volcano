@@ -1,0 +1,55 @@
+package device
+
+import (
+	"context"
+	"testing"
+
+	"Ascend-device-plugin/pkg/common"
+	"ascend-common/api"
+	"ascend-common/common-utils/hwlog"
+	"ascend-common/devmanager"
+)
+
+// Only the A5 path may skip querying a device IP.
+type reviewA5Manager struct{ devmanager.DeviceInterface }
+
+func (reviewA5Manager) GetDevType() string { return api.Ascend910A5 }
+
+func TestReviewProducts(t *testing.T) {
+	if err := hwlog.InitRunLogger(&hwlog.LogConfig{OnlyToStdout: true}, context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	prev := common.ParamOption.RealCardType
+	defer func() { common.ParamOption.RealCardType = prev }()
+	devices := []common.NpuDevice{{LogicID: 2, PhyID: 5}, {LogicID: 5, PhyID: 2}}
+	mapping := buildLogicToPhyMap(devices)
+	for _, c := range []struct {
+		card, prefix string
+		want         int
+	}{
+		{api.Ascend910A3, "Ascend910", 2},
+		{api.Ascend910A5, "npu", 5},
+	} {
+		common.ParamOption.RealCardType = c.card
+		id, err := convertLogicToPhyIDWithLog(2, mapping)
+		if err != nil || id != c.want || getAscend910Name() != c.prefix {
+			t.Fatalf("card=%s prefix=%s converted=%d err=%v", c.card, getAscend910Name(), id, err)
+		}
+		t.Logf("card=%s prefix=%s input=2 configID=%d", c.card, c.prefix, id)
+	}
+	common.ParamOption.RealCardType = api.Ascend910A5
+	tool := &AscendTools{name: getAscend910Name(), dmgr: reviewA5Manager{}}
+	var physical []common.NpuDevice
+	var types []string
+	tool.assemblePhyDevices(common.DavinCiDev{LogicID: 5, PhyID: 2}, &physical, &types)
+	name := physical[0].DeviceName
+	ips, err := tool.getDeviceListIP([]string{name}, tool.name, devices)
+	ip, ok := ips[5]
+	if name != "npu-2" || err != nil || len(ips) != 1 || !ok || ip != "" {
+		t.Fatalf("physicalName=%s config=%v err=%v", name, ips, err)
+	}
+	t.Logf("injected physicalName=%s as RealDevice, configID=5 deviceIP=%q", name, ip)
+	if _, err := tool.getDeviceListIP([]string{"npu-7"}, tool.name, devices); err == nil {
+		t.Fatal("unknown A5 mapping accepted")
+	}
+}

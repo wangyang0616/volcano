@@ -1,0 +1,90 @@
+// Scope only. No Kubernetes client, no real scheduling session or TaskD.
+package selection
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"review/klog"
+	"review/plugin"
+	"review/util"
+)
+
+type FaultTask struct {
+	IsFaultTask, IsNpuTask  bool
+	NodeName, NodeRankIndex string
+	Labels                  map[string]string
+}
+type FaultJob struct {
+	JobUID, JobNamespace, JobName, ReScheduleLimit string
+	FaultTasks                                     []FaultTask
+	Labels                                         map[string]string
+	PendingSessionNum                              int
+	DeleteExecutedFlag                             bool
+}
+type deletePodInfo struct {
+	isMasterFault, isSuperPod bool
+	needRescheduleNodes       map[string]bool
+	ids                       []string
+}
+type ReScheduler struct {
+	Jobs map[string]plugin.SchedulerJob
+}
+
+// Ordinary jobs have neither fault-domain expansion nor super-pods.
+func (*FaultJob) isMasterPodAffectedByFault(*deletePodInfo, bool) bool { return false }
+func (*FaultJob) isContainTask([]string, string, plugin.ScheduleEnv) bool {
+	panic("unexpected super-pod")
+}
+
+func TestSelection(t *testing.T) {
+	for _, c := range []struct {
+		name, podMode, limit, faulty, zeroRole string
+		calls                                  int
+		want                                   string
+		wantCounter                            int
+		wantReopened                           bool
+	}{
+		{"job", "off", "", "3", "", 0, "01234567", 0, false},
+		{"single", "on", "", "3", "", 0, "3", 0, false},
+		{"two", "on", "", "36", "", 0, "36", 0, false},
+		{"master", "on", "", "0", "", 0, "01234567", 0, false},
+		{"capped-master", "on", "pod", "0", "", 0, "0", 0, false},
+		{"worker-label", "on", "", "0", "worker", 0, "0", 0, false},
+		{"before-threshold", "on", "", "3", "", 11, "3", 11, false},
+		{"threshold", "on", "", "3", "", 12, "01234567", 12, true},
+		{"capped", "on", "pod", "3", "", 12, "3", 0, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			labels := map[string]string{"pod-rescheduling": c.podMode}
+			job := plugin.SchedulerJob{Label: labels}
+			r := ReScheduler{Jobs: map[string]plugin.SchedulerJob{"j": job}}
+			f := FaultJob{JobUID: "j", Labels: labels, ReScheduleLimit: c.limit, DeleteExecutedFlag: true}
+			for i := 0; i < 8; i++ {
+				ix := fmt.Sprint(i)
+				task := FaultTask{NodeName: "n" + ix, NodeRankIndex: ix, IsNpuTask: true,
+					IsFaultTask: strings.Contains(c.faulty, ix)}
+				if i == 0 && c.zeroRole != "" {
+					task.Labels = map[string]string{"training.kubeflow.org/replica-type": c.zeroRole}
+				}
+				f.FaultTasks = append(f.FaultTasks, task)
+			}
+			for i := 0; i < c.calls; i++ {
+				r.singlePodReschedulingUpgrade(&f)
+			}
+			d := &deletePodInfo{}
+			d.isMasterFault = f.isMasterFault(d, true)
+			got := ""
+			for _, task := range f.FaultTasks {
+				if f.isNormalTaskCanBeDelete(task, &job, plugin.ScheduleEnv{}, d) {
+					got += task.NodeRankIndex
+				}
+			}
+			t.Logf("selected=%s counter=%d reopened=%t", got, f.PendingSessionNum, !f.DeleteExecutedFlag)
+			if got != c.want || f.PendingSessionNum != c.wantCounter || !f.DeleteExecutedFlag != c.wantReopened {
+				t.Fatalf("want selected=%s counter=%d reopened=%t", c.want, c.wantCounter, c.wantReopened)
+			}
+		})
+	}
+}
