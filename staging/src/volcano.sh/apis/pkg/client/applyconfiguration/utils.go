@@ -75,6 +75,14 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &batchv1alpha1.NetworkTopologySpecApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("PartitionPolicySpec"):
 		return &batchv1alpha1.PartitionPolicySpecApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("RecoveryPolicy"):
+		return &batchv1alpha1.RecoveryPolicyApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("RecoveryStatus"):
+		return &batchv1alpha1.RecoveryStatusApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("RecoveryStep"):
+		return &batchv1alpha1.RecoveryStepApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("RecoveryTarget"):
+		return &batchv1alpha1.RecoveryTargetApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("TaskSpec"):
 		return &batchv1alpha1.TaskSpecApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("TaskState"):

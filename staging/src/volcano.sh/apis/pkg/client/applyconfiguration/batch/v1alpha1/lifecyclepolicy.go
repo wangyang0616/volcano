@@ -28,7 +28,7 @@ import (
 // LifecyclePolicy specifies the lifecycle and error handling of task and job.
 type LifecyclePolicyApplyConfiguration struct {
 	// The action that will be taken to the PodGroup according to Event.
-	// One of "Restart", "None".
+	// Use Recover with Recovery to select the scope and fallback conditions.
 	// Default to None.
 	Action *busv1alpha1.Action `json:"action,omitempty"`
 	// The Event recorded by scheduler; the controller takes actions
@@ -44,6 +44,8 @@ type LifecyclePolicyApplyConfiguration struct {
 	// Timeout is the grace period for controller to take actions.
 	// Default to nil (take action immediately).
 	Timeout *v1.Duration `json:"timeout,omitempty"`
+	// Recovery is required only for the Recover action.
+	Recovery *RecoveryPolicyApplyConfiguration `json:"recovery,omitempty"`
 }
 
 // LifecyclePolicyApplyConfiguration constructs a declarative configuration of the LifecyclePolicy type for use with
@@ -91,5 +93,13 @@ func (b *LifecyclePolicyApplyConfiguration) WithExitCode(value int32) *Lifecycle
 // If called multiple times, the Timeout field is set to the value of the last call.
 func (b *LifecyclePolicyApplyConfiguration) WithTimeout(value v1.Duration) *LifecyclePolicyApplyConfiguration {
 	b.Timeout = &value
+	return b
+}
+
+// WithRecovery sets the Recovery field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Recovery field is set to the value of the last call.
+func (b *LifecyclePolicyApplyConfiguration) WithRecovery(value *RecoveryPolicyApplyConfiguration) *LifecyclePolicyApplyConfiguration {
+	b.Recovery = value
 	return b
 }

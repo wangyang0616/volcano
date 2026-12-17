@@ -52,6 +52,8 @@ type JobStatusApplyConfiguration struct {
 	RunningDuration *v1.Duration `json:"runningDuration,omitempty"`
 	// The resources that controlled by this job, e.g. Service, ConfigMap
 	ControlledResources map[string]string `json:"controlledResources,omitempty"`
+	// Recovery records the currently committed action. Cleared on completion.
+	Recovery *RecoveryStatusApplyConfiguration `json:"recovery,omitempty"`
 	// Which conditions caused the current job state.
 	Conditions []JobConditionApplyConfiguration `json:"conditions,omitempty"`
 }
@@ -175,6 +177,14 @@ func (b *JobStatusApplyConfiguration) WithControlledResources(entries map[string
 	for k, v := range entries {
 		b.ControlledResources[k] = v
 	}
+	return b
+}
+
+// WithRecovery sets the Recovery field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Recovery field is set to the value of the last call.
+func (b *JobStatusApplyConfiguration) WithRecovery(value *RecoveryStatusApplyConfiguration) *JobStatusApplyConfiguration {
+	b.Recovery = value
 	return b
 }
 

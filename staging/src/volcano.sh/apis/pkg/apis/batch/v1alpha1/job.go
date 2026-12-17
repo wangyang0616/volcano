@@ -198,7 +198,7 @@ const (
 // LifecyclePolicy specifies the lifecycle and error handling of task and job.
 type LifecyclePolicy struct {
 	// The action that will be taken to the PodGroup according to Event.
-	// One of "Restart", "None".
+	// Use Recover with Recovery to select the scope and fallback conditions.
 	// Default to None.
 	// +optional
 	Action v1alpha1.Action `json:"action,omitempty" protobuf:"bytes,1,opt,name=action"`
@@ -223,6 +223,9 @@ type LifecyclePolicy struct {
 	// Default to nil (take action immediately).
 	// +optional
 	Timeout *metav1.Duration `json:"timeout,omitempty" protobuf:"bytes,5,opt,name=timeout"`
+	// Recovery is required only for the Recover action.
+	// +optional
+	Recovery *RecoveryPolicy `json:"recovery,omitempty" protobuf:"bytes,6,opt,name=recovery"`
 }
 
 // +kubebuilder:validation:Enum=none;best-effort;restricted;single-numa-node
@@ -418,6 +421,10 @@ type JobStatus struct {
 	// The resources that controlled by this job, e.g. Service, ConfigMap
 	// +optional
 	ControlledResources map[string]string `json:"controlledResources,omitempty" protobuf:"bytes,12,opt,name=controlledResources"`
+
+	// Recovery records the currently committed action. Cleared on completion.
+	// +optional
+	Recovery *RecoveryStatus `json:"recovery,omitempty" protobuf:"bytes,14,opt,name=recovery"`
 
 	// Which conditions caused the current job state.
 	// +optional

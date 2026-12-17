@@ -90,6 +90,10 @@ func GetOpenAPIDefinitions(ref common.ReferenceCallback) map[string]common.OpenA
 		"volcano.sh/apis/pkg/apis/batch/v1alpha1.JobState":                  schema_pkg_apis_batch_v1alpha1_JobState(ref),
 		"volcano.sh/apis/pkg/apis/batch/v1alpha1.JobStatus":                 schema_pkg_apis_batch_v1alpha1_JobStatus(ref),
 		"volcano.sh/apis/pkg/apis/batch/v1alpha1.LifecyclePolicy":           schema_pkg_apis_batch_v1alpha1_LifecyclePolicy(ref),
+		"volcano.sh/apis/pkg/apis/batch/v1alpha1.RecoveryPolicy":            schema_pkg_apis_batch_v1alpha1_RecoveryPolicy(ref),
+		"volcano.sh/apis/pkg/apis/batch/v1alpha1.RecoveryStatus":            schema_pkg_apis_batch_v1alpha1_RecoveryStatus(ref),
+		"volcano.sh/apis/pkg/apis/batch/v1alpha1.RecoveryStep":              schema_pkg_apis_batch_v1alpha1_RecoveryStep(ref),
+		"volcano.sh/apis/pkg/apis/batch/v1alpha1.RecoveryTarget":            schema_pkg_apis_batch_v1alpha1_RecoveryTarget(ref),
 		"volcano.sh/apis/pkg/apis/batch/v1alpha1.TaskSpec":                  schema_pkg_apis_batch_v1alpha1_TaskSpec(ref),
 		"volcano.sh/apis/pkg/apis/batch/v1alpha1.TaskState":                 schema_pkg_apis_batch_v1alpha1_TaskState(ref),
 		"volcano.sh/apis/pkg/apis/batch/v1alpha1.VolumeSpec":                schema_pkg_apis_batch_v1alpha1_VolumeSpec(ref),
@@ -3007,11 +3011,17 @@ func schema_pkg_apis_batch_v1alpha1_JobStatus(ref common.ReferenceCallback) comm
 							},
 						},
 					},
+					"recovery": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Recovery records the currently committed action. Cleared on completion.",
+							Ref:         ref("volcano.sh/apis/pkg/apis/batch/v1alpha1.RecoveryStatus"),
+						},
+					},
 				},
 			},
 		},
 		Dependencies: []string{
-			"k8s.io/apimachinery/pkg/apis/meta/v1.Duration", "volcano.sh/apis/pkg/apis/batch/v1alpha1.JobCondition", "volcano.sh/apis/pkg/apis/batch/v1alpha1.JobState", "volcano.sh/apis/pkg/apis/batch/v1alpha1.TaskState"},
+			"k8s.io/apimachinery/pkg/apis/meta/v1.Duration", "volcano.sh/apis/pkg/apis/batch/v1alpha1.JobCondition", "volcano.sh/apis/pkg/apis/batch/v1alpha1.JobState", "volcano.sh/apis/pkg/apis/batch/v1alpha1.RecoveryStatus", "volcano.sh/apis/pkg/apis/batch/v1alpha1.TaskState"},
 	}
 }
 
@@ -3024,7 +3034,7 @@ func schema_pkg_apis_batch_v1alpha1_LifecyclePolicy(ref common.ReferenceCallback
 				Properties: map[string]spec.Schema{
 					"action": {
 						SchemaProps: spec.SchemaProps{
-							Description: "The action that will be taken to the PodGroup according to Event. One of \"Restart\", \"None\". Default to None.",
+							Description: "The action that will be taken to the PodGroup according to Event. Use Recover with Recovery to select the scope and fallback conditions. Default to None.",
 							Type:        []string{"string"},
 							Format:      "",
 						},
@@ -3064,11 +3074,184 @@ func schema_pkg_apis_batch_v1alpha1_LifecyclePolicy(ref common.ReferenceCallback
 							Ref:         ref("k8s.io/apimachinery/pkg/apis/meta/v1.Duration"),
 						},
 					},
+					"recovery": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Recovery is required only for the Recover action.",
+							Ref:         ref("volcano.sh/apis/pkg/apis/batch/v1alpha1.RecoveryPolicy"),
+						},
+					},
 				},
 			},
 		},
 		Dependencies: []string{
-			"k8s.io/apimachinery/pkg/apis/meta/v1.Duration"},
+			"k8s.io/apimachinery/pkg/apis/meta/v1.Duration", "volcano.sh/apis/pkg/apis/batch/v1alpha1.RecoveryPolicy"},
+	}
+}
+
+func schema_pkg_apis_batch_v1alpha1_RecoveryPolicy(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "RecoveryPolicy applies to a single lifecycle rule.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"steps": {
+						VendorExtensible: spec.VendorExtensible{
+							Extensions: spec.Extensions{
+								"x-kubernetes-list-type": "atomic",
+							},
+						},
+						SchemaProps: spec.SchemaProps{
+							Description: "Steps start with either scope. Only Pod can fall back to Job.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Default: map[string]interface{}{},
+										Ref:     ref("volcano.sh/apis/pkg/apis/batch/v1alpha1.RecoveryStep"),
+									},
+								},
+							},
+						},
+					},
+				},
+				Required: []string{"steps"},
+			},
+		},
+		Dependencies: []string{
+			"volcano.sh/apis/pkg/apis/batch/v1alpha1.RecoveryStep"},
+	}
+}
+
+func schema_pkg_apis_batch_v1alpha1_RecoveryStatus(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "RecoveryStatus is the intent persisted before any destructive side effects.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"scope": {
+						SchemaProps: spec.SchemaProps{
+							Default: "",
+							Type:    []string{"string"},
+							Format:  "",
+						},
+					},
+					"podGroupUID": {
+						SchemaProps: spec.SchemaProps{
+							Description: "PodGroupUID identifies the group in use at the start of recovery.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"startedAt": {
+						SchemaProps: spec.SchemaProps{
+							Description: "StartedAt is persisted only for timed fallback.",
+							Ref:         ref("k8s.io/apimachinery/pkg/apis/meta/v1.Time"),
+						},
+					},
+					"targets": {
+						VendorExtensible: spec.VendorExtensible{
+							Extensions: spec.Extensions{
+								"x-kubernetes-list-type": "atomic",
+							},
+						},
+						SchemaProps: spec.SchemaProps{
+							Description: "Targets freezes the original Pod identities for local replacement only.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Default: map[string]interface{}{},
+										Ref:     ref("volcano.sh/apis/pkg/apis/batch/v1alpha1.RecoveryTarget"),
+									},
+								},
+							},
+						},
+					},
+				},
+				Required: []string{"scope", "podGroupUID"},
+			},
+		},
+		Dependencies: []string{
+			"k8s.io/apimachinery/pkg/apis/meta/v1.Time", "volcano.sh/apis/pkg/apis/batch/v1alpha1.RecoveryTarget"},
+	}
+}
+
+func schema_pkg_apis_batch_v1alpha1_RecoveryStep(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "RecoveryStep describes one authorized recovery attempt.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"scope": {
+						SchemaProps: spec.SchemaProps{
+							Default: "",
+							Type:    []string{"string"},
+							Format:  "",
+						},
+					},
+					"timeoutSeconds": {
+						SchemaProps: spec.SchemaProps{
+							Description: "TimeoutSeconds defaults to 600 only when Timeout is authorized.",
+							Type:        []string{"integer"},
+							Format:      "int32",
+						},
+					},
+					"fallbackOn": {
+						VendorExtensible: spec.VendorExtensible{
+							Extensions: spec.Extensions{
+								"x-kubernetes-list-type": "set",
+							},
+						},
+						SchemaProps: spec.SchemaProps{
+							Description: "FallbackOn defaults to Failure on a non-final step.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Default: "",
+										Type:    []string{"string"},
+										Format:  "",
+									},
+								},
+							},
+						},
+					},
+				},
+				Required: []string{"scope"},
+			},
+		},
+	}
+}
+
+func schema_pkg_apis_batch_v1alpha1_RecoveryTarget(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "RecoveryTarget prevents delayed requests from deleting a replacement Pod.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"name": {
+						SchemaProps: spec.SchemaProps{
+							Default: "",
+							Type:    []string{"string"},
+							Format:  "",
+						},
+					},
+					"uid": {
+						SchemaProps: spec.SchemaProps{
+							Default: "",
+							Type:    []string{"string"},
+							Format:  "",
+						},
+					},
+				},
+				Required: []string{"name", "uid"},
+			},
+		},
 	}
 }
 

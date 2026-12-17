@@ -20,6 +20,8 @@ package v1alpha1
 type Action string
 
 const (
+	// RecoverAction executes the ordered recovery steps of a matched lifecycle policy.
+	RecoverAction Action = "Recover"
 
 	// AbortJobAction if this action is set, the whole job will be aborted:
 	// all Pod of Job will be evicted, and no Pod will be recreated

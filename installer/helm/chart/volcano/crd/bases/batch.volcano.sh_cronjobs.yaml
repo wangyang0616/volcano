@@ -109,6 +109,7 @@ spec:
                               - PodPending
                               - PodRunning
                               - PodFailed
+                              - PodFaultDetected
                               - PodEvicted
                               - Unknown
                               - TaskCompleted
@@ -124,6 +125,7 @@ spec:
                                 - PodPending
                                 - PodRunning
                                 - PodFailed
+                                - PodFaultDetected
                                 - PodEvicted
                                 - Unknown
                                 - TaskCompleted
@@ -136,6 +138,40 @@ spec:
                             exitCode:
                               format: int32
                               type: integer
+                            recovery:
+                              properties:
+                                steps:
+                                  items:
+                                    properties:
+                                      fallbackOn:
+                                        items:
+                                          enum:
+                                          - NotApplicable
+                                          - Failure
+                                          - Timeout
+                                          type: string
+                                        minItems: 1
+                                        type: array
+                                        x-kubernetes-list-type: set
+                                      scope:
+                                        enum:
+                                        - Pod
+                                        - Job
+                                        type: string
+                                      timeoutSeconds:
+                                        format: int32
+                                        minimum: 1
+                                        type: integer
+                                    required:
+                                    - scope
+                                    type: object
+                                  maxItems: 2
+                                  minItems: 1
+                                  type: array
+                                  x-kubernetes-list-type: atomic
+                              required:
+                              - steps
+                              type: object
                             timeout:
                               type: string
                           type: object
@@ -223,6 +259,7 @@ spec:
                                     - PodPending
                                     - PodRunning
                                     - PodFailed
+                                    - PodFaultDetected
                                     - PodEvicted
                                     - Unknown
                                     - TaskCompleted
@@ -238,6 +275,7 @@ spec:
                                       - PodPending
                                       - PodRunning
                                       - PodFailed
+                                      - PodFaultDetected
                                       - PodEvicted
                                       - Unknown
                                       - TaskCompleted
@@ -250,6 +288,40 @@ spec:
                                   exitCode:
                                     format: int32
                                     type: integer
+                                  recovery:
+                                    properties:
+                                      steps:
+                                        items:
+                                          properties:
+                                            fallbackOn:
+                                              items:
+                                                enum:
+                                                - NotApplicable
+                                                - Failure
+                                                - Timeout
+                                                type: string
+                                              minItems: 1
+                                              type: array
+                                              x-kubernetes-list-type: set
+                                            scope:
+                                              enum:
+                                              - Pod
+                                              - Job
+                                              type: string
+                                            timeoutSeconds:
+                                              format: int32
+                                              minimum: 1
+                                              type: integer
+                                          required:
+                                          - scope
+                                          type: object
+                                        maxItems: 2
+                                        minItems: 1
+                                        type: array
+                                        x-kubernetes-list-type: atomic
+                                    required:
+                                    - steps
+                                    type: object
                                   timeout:
                                     type: string
                                 type: object
