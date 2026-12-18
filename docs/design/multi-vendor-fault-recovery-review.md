@@ -6,7 +6,7 @@
 
 ## 本轮检视结论
 
-**可以开始公共逻辑开发，昇腾完整续训仍待验证。** 首接仅复用 ClusterD、Ascend Device Plugin、TaskD 和 MindIO。能力范围以[总体设计](./multi-vendor-fault-recovery.md#本期交付范围)为准，本轮按“谁掌握事实，谁负责处理”复核。Volcano 负责策略和资源编排。厂商提供故障证据、必要的原生通知与训练协作，平台负责隔离和权限。
+**分支已有 Alpha 实现，昇腾完整续训仍待验证。** 首接仅复用 ClusterD、Ascend Device Plugin、TaskD 和 MindIO。能力范围以[总体设计](./multi-vendor-fault-recovery.md#本期交付范围)为准，本轮按“谁掌握事实，谁负责处理”复核。Volcano 负责策略和资源编排。厂商提供故障证据、必要的原生通知与训练协作，平台负责隔离和权限。
 
 | 发现 | 设计决定 | 验证依据 |
 | --- | --- | --- |
@@ -88,7 +88,7 @@
 | 当前恢复 | `status.recovery` 共用 `scope`、`podGroupUID`，局部按需使用 `targets` 和 `startedAt` | 只保存无法从当前对象安全反推的范围、起点和旧身份。拒绝同组冲突步骤，不存规则快照、倒计时或逐副本进度 |
 | 编排结果 | 完成清空，诊断使用已有状态、事件和日志 | 无新增 JobPhase 或恢复条件列表。历史明细由测试归档，日志丢失时不能从 Job 还原完整历史 |
 
-**兼容性提醒。** 新 API 仍处于设计阶段。更新 CRD、webhook 和 controller 后再启用新规则。尤其要用严格字段校验提交测试样本，确认拼错的步骤时限不会被裁剪后按默认值执行。旧控制器不理解新动作，降级前必须处理已启用作业。验收用例见[联合验收](./multi-vendor-fault-recovery-acceptance.md)。
+**兼容性提醒。** 新 API 已在本分支实现，默认关闭。更新 CRD、webhook 和 controller 后再启用新规则。尤其要用严格字段校验提交测试样本，确认拼错的步骤时限不会被裁剪后按默认值执行。旧控制器不理解新动作，降级前必须处理已启用作业。验收用例见[联合验收](./multi-vendor-fault-recovery-acceptance.md)。
 
 ## 一、先解决会阻断昇腾首接的问题
 

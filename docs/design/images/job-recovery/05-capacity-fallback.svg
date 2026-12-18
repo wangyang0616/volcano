@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="881" viewBox="0 0 1440 881" role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif">
+<title id="title">两个 worker 故障，只有一个备用位置</title><desc id="description">目标在同一轮提交。补位未全绑定时不通知。容量恢复可继续，只有已授权的超时或明确失败才升级为 Job。</desc><defs>
+<marker id="a2458BD" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L10 5 L0 10 Z" fill="#2458BD"/></marker>
+<marker id="a00776F" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L10 5 L0 10 Z" fill="#00776F"/></marker>
+<marker id="a475D77" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L10 5 L0 10 Z" fill="#475D77"/></marker>
+<marker id="aB53239" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L10 5 L0 10 Z" fill="#B53239"/></marker>
+<marker id="aA64516" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L10 5 L0 10 Z" fill="#A64516"/></marker>
+<marker id="a126B94" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L10 5 L0 10 Z" fill="#126B94"/></marker>
+<marker id="a102847" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L10 5 L0 10 Z" fill="#102847"/></marker>
+</defs>
+<rect x="0" y="0" width="1440" height="881" rx="0" stroke="none" stroke-width="1.6" fill="#FFFFFF" />
+<rect x="0" y="0" width="1440" height="7" rx="0" stroke="none" stroke-width="1.6" fill="#2458BD" />
+<rect x="0" y="7" width="400" height="0" rx="0" stroke="none" stroke-width="1.6" fill="#00776F" />
+<text x="42" y="61" text-anchor="start" font-size="33" font-weight="740" fill="#102847">两个 worker 故障，只有一个备用位置</text>
+<text x="1396" y="56" text-anchor="end" font-size="18" font-weight="720" fill="#2458BD">VOLCANO   /   VCJOB     05</text>
+<path d="M42 87 H1398" fill="none" stroke="#D5DFEC" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+<text x="44" y="128" text-anchor="start" font-size="21" font-weight="540" fill="#475D77">示例   worker-1、worker-2 同轮命中故障，保留 worker-0。maxRetry = 3，Pod 步骤授权 Failure 与 Timeout。</text>
+<rect x="40" y="172" width="380" height="106" rx="10" stroke="#2458BD" stroke-width="1.8" fill="#EAF1FF" />
+<text x="230" y="221" text-anchor="middle" font-size="24" font-weight="700" fill="#2458BD">提交一次 Pod 动作</text>
+<text x="230" y="249" text-anchor="middle" font-size="19" font-weight="500" fill="#102847">冻结两个目标 UID，retryCount = 1</text>
+<rect x="520" y="172" width="385" height="106" rx="10" stroke="#2458BD" stroke-width="1.8" fill="#EAF1FF" />
+<text x="712.5" y="221" text-anchor="middle" font-size="24" font-weight="700" fill="#2458BD">按 UID 删除并补建</text>
+<text x="712.5" y="249" text-anchor="middle" font-size="19" font-weight="500" fill="#102847">两个旧 UID 退出，保留原 PodGroup</text>
+<rect x="1005" y="172" width="394" height="106" rx="10" stroke="#A64516" stroke-width="1.8" fill="#FFF2E3" />
+<text x="1202" y="221" text-anchor="middle" font-size="24" font-weight="700" fill="#A64516">替代副本未全绑定</text>
+<text x="1202" y="249" text-anchor="middle" font-size="19" font-weight="500" fill="#102847">容量只够一个，RetryTime 仍为 0</text>
+<path d="M423 225 L516 225" fill="none" stroke="#475D77" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a475D77)" />
+<path d="M908 225 L1001 225" fill="none" stroke="#475D77" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a475D77)" />
+<path d="M1202 280 V319 H259 V360" fill="none" stroke="#475D77" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a475D77)" />
+<path d="M720 319 L720 360" fill="none" stroke="#475D77" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a475D77)" />
+<path d="M1202 319 L1202 360" fill="none" stroke="#475D77" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a475D77)" />
+<rect x="40" y="365" width="438" height="100" rx="10" stroke="#00776F" stroke-width="1.8" fill="#E6F6F2" />
+<text x="259" y="411" text-anchor="middle" font-size="24" font-weight="700" fill="#00776F">容量及时恢复</text>
+<text x="259" y="439" text-anchor="middle" font-size="19" font-weight="500" fill="#102847">仅恢复设备可分配量，旧分片不变</text>
+<path d="M259 468 L259 515" fill="none" stroke="#00776F" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a00776F)" />
+<rect x="40" y="520" width="438" height="237" rx="12" stroke="#00776F" stroke-width="2" fill="#FFFFFF" />
+<rect x="41" y="521" width="436" height="58" rx="9" stroke="none" stroke-width="1.6" fill="#00776F" />
+<text x="259" y="559" text-anchor="middle" font-size="24" font-weight="700" fill="#FFFFFF">完成局部补位</text>
+<text x="259" y="616" text-anchor="middle" font-size="20" font-weight="680" fill="#00776F">两个目标都已绑定，通知一次</text>
+<text x="259" y="653" text-anchor="middle" font-size="20" font-weight="480" fill="#102847">健康 Pod 和 PodGroup UID 不变</text>
+<text x="259" y="690" text-anchor="middle" font-size="20" font-weight="480" fill="#102847">version = 0，retryCount = 1</text>
+<text x="259" y="727" text-anchor="middle" font-size="20" font-weight="480" fill="#102847">RetryTime = 1</text>
+<rect x="501" y="365" width="438" height="100" rx="10" stroke="#2458BD" stroke-width="1.8" fill="#EAF1FF" />
+<text x="720" y="411" text-anchor="middle" font-size="24" font-weight="700" fill="#2458BD">授权升级</text>
+<text x="720" y="439" text-anchor="middle" font-size="19" font-weight="500" fill="#102847">替代实例失败或达到 120 秒时限</text>
+<path d="M720 468 L720 515" fill="none" stroke="#2458BD" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a2458BD)" />
+<rect x="501" y="520" width="438" height="237" rx="12" stroke="#2458BD" stroke-width="2" fill="#FFFFFF" />
+<rect x="502" y="521" width="436" height="58" rx="9" stroke="none" stroke-width="1.6" fill="#2458BD" />
+<text x="720" y="559" text-anchor="middle" font-size="24" font-weight="700" fill="#FFFFFF">提交 Job 动作</text>
+<text x="720" y="616" text-anchor="middle" font-size="20" font-weight="680" fill="#2458BD">替换当前动作，清理所有旧版成员</text>
+<text x="720" y="653" text-anchor="middle" font-size="20" font-weight="480" fill="#102847">重建 PodGroup 和整组 Pod</text>
+<text x="720" y="690" text-anchor="middle" font-size="20" font-weight="480" fill="#102847">version = 1，retryCount = 2</text>
+<text x="720" y="727" text-anchor="middle" font-size="20" font-weight="480" fill="#102847">新组 reset 归零</text>
+<rect x="962" y="365" width="438" height="100" rx="10" stroke="#475D77" stroke-width="1.8" fill="#F0F4F9" />
+<text x="1181" y="411" text-anchor="middle" font-size="24" font-weight="700" fill="#475D77">没有相应授权</text>
+<text x="1181" y="439" text-anchor="middle" font-size="19" font-weight="500" fill="#102847">例如另一份策略仅允许 Failure</text>
+<path d="M1181 468 L1181 515" fill="none" stroke="#475D77" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a475D77)" />
+<rect x="962" y="520" width="438" height="237" rx="12" stroke="#475D77" stroke-width="2" fill="#FFFFFF" />
+<rect x="963" y="521" width="436" height="58" rx="9" stroke="none" stroke-width="1.6" fill="#475D77" />
+<text x="1181" y="559" text-anchor="middle" font-size="24" font-weight="700" fill="#FFFFFF">保持 Pod 范围</text>
+<text x="1181" y="616" text-anchor="middle" font-size="20" font-weight="680" fill="#475D77">纯资源不足时继续正常调度</text>
+<text x="1181" y="653" text-anchor="middle" font-size="20" font-weight="480" fill="#102847">明确失败且无授权时报告阻塞</text>
+<text x="1181" y="690" text-anchor="middle" font-size="20" font-weight="480" fill="#102847">不追加重试，不扩大删除范围</text>
+<text x="1181" y="727" text-anchor="middle" font-size="20" font-weight="480" fill="#102847">未全绑定时不更新通知</text>
+<rect x="41" y="788" width="1358" height="65" rx="8" stroke="none" stroke-width="1.6" fill="#F5F8FC" />
+<text x="720" y="829" text-anchor="middle" font-size="21" font-weight="600" fill="#475D77">0 号 Manager 故障属于 NotApplicable。若已授权并且预算足够，可直接执行 Job，只计一次重试。</text>
+</svg>

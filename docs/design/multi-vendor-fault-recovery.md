@@ -2,18 +2,22 @@
 
 开发基线 v10 · [MindCluster 26.2.1 对接详设](./multi-vendor-fault-recovery-mindcluster-26.2.1.md) · [API 复核](./multi-vendor-fault-recovery-review.md#v10-公共-api-复核) · [联合验收方案](./multi-vendor-fault-recovery-acceptance.md) · [源码核查与兼容风险](./multi-vendor-fault-recovery-review.md)
 
-**状态　设计待开发。** 当前 Volcano 分支尚未实现下列 API 和控制器逻辑。无卡实验验证了部分原版函数、API 并发保护和规则模型。A3、A5 均未完成真机续训验收，不能承诺恢复耗时或与 MindCluster 全量等价。
+[社区提案](./vcjob-recovery-proposal-zh.md) · [用户手册](../user-guide/how_to_use_job_recovery_zh.md) · [CPU 与昇腾测试手册](../development/job-recovery-testing-zh.md)
+
+**状态　分支实现，Alpha，默认关闭。** 以 `87ecaeaf9` 为实现基线。两级恢复已通过独立控制面和 Kind 的 11 个无卡场景。本文保留设计目标与安全要求，具体可执行范围以两份手册为准。尚未验证 A3、A5 真机续训、原版四组件完整协同或恢复时延。
+
+**读图时区分分支能力与验收目标。** 当前 [Job worker](../../pkg/controllers/job/job_controller_recovery.go) 对同组采用一套有效步骤。昇腾[故障源](../../pkg/controllers/job/plugins/ascend/source.go)忽略无法归属的输入，只有已找到候选故障、节点复核失败时才发 `AttributionPending`。动作受阻时查 `RecoveryBlocked`。下文的 `AllocationConflict`、`IsolationUnconfirmed` 属于设计中的风险分类，当前没有对应的独立事件或外部隔离回执接口。节点不可达时不要从对象消失推断进程已退出。
 
 **能力边界**　[与 MindCluster v26.2.1 的能力对照](./multi-vendor-fault-recovery-review.md#与-mindcluster-v2621-的能力对照)逐项说明原生行为、当前差异和验证要求。按 [C01–C16](./multi-vendor-fault-recovery-acceptance.md#c--原生能力对照) 分别验收。
 
-[开发前探针](./experiments/fault-recovery/README.md#5-复现)现在可运行。[社区无卡自验证](./multi-vendor-fault-recovery-acceptance.md#社区无卡自验证)随功能交付，覆盖真实 Volcano 控制面和 kubelet，当前尚未实现。
+[开发前探针](./experiments/fault-recovery/README.md#5-复现)验证原版局部函数。[社区无卡自验证](./multi-vendor-fault-recovery-acceptance.md#社区无卡自验证)运行当前控制器、Webhook、调度器和真实 kubelet，使用模拟设备和 CPU 进程。
 
 ## 本期交付范围
 
 | 分类 | 范围与边界 | 怎么确认 |
 | --- | --- | --- |
 | 必须交付 | 同一版本支持直接 Job、单个及多个故障 Pod 局部恢复、一次授权的 Pod → Job 回退。保留现有 Job 和 Task 生命周期策略 | J01、P01、P06、F01、T01、T07，A3 和 A5 分开验收 |
-| 社区自验证 | 在普通 CPU 环境中验证 Job、单 Pod、多 Pod、授权升级和重复故障。合入测试不依赖 NPU、昇腾镜像或外部模拟器 | 复用 Kind、Ginkgo 和现有 CI，拟新增 `make e2e-test-recovery`，与功能同步交付 |
+| 社区自验证 | 在普通 CPU 环境中验证 Job、单 Pod、多 Pod、授权升级和重复故障。合入测试不依赖 NPU、昇腾镜像或外部模拟器 | 运行 `make test-recovery`、`make test-recovery-integration` 和 `make e2e-test-recovery` |
 | 有条件支持 | 已归属的在用设备故障，显式订阅的训练 Pod 失败。节点故障只有在启用可信来源且旧实例能安全退出或隔离时才能自动恢复 | I01–I13、F03、E01–E07。证据不足不按名称猜测或强删 |
 | 依赖现有环境 | 集群能显式隔离故障节点和设备，调度器有合适资源可用。原有镜像已能续训，局部模式还须能使用原版 TaskD。用户只写一个插件名即可选择昇腾接入，仍要显式声明策略 | A11–A12、P03–P05、E04、E09–E15 |
 | 首接待证 | 无 Operator 的 ClusterD 持续输出、标准分配链路下的真实设备归属、原生文件同步、重组和续训 | 逐产品、组件版本和镜像组合记录。无卡通过不等同于产品支持 |
@@ -33,9 +37,21 @@
 | 端到端验收 | 实际加载同一完整检查点，完成有效优化器更新并持续训练 | 相同要求，另外核对仅替换目标 Pod、健康容器保留、无隐式整组重建 |
 | 失败处理 | 不自动转回 Pod 路径，按失败原因结束或等待人工干预 | 只有规则列出 Job 且命中回退条件时才允许升级一次，升级后按同一 Job 路径清理，未能确认旧组已停止或已隔离时禁止拉起新组 |
 
-`PodFaultDetected` 是 VCJob 的拟议策略事件，不依赖 `ResourceHealthStatus`、`allocatedResourcesStatus` 或独立的设备健康事件。`Pod` 表示替换的 Kubernetes 副本范围。昇腾局部恢复仍可能由 TaskD 重新拉起全部训练进程。
+`PodFaultDetected` 是 VCJob 的策略事件，不依赖 `ResourceHealthStatus`、`allocatedResourcesStatus` 或独立的设备健康事件。`Pod` 表示替换的 Kubernetes 副本范围。昇腾局部恢复仍可能由 TaskD 重新拉起全部训练进程。
+
+![同一次故障的局部替换与整组重建](./images/job-recovery/04-pod-vs-job.svg)
+
+图中两行是从同一初始状态出发的独立试验。1 号的名字不会变，判断是否换过实例要比较 UID。Pod 路径中保留的是 0 号和 2 号的容器，TaskD 仍可能重启全部训练进程。Job 路径中旧组完全退出后才创建新组。
 
 ### 1.1 首接部署约束
+
+![Volcano 故障快恢整体架构。沿用 MindCluster 原图编号，标明集成组件、替代职责和 Pod 级文件通知](./images/job-recovery/06-mindcluster-recovery-architecture.svg)
+
+沿用 [MindCluster v26.2.1 断点续训整体架构图](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/docs/zh/scheduling/04_usage/05_fault_recovery/01_resumable_training/00_feature_description.md#L44)的组件编号。设备故障从 ① 经 ⑤ 到 ③，普通 `PodFailed` 通过 API Server 直接进入 ③。Job worker 按 `policies` 选择恢复范围，可以直接整组重建。虚线只表示局部补位后的通知，由 ③ 写入 reset，① 同步到节点文件，⑥ 按原生流程管理训练进程。
+
+[按编号核对 8 项职责](./multi-vendor-fault-recovery-mindcluster-26.2.1.md#与原图编号的对应关系) · [并排查看原生与替代方案](./images/job-recovery/01-mindcluster-comparison.svg)
+
+[原生调用链与替代细节](./multi-vendor-fault-recovery-mindcluster-26.2.1.md#原生职责与替代关系)说明会话回调如何改为 Job worker 的有条件写入，以及哪些原生能力没有迁入。
 
 **首接只复用四个 MindCluster 组件。** 管理面仅保留 ClusterD。计算节点的设备管理使用 Ascend Device Plugin。TaskD 和 MindIO 随训练环境按能力启用，不要求将它们部署成独立 DaemonSet。优先使用原版镜像和公开协议，所需启动参数、挂载、权限与版本必须可列举。
 
@@ -75,36 +91,11 @@ Job worker 共用规则匹配、身份复核、预算、删除与补建、升级
 
 ## 2. 管理面职责与数据流
 
-下图展示昇腾首接。reset 分支只适用于启用局部协议的作业。
+![作业提交、故障归属、恢复执行和训练通知](./images/job-recovery/02-controller-architecture.svg)
 
-```mermaid
-flowchart TB
-    DP["Ascend Device Plugin"] -->|"设备信息"| CD["ClusterD"]
-    DP -->|"实际设备分配"| POD["Pod 与分配记录"]
-    CD -->|"故障快照"| IN["Volcano 故障监听与关联"]
-    POD --> IN
-    POD -->|"PodFailed"| JC["Job worker 匹配 Task / Job policies 并仲裁"]
-    IN -->|"PodFaultDetected"| JC
-    JC -->|"命中普通动作"| LEGACY["沿用现有生命周期行为"]
-    JC -->|"Recover"| PLAN["按 recovery.steps 执行，共用记录与预算"]
-    PLAN -->|"整 Job"| ALL["重建 PodGroup 和整组 Pod"]
-    PLAN -->|"目标 Pod 集合"| ONE["保留共享资源，替换故障副本"]
-    ONE -->|"满足安全回退条件"| ALL
-    ALL --> BUILD["按原模板和已有插件链创建 Pod"]
-    ONE --> BUILD
-    BUILD --> VS["社区调度器按污点、亲和性和资源选节点"]
-    NODE["集群管理 Node 污点及禁调状态"] --> VS
-    VS --> KL["kubelet 分配设备"]
-    AP["VCJob 插件 ascend-recovery"] -->|"校验模板，按需补齐训练身份"| BUILD
-    SVC["svc 插件"] -->|"唯一无头 Service 与组网信息"| POD
-    KL -->|"Allocate"| DP
-    KL -->|"实际分配"| JC
-    JC -->|"Pod 补齐后更新原生 reset 配置"| DP
-    DP -->|"同步原生文件"| TD["TaskD 管理训练进程"]
-    TD -.->|"已有日志与产物"| QA["独立验收续训"]
-```
+图中实线表示对象或事件流，橙色虚线表示局部恢复的原生通知。Job worker 通过 API Server 操作资源。调度器和 kubelet 通过 Kubernetes 对象协作，图中相邻模块无需新增 RPC。纯 Job 路径跳过局部通知。
 
-- **故障监听**在 controller-manager 内复用共享 informer，更新故障和分配索引，按 Job key 投递待核实的故障。它不写 Job 状态，不直接删除 Pod。
+- **故障监听**在 controller-manager 内使用带筛选条件的 ConfigMap informer，按节点查共享 Pod 索引，唤醒受影响的 Job。它不写 Job 状态，不直接删除 Pod。
 - **Job worker**串行处理用户意图、现有策略和故障证据。同一 Job 可以同时涉及多个故障，任一时刻只执行一个恢复动作。只有该入口能承诺动作、更新预算、删除和补建副本。
 - **VCJob 插件**通过 `spec.plugins.ascend-recovery` 选择昇腾接入。只按插件名补齐 `svc` 和 `hcclrank`，分别提供常规网络和 rank 注解。含 Pod 步骤时，专用插件在建 Pod 前自动补齐训练容器的 `MINDX_TASK_ID=VCJob UID`。不改调度约束、训练程序、挂载或 API 凭据。存量 svc 的常规 hosts 卷、环境变量和网络策略行为保留。
 - **社区调度器**处理扩展资源、队列、Gang、NodeAffinity 和拓扑。训练协议的更新不依赖调度器的会话结束回调。
@@ -115,9 +106,9 @@ flowchart TB
 | --- | --- | --- |
 | `PodFaultDetected` | 昇腾来源为 ClusterD 的 `mindx-dl/cluster-info-device-<i>`。从节点条目的 `<资源名>-Fault` 解析 `npu_name`、故障类型、处理级别及故障发生时间。与 Device Plugin 可信实际分配求交 | 仅为已确认受影响的当前 Pod 生成候选事件。Pod 可以仍在 Running，由匹配到的规则决定是否发起恢复 |
 | `PodFailed` | 仅处理显式开启触发的当前训练 Pod 失败。核对控制器属主、Job 版本、Pod UID、任务与 index，排除已标记的主动删除、已过期实例与非训练容器 | 无硬件证据时也可执行。业务失败本身不构成设备隔离依据。近同时到达的硬件信号合并到同一动作 |
-| 信息不完整或过期 | 没有可信分配记录，两个同名 Pod 无法区分，或 ClusterD 分片尚未同步 | 重列并报告 `AttributionPending`，不根据资源请求、同节点部署或 Pod 名称猜测受影响 Job。已确认归属的独立业务失败仍按其策略执行 |
+| 信息不完整或过期 | 没有可信分配记录，两个同名 Pod 无法区分，或 ClusterD 分片尚未同步 | 等待可验证的新证据，不根据资源请求、同节点部署或 Pod 名称猜测受影响 Job。已确认归属的独立业务失败仍按其策略执行 |
 
-**事件边界。** `PodFaultDetected` 是拟新增的 Volcano bus 策略事件。受信故障源确认外部基础设施故障已影响当前 Pod，控制器完成 Job UID、版本、Task、逻辑副本及 Pod UID 的归属校验后才产生此事件。它不改变 Pod phase，不要求 Pod 退出。一次故障影响多个 Pod 时逐个校验归属，再按故障和 Job 归并。未分配的坏卡、已经换代的旧实例和无法定位到具体 Pod 的告警不触发。仅有训练脚本退出时沿用 `PodFailed`。
+**事件边界。** `PodFaultDetected` 是 Volcano bus 策略事件。受信故障源确认外部基础设施故障已影响当前 Pod，控制器完成 Job UID、版本、Task、逻辑副本及 Pod UID 的归属校验后才产生此事件。它不改变 Pod phase，不要求 Pod 退出。一次故障影响多个 Pod 时逐个校验归属，再按故障和 Job 归并。未分配的坏卡、已经换代的旧实例和无法定位到具体 Pod 的告警不触发。仅有训练脚本退出时沿用 `PodFailed`。
 
 例如某节点两张卡分属两个作业，只有第 0 张卡故障。仅为实际使用第 0 张卡的 Pod 产生 `PodFaultDetected`。设备、节点或其他厂商的故障类型保留在证据和诊断信息中。用户只订阅工作负载事件，无需监听 Kubernetes Event 资源或等待设备健康标记。
 
@@ -131,7 +122,7 @@ flowchart TB
 
 ## 3. VCJob API 与动作选择
 
-在现有 `spec.policies[]` 和 `spec.tasks[].policies[]` 内增加 `Recover` 动作及其参数 `recovery.steps`。用户在一条规则内声明触发条件、恢复范围、执行时限和回退条件。同一目标的同因信号确定一条有效规则，后续步骤由同一 Job worker 推进。未选用新动作的作业沿用原有重启语义。以下为拟议 API，当前版本尚不能提交。
+在现有 `spec.policies[]` 和 `spec.tasks[].policies[]` 内增加 `Recover` 动作及其参数 `recovery.steps`。用户在一条规则内声明触发条件、恢复范围、执行时限和回退条件。同一目标的同因信号确定一条有效规则，后续步骤由同一 Job worker 推进。未选用新动作的作业沿用原有重启语义。下例只展示策略和规模，省略了局部恢复所需的任务最小副本数、硬反亲和、专属挂载和训练环境。可提交的作业按[用户手册第 4 节](../user-guide/how_to_use_job_recovery_zh.md#4-作业用户提交训练作业)生成。
 
 ```yaml
 apiVersion: batch.volcano.sh/v1alpha1
@@ -171,7 +162,7 @@ spec:
 
 示例仅为策略片段，省略了作业已有的主机硬反亲和、TaskD 启动与挂载等配置，不能直接用于训练。worker-3 最多有 120 秒完成局部编排。若第 35 秒已确认失败，按 `Failure` 处理。若补位到第 120 秒仍未完成，按 `Timeout` 处理。rank 0 从一开始就不适用局部恢复，示例允许直接走 Job。时间不包含等待训练步数。
 
-**选择接入方式和恢复策略。** `ascend-recovery: []` 是拟新增的 Volcano 作业插件，初版不接受额外参数。它选择昇腾故障源和原生协议。`policies` 单独声明触发事件、步骤和回退授权。插件自身不能触发恢复、提高优先级或授权重建。第二家厂商可注册自己的作业插件，复用同一组策略及状态字段。未启用恢复的存量作业保持原行为。
+**选择接入方式和恢复策略。** `ascend-recovery: []` 是 Volcano 作业插件，初版不接受额外参数。它选择昇腾故障源和原生协议。`policies` 单独声明触发事件、步骤和回退授权。插件自身不能触发恢复、提高优先级或授权重建。第二家厂商可注册自己的作业插件，复用同一组策略及状态字段。未启用恢复的存量作业保持原行为。
 
 **单插件与组合写法等价。** 用户只需在 `spec.plugins` 写 `ascend-recovery: []`，也可保留已有的 `svc: []`、`hcclrank: []` 中任意一个或两个。首次接入的四种默认写法在准入后都有同一份插件配置。以下片段展示生效结果，前例的 `policies` 不变。
 
@@ -208,10 +199,10 @@ policies:
 | `policies[].timeout` | 保留既有 `metav1.Duration`，例如 `30s` 表示首次动作前等待 30 秒。仅等待一次，计入端到端时延，不占用步骤时限。到期重新核对目标和故障，原信号解除且无其他有效信号则取消。首期不提供额外的步骤间等待参数 |
 | `spec.maxRetry` | 沿用 Job 预算。仅已提交的尝试扣账。在 Task 规则中选择 `Recover` 仍使用 Job 预算。`spec.tasks[].maxRetry` 继续服务于 [TaskFailed 判断](../../pkg/controllers/cache/cache.go#L309)，TaskD 进程重启上限和协议计数独立 |
 
-**API 实现边界。** 在 [LifecyclePolicy](../../staging/src/volcano.sh/apis/pkg/apis/batch/v1alpha1/job.go#L198) 中新增可选指针 `Recovery *RecoverySpec`，protobuf 字段号 6。在 [JobStatus](../../staging/src/volcano.sh/apis/pkg/apis/batch/v1alpha1/job.go#L426) 中新增可选指针 `Recovery *RecoveryStatus`，字段号 14。事件常量 `PodFaultDetectedEvent` 和动作常量 `RecoverAction` 分别使用已有 bus.Event、bus.Action 类型。以下为拟议字段摘要，省略生成标记和序列化标签。
+**API 实现边界。** 在 [LifecyclePolicy](../../staging/src/volcano.sh/apis/pkg/apis/batch/v1alpha1/job.go#L198) 中新增可选指针 `Recovery *RecoveryPolicy`，protobuf 字段号 6。在 [JobStatus](../../staging/src/volcano.sh/apis/pkg/apis/batch/v1alpha1/job.go#L426) 中新增可选指针 `Recovery *RecoveryStatus`，字段号 14。事件常量 `PodFaultDetectedEvent` 和动作常量 `RecoverAction` 分别使用已有 bus.Event、bus.Action 类型。以下摘自[恢复类型定义](../../staging/src/volcano.sh/apis/pkg/apis/batch/v1alpha1/recovery.go)，省略生成标记和序列化标签。`RecoveryPolicy` 是 Go 类型名，YAML 参数名为 `recovery`，位于单条生命周期策略内部。
 
 ```go
-type RecoverySpec struct {
+type RecoveryPolicy struct {
     Steps []RecoveryStep
 }
 
@@ -261,9 +252,13 @@ policies:
 
 **首次列举也要核实失败。** 当前 [addPod](../../pkg/controllers/job/job_controller_handler.go#L184) 对初始列表中的 Failed Pod 也会投递 PodPending，只有 [updatePod](../../pkg/controllers/job/job_controller_handler.go#L272) 观察到阶段变化才产生 PodFailed。启用本特性的 Job 在缓存同步后，先恢复已提交的动作，再核对当前属主、版本、UID 和训练容器状态。将仍有效且策略覆盖的 Failed 源交给同一匹配入口，排除正在删除、已被替换和已终态的作业。混合策略等待期间，普通 sync 不能提前补建或因全部副本失败而抢先置 Job 终态。未启用作业保留原行为。已消失且无可靠归属的历史失败不补造事件。
 
-**关联窗口仅用于混合匹配。** `PodFailed → RestartJob` 是可配置的普通策略，Volcano 不会给全部作业默认注入它。设备上报不健康会减少可分配量，[Kubernetes 仍保留已有设备分配](https://kubernetes.io/docs/concepts/extend-kubernetes/compute-storage-net/device-plugins/#device-plugin-and-unhealthy-devices)，无法假定失败先到或必达。只有该副本按层级匹配到普通 PodFailed 事件的 RestartJob，且另有显式 PodFaultDetected 的 Recover 时，才启用关联窗口 W。初值 10 秒，集群按两路观测时差的 P99 和告警链路延迟校准，不新增 VCJob 字段。普通作业、明确的退出码特例、终止命令及共用一条 Recover 的规则不增加等待。独立的两条 Recover 同时可见时选已确认的 PodFaultDetected，单独可见时按对应规则处理，不能拼接规则。
+**关联窗口仅用于混合匹配。** `PodFailed → RestartJob` 是可配置的普通策略，Volcano 不会给全部作业默认注入它。设备上报不健康会减少可分配量，[Kubernetes 仍保留已有设备分配](https://kubernetes.io/docs/concepts/extend-kubernetes/compute-storage-net/device-plugins/#device-plugin-and-unhealthy-devices)，无法假定失败先到或必达。只有该副本按层级匹配到普通 PodFailed 事件的 RestartJob，且另有显式 PodFaultDetected 的 Recover 时，才启用关联窗口 W。当前分支固定为 10 秒，没有集群或 VCJob 调节参数。联调时记录两路观测时差的 P99，评估该窗口能否覆盖实际告警延迟。普通作业、明确的退出码特例、终止命令及共用一条 Recover 的规则不增加等待。独立的两条 Recover 同时可见时选已确认的 PodFaultDetected，单独可见时按对应规则处理，不能拼接规则。
 
 普通重启最早在 `tF + max(W, 该规则 timeout)` 提交，tF 取当前源实例可核实的失败时间。缺时间时从首次观测起算，换主无法还原则保守重新等待。窗口和规则延迟只用工作队列延时唤醒，执行前重读。已确认同因故障按硬件规则自己的延迟执行，提交前若已清除则重新评估原未决失败。普通重启已提交后不撤回。窗口外迟报可能错过局部恢复。
+
+![普通重启和设备事件并存时的处理时序](./images/job-recovery/03-signal-sequence.svg)
+
+图中第 9 步为异步消费。第 10 步复核对象状态，不等待训练进程回执。故障发生时间和分片送达时间必须分开记录。即使分片及时送达，发生时间不属于当前设备分配期，也不能据此删除 Pod。
 
 ### 3.1 确定性选择与预算
 
@@ -347,6 +342,10 @@ status:
 
 ### 4.3 从 Pod 升级到 Job
 
+![同批双故障的资源等待、授权升级和无授权分支](./images/job-recovery/05-capacity-fallback.svg)
+
+以上三列分别说明容量恢复、授权升级和另一份未授权策略的结果。前两列的局部步骤设有 120 秒时限。没有备用位置也会提交普通调度请求，是否抢占取决于队列、优先级和调度器配置。
+
 仅支持一次单向扩大。重读旧动作、对象及原生通知，已清空的动作不再推进。尚在执行时先检查明确失败，再检查完成条件，最后判断是否超时。结果不明先查证，不能并发执行两步。确认允许升级后用一次 Job 状态更新替换当前动作并递增版本、预算，随后按 4.1 收掉所有旧版成员，包含已补位者。旧请求必须重新检查动作键。旧 Manager 和写入者未退出或未被可靠隔离时不得启动新组。纯资源 Pending 且没有获授权的超时升级时继续正常调度，容量恢复后接着执行，无暂停时钟。
 
 ## 5. 选节点、设备分配与训练协作
@@ -372,7 +371,7 @@ status:
 
 **同卡补位。** A 的故障导致替换。设备恢复可分配后，B 可能再次获得同一张卡。只要 B 的分配可核实且无当前有效的隔离冲突，即使 ClusterD 仍保留 A 的故障或分片停更，也按正常条件通知和完成。旧记录不触发 `AllocationConflict`、重复删除或 Pod → Job 升级。B 在本次分配期间独立发生的故障仍按第 3 节处理。
 
-**实际分配冲突。** 只有可信证据表明本次分配违反仍生效且适用于该 Pod 的明确隔离约束，才在 VCJob 上报告 `AllocationConflict` Warning。记录 Pod UID、节点、设备和证据时间。旧告警、汇总时间、资源总数或绑定后才施加的禁调标记均不能独立证明这一点。控制器不新增设备健康查询链路。
+**实际分配冲突的设计目标。** 只有可信证据表明本次分配违反仍生效且适用于该 Pod 的明确隔离约束，才在 VCJob 上报告 `AllocationConflict` Warning。记录 Pod UID、节点、设备和证据时间。旧告警、汇总时间、资源总数或绑定后才施加的禁调标记均不能独立证明这一点。控制器不新增设备健康查询链路。
 
 发生冲突时保留现场，Pod 可能仍在运行。暂缓尚未发送的通知，不重复发送、不报完成、不按同一告警循环删除。根据原隔离来源复核，冲突消除后重读当前动作继续执行。真实冲突下仍遵循[原回退规则](#43-从-pod-升级到-job)和[现场处置](./multi-vendor-fault-recovery-mindcluster-26.2.1.md#分配冲突长时间未解除)。超时不能替代隔离证明。
 
@@ -400,7 +399,7 @@ status:
 
 ### 5.5 编排完成与实际续训
 
-启用设备故障源时，由厂商实现核验新建成员的真实分配。整组核验新组，局部只核验替代 Pod，保留成员仍须身份和运行状态正常。核验的是本次 Pod UID、节点和实际设备的对应关系。仅订阅 `PodFailed` 不要求物理卡证据。两条路径均不要求收到健康或清除报告。实际映射缺失或已确认违反隔离约束时不能报成功。
+启用设备故障源时，当前[执行逻辑](../../pkg/controllers/job/job_controller_recovery_actions.go)在全组绑定后核验每个 Running 成员的分配，包含局部路径中保留的成员。已绑定但仍在等待 Allocate 的成员可以晚于局部通知完成校验。清空动作前需要全组 Running，重读时身份和资源版本保持一致，且无可归属的新故障。核验的是本次 Pod UID、节点和实际设备的对应关系。仅订阅 `PodFailed` 不要求物理卡证据。两条路径均不要求收到健康或清除报告。实际映射缺失或已确认违反隔离约束时不能报成功。
 
 Volcano 只记录编排事实。独立验收通过现有训练日志、指标或产物比对加载位置、有效更新和持续进展。证据不够就标为待验证，不能由 Running、reset 写入或 TaskD 插件返回值推断已续训。没有现成续训能力的镜像只能证明对象恢复。
 

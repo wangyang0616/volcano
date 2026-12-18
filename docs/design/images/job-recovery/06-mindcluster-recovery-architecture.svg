@@ -1,0 +1,176 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1160" viewBox="0 0 1600 1160" role="img" aria-labelledby="title desc" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, WenQuanYi Micro Hei, sans-serif">
+  <title id="title">Volcano 作业级与 Pod 级故障快恢整体架构</title>
+  <desc id="desc">对照 MindCluster v26.2.1 断点续训整体架构的八个编号。1 昇腾设备插件和 5 ClusterD 提供设备故障，2 NodeD 不部署。3 社区调度器和 VCJob 控制器接管专用调度、重调度与通知，4 作业插件接管 Ascend Operator 的部分身份和组网职责。局部补位后由设备插件同步 reset 文件，6 TaskD 管理训练进程。7 本例使用 MindIO ACP，8 复用原有训练代码和检查点存储。</desc>
+  <defs>
+    <marker id="gray-end" markerWidth="13" markerHeight="12" refX="12" refY="6" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 L13 6 L0 12Z" fill="#626B78"/></marker>
+    <marker id="gray-start" markerWidth="13" markerHeight="12" refX="1" refY="6" markerUnits="userSpaceOnUse" orient="auto"><path d="M13 0 L0 6 L13 12Z" fill="#626B78"/></marker>
+    <marker id="storage-end" markerWidth="13" markerHeight="12" refX="12" refY="6" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 L13 6 L0 12Z" fill="#1944B2"/></marker>
+    <marker id="storage-start" markerWidth="13" markerHeight="12" refX="1" refY="6" markerUnits="userSpaceOnUse" orient="auto"><path d="M13 0 L0 6 L13 12Z" fill="#1944B2"/></marker>
+  </defs>
+  <rect x="0" y="0" width="1600" height="1160" rx="0" fill="#FFFFFF" stroke="none" stroke-width="1.55"/>
+  <g id="legend">
+    <text x="36" y="54" font-size="36" font-weight="600" text-anchor="start" fill="#171D28">Volcano 故障快恢整体架构</text>
+    <text x="37" y="94" font-size="22" font-weight="400" text-anchor="start" fill="#394452">沿用 MindCluster v26.2.1《断点续训》图 1 的组件编号</text>
+    <rect x="38" y="133" width="35" height="29" rx="3" fill="#C3D6FE" stroke="none" stroke-width="1.55"/>
+    <text x="87" y="155" font-size="21" font-weight="400" text-anchor="start" fill="#171D28">集成 MindCluster 组件</text>
+    <rect x="348" y="133" width="35" height="29" rx="3" fill="#FFE1BB" stroke="none" stroke-width="1.55"/>
+    <text x="397" y="155" font-size="21" font-weight="400" text-anchor="start" fill="#171D28">Volcano 接管的职责</text>
+    <rect x="640" y="133" width="35" height="29" rx="3" fill="#B7E9FB" stroke="none" stroke-width="1.55"/>
+    <text x="689" y="155" font-size="21" font-weight="400" text-anchor="start" fill="#171D28">Kubernetes</text>
+    <rect x="38" y="182" width="35" height="29" rx="3" fill="#FFFFFF" stroke="#525E70" stroke-width="1.55"/>
+    <text x="87" y="204" font-size="21" font-weight="400" text-anchor="start" fill="#171D28">训练环境与硬件</text>
+    <rect x="348" y="182" width="35" height="29" rx="3" fill="#FFFFFF" stroke="#626B78" stroke-width="1.55" stroke-dasharray="6 4"/>
+    <text x="397" y="204" font-size="21" font-weight="400" text-anchor="start" fill="#171D28">未引入</text>
+    <path d="M38 246 H104" fill="none" stroke="#626B78" stroke-width="2" stroke-linejoin="round" marker-end="url(#gray-end)"/>
+    <text x="119" y="253" font-size="20" font-weight="400" text-anchor="start" fill="#394452">控制与上报</text>
+    <path d="M348 246 H414" fill="none" stroke="#626B78" stroke-width="2" stroke-linejoin="round" stroke-dasharray="8 5" marker-end="url(#gray-end)"/>
+    <text x="429" y="253" font-size="20" font-weight="400" text-anchor="start" fill="#394452">Pod 级通知</text>
+    <path d="M640 246 H706" fill="none" stroke="#1944B2" stroke-width="2.25" stroke-linejoin="round" marker-end="url(#storage-end)"/>
+    <text x="721" y="253" font-size="20" font-weight="400" text-anchor="start" fill="#394452">存储读写</text>
+  </g>
+  <g id="shared-storage">
+    <path d="M916 63 V174 A325 41 0 0 0 1566 174 V63" stroke="#2F426D" stroke-width="1.65" fill="white"/>
+    <ellipse cx="1241" cy="63" rx="325" ry="41" fill="white" stroke="#2F426D" stroke-width="1.65"/>
+    <text x="1241" y="72" font-size="25" font-weight="500" text-anchor="middle" fill="#171D28">共享存储</text>
+    <rect x="963" y="116" width="178" height="56" rx="5" fill="#FFFFFF" stroke="#525E70" stroke-width="1.55"/>
+    <text x="1052" y="152" font-size="22" font-weight="400" text-anchor="middle" fill="#171D28">训练数据</text>
+    <rect x="1152" y="116" width="178" height="56" rx="5" fill="#FFFFFF" stroke="#525E70" stroke-width="1.55"/>
+    <text x="1241" y="152" font-size="22" font-weight="400" text-anchor="middle" fill="#171D28">训练代码</text>
+    <rect x="1341" y="116" width="178" height="56" rx="5" fill="#FFFFFF" stroke="#525E70" stroke-width="1.55"/>
+    <text x="1430" y="152" font-size="22" font-weight="400" text-anchor="middle" fill="#171D28">检查点 CKPT</text>
+    <circle cx="1319" cy="116" r="19" fill="#5175F7" stroke="white" stroke-width="2.5"/>
+    <text x="1319" y="123.6" font-size="22" font-weight="600" text-anchor="middle" fill="#FFFFFF">8</text>
+    <path d="M1113 212 V292" fill="none" stroke="#1944B2" stroke-width="2.25" stroke-linejoin="round" marker-end="url(#storage-end)"/>
+    <text x="1095" y="258" font-size="20" font-weight="400" text-anchor="end" fill="#1944B2">加载数据与代码</text>
+    <path d="M1423 210 V292" fill="none" stroke="#1944B2" stroke-width="2.25" stroke-linejoin="round" marker-start="url(#storage-start)" marker-end="url(#storage-end)"/>
+    <text x="1407" y="258" font-size="20" font-weight="400" text-anchor="end" fill="#1944B2">保存与加载检查点</text>
+  </g>
+  <g id="management-node">
+    <rect x="32" y="293" width="830" height="833" rx="3" fill="#FFFFFF" stroke="#525E70" stroke-width="1.55"/>
+    <text x="59" y="333" font-size="25" font-weight="500" text-anchor="start" fill="#171D28">管理节点（Master Node）</text>
+    <g id="vcjob-plugins">
+      <rect x="61" y="350" width="424" height="120" rx="5" fill="#FFE1BB" stroke="none" stroke-width="1.55"/>
+      <text x="273" y="384" font-size="23" font-weight="600" text-anchor="middle" fill="#171D28">ascend-recovery + svc + hcclrank</text>
+      <text x="273" y="420" font-size="21" font-weight="400" text-anchor="middle" fill="#171D28">接管 Ascend Operator 的部分职责</text>
+      <text x="273" y="452" font-size="20" font-weight="400" text-anchor="middle" fill="#394452">作业身份、组网与 rank 注解</text>
+      <circle cx="479" cy="350" r="19" fill="#5175F7" stroke="white" stroke-width="2.5"/>
+      <text x="479" y="357.6" font-size="22" font-weight="600" text-anchor="middle" fill="#FFFFFF">4</text>
+    </g>
+    <g id="volcano-scheduler">
+      <rect x="61" y="488" width="424" height="91" rx="5" fill="#FFE1BB" stroke="none" stroke-width="1.55"/>
+      <text x="273" y="524" font-size="24" font-weight="600" text-anchor="middle" fill="#171D28">Volcano Scheduler</text>
+      <text x="273" y="559" font-size="20.5" font-weight="400" text-anchor="middle" fill="#171D28">替代 Ascend-for-Volcano 定制调度</text>
+    </g>
+    <g id="job-controller">
+      <rect x="61" y="611" width="424" height="261" rx="5" fill="#FFE1BB" stroke="none" stroke-width="1.55"/>
+      <text x="273" y="646" font-size="24" font-weight="600" text-anchor="middle" fill="#171D28">VCJob controller / Job worker</text>
+      <text x="273" y="681" font-size="21" font-weight="400" text-anchor="middle" fill="#171D28">接管 rescheduler 决策和 reset 写入</text>
+      <rect x="80" y="702" width="386" height="55" rx="4" fill="#FFFFFF" stroke="#525E70" stroke-width="1.55"/>
+      <text x="273" y="738" font-size="22" font-weight="500" text-anchor="middle" fill="#171D28">Pod 级　只替换故障副本</text>
+      <rect x="80" y="799" width="386" height="55" rx="4" fill="#FFFFFF" stroke="#525E70" stroke-width="1.55"/>
+      <text x="273" y="835" font-size="21" font-weight="500" text-anchor="middle" fill="#171D28">Job 级　重建全组 Pod 和 PodGroup</text>
+      <path d="M171 757 V799" fill="none" stroke="#626B78" stroke-width="2" stroke-linejoin="round" marker-end="url(#gray-end)"/>
+      <text x="190" y="785" font-size="19" font-weight="400" text-anchor="start" fill="#394452">按策略授权回退</text>
+      <circle cx="479" cy="611" r="19" fill="#5175F7" stroke="white" stroke-width="2.5"/>
+      <text x="479" y="618.6" font-size="22" font-weight="600" text-anchor="middle" fill="#FFFFFF">3</text>
+    </g>
+    <g id="clusterd">
+      <rect x="61" y="948" width="424" height="137" rx="5" fill="#C3D6FE" stroke="none" stroke-width="1.55"/>
+      <text x="273" y="987" font-size="25" font-weight="600" text-anchor="middle" fill="#171D28">ClusterD</text>
+      <text x="273" y="1025" font-size="21" font-weight="400" text-anchor="middle" fill="#171D28">聚合设备上报，判定故障级别</text>
+      <text x="273" y="1061" font-size="20" font-weight="400" text-anchor="middle" fill="#394452">无 Operator 的部署组合待验证</text>
+      <circle cx="479" cy="948" r="19" fill="#5175F7" stroke="white" stroke-width="2.5"/>
+      <text x="479" y="955.6" font-size="22" font-weight="600" text-anchor="middle" fill="#FFFFFF">5</text>
+    </g>
+    <g id="kubernetes">
+      <rect x="607" y="350" width="226" height="229" rx="5" fill="#B7E9FB" stroke="none" stroke-width="1.55"/>
+      <text x="720" y="406" font-size="25" font-weight="600" text-anchor="middle" fill="#171D28">API Server</text>
+      <text x="720" y="455" font-size="22" font-weight="400" text-anchor="middle" fill="#171D28">Service</text>
+      <text x="720" y="495" font-size="22" font-weight="400" text-anchor="middle" fill="#171D28">PodGroup</text>
+      <text x="720" y="535" font-size="22" font-weight="400" text-anchor="middle" fill="#171D28">VCJob · Pod</text>
+      <rect x="607" y="611" width="226" height="462" rx="5" fill="#B7E9FB" stroke="none" stroke-width="1.55"/>
+      <text x="720" y="653" font-size="25" font-weight="600" text-anchor="middle" fill="#171D28">ConfigMap</text>
+      <rect x="620" y="675" width="200" height="84" rx="4" fill="#FFFFFF" stroke="#525E70" stroke-width="1.55"/>
+      <text x="720" y="708" font-size="21" font-weight="500" text-anchor="middle" fill="#171D28">局部恢复通知</text>
+      <text x="720" y="740" font-size="19" font-weight="400" text-anchor="middle" fill="#394452">reset-config-&lt;job&gt;</text>
+      <rect x="620" y="799" width="200" height="94" rx="4" fill="#FFFFFF" stroke="#525E70" stroke-width="1.55"/>
+      <text x="720" y="836" font-size="21" font-weight="500" text-anchor="middle" fill="#171D28">设备故障分片</text>
+      <text x="720" y="870" font-size="18.5" font-weight="400" text-anchor="middle" fill="#394452">cluster-info-device-*</text>
+      <rect x="620" y="956" width="200" height="94" rx="4" fill="#FFFFFF" stroke="#525E70" stroke-width="1.55"/>
+      <text x="720" y="993" font-size="21" font-weight="500" text-anchor="middle" fill="#171D28">节点设备上报</text>
+      <text x="720" y="1027" font-size="18" font-weight="400" text-anchor="middle" fill="#394452">mindx-dl-deviceinfo-*</text>
+    </g>
+    <g id="controller-io">
+      <path d="M485 410 H607" fill="none" stroke="#626B78" stroke-width="2" stroke-linejoin="round" marker-end="url(#gray-end)"/>
+      <text x="546" y="396" font-size="19" font-weight="400" text-anchor="middle" fill="#394452">组网</text>
+      <path d="M485 512 H607" fill="none" stroke="#626B78" stroke-width="2" stroke-linejoin="round" marker-start="url(#gray-start)" marker-end="url(#gray-end)"/>
+      <text x="546" y="498" font-size="19" font-weight="400" text-anchor="middle" fill="#394452">调度绑定</text>
+      <path d="M485 645 H548 V556 H607" fill="none" stroke="#626B78" stroke-width="2" stroke-linejoin="round" marker-start="url(#gray-start)" marker-end="url(#gray-end)"/>
+      <text x="547" y="673" font-size="18.5" font-weight="400" text-anchor="middle" fill="#394452">PodFailed</text>
+      <path d="M485 717 H620" fill="none" stroke="#626B78" stroke-width="2" stroke-linejoin="round" stroke-dasharray="8 5" marker-end="url(#gray-end)"/>
+      <text x="550" y="706" font-size="18.5" font-weight="400" text-anchor="middle" fill="#394452">写入</text>
+      <path d="M620 823 H546 V778 H485" fill="none" stroke="#626B78" stroke-width="2" stroke-linejoin="round" marker-end="url(#gray-end)"/>
+      <text x="546" y="758" font-size="19" font-weight="400" text-anchor="middle" fill="#394452">故障归属</text>
+      <path d="M620 1005 H485" fill="none" stroke="#626B78" stroke-width="2" stroke-linejoin="round" marker-end="url(#gray-end)"/>
+      <text x="549" y="992" font-size="18.5" font-weight="400" text-anchor="middle" fill="#394452">读取</text>
+      <path d="M273 948 V916 H556 V868 H620" fill="none" stroke="#626B78" stroke-width="2" stroke-linejoin="round" marker-end="url(#gray-end)"/>
+      <text x="402" y="903" font-size="19" font-weight="400" text-anchor="middle" fill="#394452">发布故障分片</text>
+    </g>
+  </g>
+  <g id="training-job">
+    <rect x="988" y="293" width="578" height="325" rx="3" fill="#FFFFFF" stroke="#525E70" stroke-width="1.55"/>
+    <text x="1277" y="331" font-size="25" font-weight="500" text-anchor="middle" fill="#171D28">训练作业（VCJob）</text>
+    <rect x="1008" y="351" width="538" height="246" rx="5" fill="#FFFFFF" stroke="#525E70" stroke-width="1.55"/>
+    <text x="1277" y="387" font-size="22" font-weight="500" text-anchor="middle" fill="#171D28">训练 Pod（worker）</text>
+    <rect x="1027" y="412" width="198" height="161" rx="5" fill="#FFFFFF" stroke="#525E70" stroke-width="1.55"/>
+    <text x="1126" y="472" font-size="23" font-weight="500" text-anchor="middle" fill="#171D28">用户训练进程</text>
+    <text x="1126" y="516" font-size="20" font-weight="400" text-anchor="middle" fill="#394452">按原逻辑续训</text>
+    <rect x="1299" y="402" width="223" height="88" rx="3" fill="#C3D6FE" stroke="none" stroke-width="1.55"/>
+    <text x="1410" y="430" font-size="23" font-weight="600" text-anchor="middle" fill="#171D28">MindIO ACP</text>
+    <text x="1410" y="456" font-size="19" font-weight="400" text-anchor="middle" fill="#394452">检查点读写</text>
+    <text x="1410" y="480" font-size="16.5" font-weight="400" text-anchor="middle" fill="#394452">原图为 MindIO TTP</text>
+    <circle cx="1521" cy="402" r="19" fill="#5175F7" stroke="white" stroke-width="2.5"/>
+    <text x="1521" y="409.6" font-size="22" font-weight="600" text-anchor="middle" fill="#FFFFFF">7</text>
+    <rect x="1299" y="506" width="223" height="67" rx="3" fill="#C3D6FE" stroke="none" stroke-width="1.55"/>
+    <text x="1410" y="534" font-size="23" font-weight="600" text-anchor="middle" fill="#171D28">TaskD</text>
+    <text x="1410" y="561" font-size="19" font-weight="400" text-anchor="middle" fill="#394452">训练进程管理</text>
+    <circle cx="1521" cy="506" r="19" fill="#5175F7" stroke="white" stroke-width="2.5"/>
+    <text x="1521" y="513.6" font-size="22" font-weight="600" text-anchor="middle" fill="#FFFFFF">6</text>
+    <path d="M1299 445 H1225" fill="none" stroke="#626B78" stroke-width="2" stroke-linejoin="round" marker-start="url(#gray-start)" marker-end="url(#gray-end)"/>
+    <path d="M1299 539 H1225" fill="none" stroke="#626B78" stroke-width="2" stroke-linejoin="round" marker-end="url(#gray-end)"/>
+  </g>
+  <g id="worker-node">
+    <rect x="1013" y="680" width="223" height="78" rx="5" fill="#B7E9FB" stroke="none" stroke-width="1.55"/>
+    <text x="1125" y="728" font-size="25" font-weight="600" text-anchor="middle" fill="#171D28">kubelet</text>
+    <rect x="1013" y="878" width="515" height="100" rx="5" fill="#C3D6FE" stroke="none" stroke-width="1.55"/>
+    <text x="1270" y="918" font-size="25" font-weight="600" text-anchor="middle" fill="#171D28">Ascend Device Plugin</text>
+    <text x="1270" y="953" font-size="21" font-weight="400" text-anchor="middle" fill="#171D28">设备注册与分配、故障上报、文件同步</text>
+    <circle cx="1527" cy="878" r="19" fill="#5175F7" stroke="white" stroke-width="2.5"/>
+    <text x="1527" y="885.6" font-size="22" font-weight="600" text-anchor="middle" fill="#FFFFFF">1</text>
+    <rect x="1013" y="1019" width="228" height="106" rx="5" fill="#FFFFFF" stroke="#626B78" stroke-width="1.55" stroke-dasharray="8 5"/>
+    <text x="1127" y="1061" font-size="22" font-weight="500" text-anchor="middle" fill="#171D28">NodeD 未引入</text>
+    <text x="1127" y="1097" font-size="19" font-weight="400" text-anchor="middle" fill="#394452">节点隔离由平台负责</text>
+    <circle cx="1239" cy="1019" r="19" fill="#5175F7" stroke="white" stroke-width="2.5"/>
+    <text x="1239" y="1026.6" font-size="22" font-weight="600" text-anchor="middle" fill="#FFFFFF">2</text>
+    <rect x="1310" y="1007" width="218" height="47" rx="3" fill="#FFFFFF" stroke="#525E70" stroke-width="1.55"/>
+    <text x="1419" y="1038" font-size="21" font-weight="400" text-anchor="middle" fill="#171D28">驱动 / DCMI</text>
+    <rect x="1310" y="1080" width="218" height="46" rx="3" fill="#FFFFFF" stroke="#525E70" stroke-width="1.55"/>
+    <text x="1419" y="1111" font-size="22" font-weight="500" text-anchor="middle" fill="#171D28">NPU</text>
+    <path d="M1419 1080 V1054" fill="none" stroke="#626B78" stroke-width="2" stroke-linejoin="round" marker-end="url(#gray-end)"/>
+    <path d="M1419 1007 V978" fill="none" stroke="#626B78" stroke-width="2" stroke-linejoin="round" marker-end="url(#gray-end)"/>
+    <path d="M1125 680 V618" fill="none" stroke="#626B78" stroke-width="2" stroke-linejoin="round" marker-end="url(#gray-end)"/>
+    <text x="1142" y="657" font-size="19" font-weight="400" text-anchor="start" fill="#394452">启动容器</text>
+    <path d="M1197 758 V878" fill="none" stroke="#626B78" stroke-width="2" stroke-linejoin="round" marker-start="url(#gray-start)" marker-end="url(#gray-end)"/>
+    <text x="1214" y="829" font-size="19" font-weight="400" text-anchor="start" fill="#394452">设备分配</text>
+    <path d="M833 463 H916 V721 H1013" fill="none" stroke="#626B78" stroke-width="2" stroke-linejoin="round" marker-start="url(#gray-start)" marker-end="url(#gray-end)"/>
+    <text x="929" y="510" font-size="20" font-weight="400" text-anchor="start" fill="#394452">Pod</text>
+    <text x="929" y="541" font-size="20" font-weight="400" text-anchor="start" fill="#394452">状态</text>
+    <path d="M820 717 H886 V816 H1055 V878" fill="none" stroke="#626B78" stroke-width="2" stroke-linejoin="round" stroke-dasharray="8 5" marker-end="url(#gray-end)"/>
+    <text x="963" y="805" font-size="19" font-weight="400" text-anchor="middle" fill="#394452">读取 reset</text>
+    <path d="M1411 878 V573" fill="none" stroke="#626B78" stroke-width="2" stroke-linejoin="round" stroke-dasharray="8 5" marker-end="url(#gray-end)"/>
+    <text x="1426" y="708" font-size="19" font-weight="400" text-anchor="start" fill="#394452">同步文件</text>
+    <text x="1426" y="739" font-size="19" font-weight="400" text-anchor="start" fill="#394452">RetryTime</text>
+    <path d="M1013 938 H915 V1005 H820" fill="none" stroke="#626B78" stroke-width="2" stroke-linejoin="round" marker-end="url(#gray-end)"/>
+    <text x="966" y="926" font-size="19" font-weight="400" text-anchor="middle" fill="#394452">上报</text>
+  </g>
+</svg>

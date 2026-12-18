@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1048" viewBox="0 0 1440 1048" role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif">
+<title id="title">VCJob 故障快恢的控制面与数据流</title><desc id="description">故障分片和 Pod 事件汇入同一 Job worker。API Server 保存当前动作，调度器选择节点，kubelet 调用设备插件。局部恢复的 reset 通过节点目录交给 TaskD。</desc><defs>
+<marker id="a2458BD" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L10 5 L0 10 Z" fill="#2458BD"/></marker>
+<marker id="a00776F" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L10 5 L0 10 Z" fill="#00776F"/></marker>
+<marker id="a475D77" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L10 5 L0 10 Z" fill="#475D77"/></marker>
+<marker id="aB53239" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L10 5 L0 10 Z" fill="#B53239"/></marker>
+<marker id="aA64516" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L10 5 L0 10 Z" fill="#A64516"/></marker>
+<marker id="a126B94" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L10 5 L0 10 Z" fill="#126B94"/></marker>
+<marker id="a102847" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L10 5 L0 10 Z" fill="#102847"/></marker>
+</defs>
+<rect x="0" y="0" width="1440" height="1048" rx="0" stroke="none" stroke-width="1.6" fill="#FFFFFF" />
+<rect x="0" y="0" width="1440" height="7" rx="0" stroke="none" stroke-width="1.6" fill="#2458BD" />
+<rect x="0" y="7" width="400" height="0" rx="0" stroke="none" stroke-width="1.6" fill="#00776F" />
+<text x="42" y="61" text-anchor="start" font-size="33" font-weight="740" fill="#102847">VCJob 故障快恢的控制面与数据流</text>
+<text x="1396" y="56" text-anchor="end" font-size="18" font-weight="720" fill="#2458BD">VOLCANO   /   VCJOB     02</text>
+<path d="M42 87 H1398" fill="none" stroke="#D5DFEC" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+<rect x="48" y="108" width="17" height="17" rx="4" stroke="none" stroke-width="1.6" fill="#2458BD" />
+<text x="74" y="122" text-anchor="start" font-size="18" font-weight="600" fill="#475D77">Volcano</text>
+<rect x="212" y="108" width="17" height="17" rx="4" stroke="none" stroke-width="1.6" fill="#00776F" />
+<text x="238" y="122" text-anchor="start" font-size="18" font-weight="600" fill="#475D77">昇腾原版组件</text>
+<rect x="425" y="108" width="17" height="17" rx="4" stroke="none" stroke-width="1.6" fill="#475D77" />
+<text x="451" y="122" text-anchor="start" font-size="18" font-weight="600" fill="#475D77">Kubernetes 对象或服务</text>
+<rect x="745" y="108" width="17" height="17" rx="4" stroke="none" stroke-width="1.6" fill="#A64516" />
+<text x="771" y="122" text-anchor="start" font-size="18" font-weight="600" fill="#475D77">仅局部恢复的通知路径</text>
+<rect x="40" y="146" width="1360" height="148" rx="15" stroke="#B9C9DD" stroke-width="1.5" fill="#FBFCFE" />
+<text x="62" y="179" text-anchor="start" font-size="21" font-weight="720" fill="#2458BD">01   作业提交与准入</text>
+<rect x="65" y="197" width="353" height="77" rx="10" stroke="#475D77" stroke-width="1.8" fill="#F0F4F9" />
+<text x="241.5" y="231.5" text-anchor="middle" font-size="23" font-weight="700" fill="#475D77">VCJob</text>
+<text x="241.5" y="259.5" text-anchor="middle" font-size="18" font-weight="500" fill="#102847">policies  +  ascend-recovery</text>
+<rect x="510" y="197" width="420" height="77" rx="10" stroke="#2458BD" stroke-width="1.8" fill="#EAF1FF" />
+<text x="720" y="231.5" text-anchor="middle" font-size="23" font-weight="700" fill="#2458BD">Volcano Webhook</text>
+<text x="720" y="259.5" text-anchor="middle" font-size="18" font-weight="500" fill="#102847">校验策略，补齐 svc 和 hcclrank</text>
+<rect x="1022" y="197" width="350" height="77" rx="10" stroke="#475D77" stroke-width="1.8" fill="#F0F4F9" />
+<text x="1197" y="231.5" text-anchor="middle" font-size="23" font-weight="700" fill="#475D77">API Server</text>
+<text x="1197" y="259.5" text-anchor="middle" font-size="18" font-weight="500" fill="#102847">保存 VCJob，分配 UID</text>
+<path d="M420 235 L506 235" fill="none" stroke="#475D77" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a475D77)" />
+<path d="M932 235 L1018 235" fill="none" stroke="#475D77" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a475D77)" />
+<rect x="40" y="337" width="1360" height="300" rx="15" stroke="#B9C9DD" stroke-width="1.5" fill="#FBFCFE" />
+<text x="62" y="370" text-anchor="start" font-size="21" font-weight="720" fill="#2458BD">02   controller-manager     /     以 Job 为单位串行处理</text>
+<rect x="64" y="392" width="303" height="83" rx="10" stroke="#00776F" stroke-width="1.8" fill="#E6F6F2" />
+<text x="215.5" y="429.5" text-anchor="middle" font-size="22" font-weight="700" fill="#00776F">ClusterD 分片</text>
+<text x="215.5" y="457.5" text-anchor="middle" font-size="18" font-weight="500" fill="#102847">来自 Device Plugin 的报告</text>
+<rect x="64" y="522" width="303" height="83" rx="10" stroke="#475D77" stroke-width="1.8" fill="#F0F4F9" />
+<text x="215.5" y="559.5" text-anchor="middle" font-size="22" font-weight="700" fill="#475D77">Pod 与 Node</text>
+<text x="215.5" y="587.5" text-anchor="middle" font-size="18" font-weight="500" fill="#102847">状态、分配注解、节点身份</text>
+<rect x="429" y="392" width="339" height="83" rx="10" stroke="#2458BD" stroke-width="1.8" fill="#EAF1FF" />
+<text x="598.5" y="429.5" text-anchor="middle" font-size="22" font-weight="700" fill="#2458BD">昇腾故障源</text>
+<text x="598.5" y="457.5" text-anchor="middle" font-size="18" font-weight="500" fill="#102847">核实设备、发生时间和 Pod UID</text>
+<rect x="429" y="522" width="339" height="83" rx="10" stroke="#2458BD" stroke-width="1.8" fill="#EAF1FF" />
+<text x="598.5" y="559.5" text-anchor="middle" font-size="22" font-weight="700" fill="#2458BD">现有 Pod 事件处理</text>
+<text x="598.5" y="587.5" text-anchor="middle" font-size="18" font-weight="500" fill="#102847">PodFailed + 退出信息</text>
+<rect x="884" y="389" width="490" height="219" rx="12" stroke="#2458BD" stroke-width="2" fill="#EDF3FF" />
+<text x="1129" y="428" text-anchor="middle" font-size="25" font-weight="720" fill="#2458BD">VCJob controller  /  Job worker</text>
+<path d="M912 448 H1345" fill="none" stroke="#B8CCEC" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+<circle cx="922" cy="479" r="14" fill="#2458BD"/>
+<text x="922" y="485" text-anchor="middle" font-size="17" font-weight="750" fill="#FFFFFF">1</text>
+<text x="949" y="486" text-anchor="start" font-size="20" font-weight="500" fill="#102847">匹配 Task / Job 策略，核实目标</text>
+<circle cx="922" cy="525" r="14" fill="#2458BD"/>
+<text x="922" y="531" text-anchor="middle" font-size="17" font-weight="750" fill="#FFFFFF">2</text>
+<text x="949" y="532" text-anchor="start" font-size="20" font-weight="500" fill="#102847">持久化 status.recovery，重试计数加一</text>
+<circle cx="922" cy="571" r="14" fill="#2458BD"/>
+<text x="922" y="577" text-anchor="middle" font-size="17" font-weight="750" fill="#FFFFFF">3</text>
+<text x="949" y="578" text-anchor="start" font-size="20" font-weight="500" fill="#102847">按 UID 删除，按模板和插件链补建</text>
+<path d="M369 434 L425 434" fill="none" stroke="#00776F" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a00776F)" />
+<path d="M369 563 L425 563" fill="none" stroke="#475D77" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a475D77)" />
+<path d="M215 520 V498 H595 V479" fill="none" stroke="#475D77" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a475D77)" />
+<path d="M770 435 L880 435" fill="none" stroke="#2458BD" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a2458BD)" />
+<path d="M770 564 L880 564" fill="none" stroke="#2458BD" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a2458BD)" />
+<path d="M1197 276 L1197 385" fill="none" stroke="#2458BD" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a2458BD)" />
+<text x="1264" y="318" text-anchor="middle" font-size="18" font-weight="600" fill="#2458BD">Job 事件</text>
+<rect x="40" y="698" width="1360" height="277" rx="15" stroke="#B9C9DD" stroke-width="1.5" fill="#FBFCFE" />
+<text x="62" y="731" text-anchor="start" font-size="21" font-weight="720" fill="#2458BD">03   资源编排与原生通知</text>
+<rect x="1018" y="750" width="353" height="80" rx="10" stroke="#475D77" stroke-width="1.8" fill="#F0F4F9" />
+<text x="1194.5" y="786" text-anchor="middle" font-size="23" font-weight="700" fill="#475D77">Pod / PodGroup</text>
+<text x="1194.5" y="814" text-anchor="middle" font-size="18" font-weight="500" fill="#102847">原组补位或整组换代</text>
+<rect x="554" y="750" width="375" height="80" rx="10" stroke="#2458BD" stroke-width="1.8" fill="#EAF1FF" />
+<text x="741.5" y="786" text-anchor="middle" font-size="23" font-weight="700" fill="#2458BD">Volcano Scheduler</text>
+<text x="741.5" y="814" text-anchor="middle" font-size="18" font-weight="500" fill="#102847">队列、Gang、污点和资源约束</text>
+<rect x="65" y="750" width="389" height="80" rx="10" stroke="#00776F" stroke-width="1.8" fill="#E6F6F2" />
+<text x="259.5" y="786" text-anchor="middle" font-size="23" font-weight="700" fill="#00776F">kubelet  →  Device Plugin</text>
+<text x="259.5" y="814" text-anchor="middle" font-size="18" font-weight="500" fill="#102847">在已选节点分配设备 ID</text>
+<path d="M1195 610 L1195 746" fill="none" stroke="#2458BD" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a2458BD)" />
+<text x="1266" y="674" text-anchor="middle" font-size="18" font-weight="600" fill="#2458BD">创建对象</text>
+<path d="M1016 790 L933 790" fill="none" stroke="#475D77" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a475D77)" />
+<path d="M552 790 L458 790" fill="none" stroke="#2458BD" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a2458BD)" />
+<rect x="1018" y="871" width="353" height="80" rx="10" stroke="#A64516" stroke-width="1.8" fill="#FFF2E3" />
+<text x="1194.5" y="907" text-anchor="middle" font-size="22" font-weight="700" fill="#A64516">reset-config-&lt;job&gt;</text>
+<text x="1194.5" y="935" text-anchor="middle" font-size="18" font-weight="500" fill="#102847">全部绑定后更新 RetryTime</text>
+<rect x="554" y="871" width="375" height="80" rx="10" stroke="#00776F" stroke-width="1.8" fill="#E6F6F2" />
+<text x="741.5" y="907" text-anchor="middle" font-size="22" font-weight="700" fill="#00776F">Ascend Device Plugin</text>
+<text x="741.5" y="935" text-anchor="middle" font-size="18" font-weight="500" fill="#102847">从 ConfigMap 同步到节点文件</text>
+<rect x="65" y="871" width="389" height="80" rx="10" stroke="#00776F" stroke-width="1.8" fill="#E6F6F2" />
+<text x="259.5" y="907" text-anchor="middle" font-size="22" font-weight="700" fill="#00776F">TaskD  /  既有训练环境</text>
+<text x="259.5" y="935" text-anchor="middle" font-size="18" font-weight="500" fill="#102847">管理训练进程，按原流程使用 MindIO</text>
+<path d="M1327 610 V659 H1387 V911 H1375" fill="none" stroke="#A64516" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#aA64516)" stroke-dasharray="7 7"/>
+<path d="M1016 911 L933 911" fill="none" stroke="#A64516" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#aA64516)" stroke-dasharray="7 7"/>
+<path d="M552 911 L458 911" fill="none" stroke="#A64516" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#aA64516)" stroke-dasharray="7 7"/>
+<text x="720" y="1017" text-anchor="middle" font-size="20" font-weight="550" fill="#475D77">PodFaultDetected 是策略匹配事件。故障源只唤醒作业，Pod 和 PodGroup 的恢复操作由 Job worker 执行。</text>
+</svg>

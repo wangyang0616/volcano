@@ -1,0 +1,287 @@
+# VCJob 故障快恢用户手册
+
+[社区提案](../design/vcjob-recovery-proposal-zh.md) · [技术架构](../design/multi-vendor-fault-recovery.md) · [测试手册](../development/job-recovery-testing-zh.md) · [完整示例目录](../../example/job-recovery/)
+
+**适用范围**　Volcano 分支 `87ecaeaf9` 的 Alpha 功能，默认关闭。命令从该分支仓库根目录执行。本例在独立测试集群中运行 `train/demo`，3 个 worker，每个独占 8 卡，另备 1 台同型号机器。没有昇腾卡时直接使用[CPU 测试入口](../development/job-recovery-testing-zh.md#1-cpu-环境)。
+
+> **真机联调前必读**　MindCluster v26.2.1 [原厂安装手册](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/docs/zh/scheduling/05_developer_guide/00_installation_deployment/00_manual_installation/06_clusterd.md)要求先启动 Ascend Operator。本方案刻意不安装 Operator 和 AscendJob CRD，仅取设备汇总。无卡实验验证过部分函数和独立 informer，尚未证明完整镜像在该组合下可长期工作。设备视图、实际分配、原生 reset 文件或训练重组任一环节不成立，均不得宣称该产品组合已跑通。下文给出逐项验证办法。
+
+## 1. 选择恢复方式
+
+| 需求 | 规则 | 额外条件 |
+| --- | --- | --- |
+| 训练进程退出导致 Pod Failed，整组重建 | `PodFailed` + `[Job]` | 原有入口能独立整组启动并从共享检查点续训。无需局部通知 |
+| 尽量只换非 0 号 Pod，绝不扩大 | `[Pod]` | TaskD 已启用，0 号承载 Manager。0 号故障需人工处理 |
+| 先局部恢复，明确授权后整组恢复 | `[Pod, Job]` | 本文默认。首步明确列出回退原因，`maxRetry` 至少为 3 |
+| Pod 仍在运行，设备已故障 | 显式增加 `PodFaultDetected` | ClusterD 分片有效且分配信息可唯一映射到当前 Pod UID。只用 `PodFailed` 时不依赖分片触发 |
+
+方括号表示 `recovery.steps` 的执行顺序。所有昇腾示例仍须声明 `plugins.ascend-recovery`。平台已准备好第 2、3 节时，作业用户可从第 4 节开始。
+
+![作业、控制器和运行时的交互](../design/images/job-recovery/02-controller-architecture.svg)
+
+## 2. 平台管理员准备 Volcano
+
+### 2.1 确认环境与镜像
+
+使用独立 kubeconfig，确认当前上下文。准备 Helm、kubectl（含 Kustomize）、jq、envsubst、Git。构建镜像还需 Docker Buildx 和可写的镜像仓库。下文用 Bash，在同一个终端按顺序执行。所有 `example.org` 值须替换为内部已验证的地址。不要在已有调度栈上安装第二套同名控制器。
+
+```bash
+set -euo pipefail
+kubectl config current-context
+kubectl get nodes -o wide
+git rev-parse --short HEAD
+export WORK=$(mktemp -d)
+export REGISTRY=registry.example.org
+export TAG=$(git rev-parse --short=12 HEAD)
+export IMAGE_PREFIX="$REGISTRY/volcanosh"
+```
+
+如平台已有从本分支构建的镜像，直接指定对应标签。自行构建时确认目标架构与集群匹配，以下用 arm64 举例。镜像发布到指定的私有仓库，需有推送权限。
+
+```bash
+make vc-controller-manager-image vc-webhook-manager-image vc-scheduler-image \
+  IMAGE_PREFIX="$IMAGE_PREFIX" TAG="$TAG" DOCKER_PLATFORMS=linux/arm64 \
+  BUILDX_OUTPUT_TYPE=registry FORCE_REBUILD=true
+```
+
+### 2.2 更新 API 并开启门控
+
+新集群由本地 Helm chart 安装 CRD。已有集群先备份和审核版本差异，Helm 升级不会自动更新已存在的 CRD。仅升级时执行下列命令，字段管理冲突应先核实来源。
+
+```bash
+kubectl get crd jobs.batch.volcano.sh cronjobs.batch.volcano.sh -o yaml > "$WORK/crds-before.yaml"
+kubectl apply --server-side \
+  -f config/crd/volcano/bases/batch.volcano.sh_jobs.yaml \
+  -f config/crd/volcano/bases/batch.volcano.sh_cronjobs.yaml
+```
+
+下列安装命令使用 release `volcano`、命名空间 `volcano-system` 和 chart 默认组件名。升级已有 release 时合并原 values、已有 feature gates 和私有仓库凭据，保留原有队列及调度配置。示例使用 Job 的变更和校验 Webhook，不启用替代它的 MAP/VAP 路径。
+
+```bash
+helm upgrade --install volcano installer/helm/chart/volcano \
+  -n volcano-system --create-namespace --wait --timeout 5m \
+  --set-string basic.image_registry="$REGISTRY" \
+  --set-string basic.image_tag_version="$TAG" \
+  --set-string custom.controller_feature_gates=JobRecovery=true \
+  --set-string custom.admission_feature_gates=JobRecovery=true
+kubectl explain jobs.spec.policies.recovery.steps --api-version=batch.volcano.sh/v1alpha1
+kubectl -n volcano-system get deploy volcano-controllers volcano-admission -o json |
+  jq -r '.items[] | [.metadata.name, .spec.template.spec.serviceAccountName,
+    (.spec.template.spec.containers[].args[] | select(contains("JobRecovery")))] | @tsv'
+kubectl get queues.scheduling.volcano.sh default
+```
+
+两处都应显示 `JobRecovery=true`，队列为 `Open`。调度器无需此门控。更新 CRD、准入与控制器时先暂停提交新恢复作业。旧版客户端整对象更新可能丢失新字段。
+
+## 3. 平台管理员准备昇腾侧
+
+### 3.1 获取依赖
+
+| 依赖 | 位置 | 本方案用途 |
+| --- | --- | --- |
+| 驱动、固件、容器运行环境及 CANN | 节点或基础镜像 | 按设备型号和厂商兼容矩阵准备，确认节点和容器能访问 NPU |
+| [Ascend Device Plugin](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/docs/zh/scheduling/05_developer_guide/00_installation_deployment/00_manual_installation/04_ascend_device_plugin.md) | `kube-system` DaemonSet | 注册整卡、上报设备、提供分配注解、同步 reset 文件 |
+| [ClusterD](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/docs/zh/scheduling/05_developer_guide/00_installation_deployment/00_manual_installation/06_clusterd.md) | `mindx-dl` Deployment | 发布已处理的故障分片。不能用节点原始 CM 代替 |
+| [TaskD](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/taskd/README.md) | 训练镜像中的原版 wheel 与运行库 | 局部路径需要 Manager、Agent 和既有启动器集成 |
+| [MindIO ACP](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/mindio/acp/README.md) | 已有训练环境和共享持久存储 | 首选验证的检查点路径。仅安装 wheel 不会给训练代码增加断点加载能力 |
+
+从[原厂软件包获取说明](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/docs/zh/scheduling/05_developer_guide/00_installation_deployment/00_manual_installation/00_obtaining_software_packages.md)按目标机器架构取得发布包，核验签名和摘要。按组件安装文档解包，将 Device Plugin、ClusterD 镜像导入内部仓库，分别记录仓库、标签和不可变 digest。下列命令只获取固定版本的清单。源码中的示例镜像标签不代表实际发布版本。
+
+```bash
+git clone --depth 1 --branch v26.2.1 \
+  https://gitcode.com/Ascend/mind-cluster.git "$WORK/mind-cluster"
+export MC_SRC="$WORK/mind-cluster"
+test "$(git -C "$MC_SRC" rev-parse HEAD)" = 9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb
+export DP_REPO=registry.example.org/ascend/device-plugin DP_TAG=verified-26.2.1
+export CD_REPO=registry.example.org/ascend/clusterd CD_TAG=verified-26.2.1
+```
+
+已安装相同组件时只对照配置，勿重复注册同一设备资源。首接不安装 NodeD、Ascend Operator、AscendJob CRD、Ascend-for-Volcano 或专项 rescheduler。不要导入整套厂商 Helm chart。
+
+### 3.2 从原版清单生成两组件部署文件
+
+[配置补丁](../../example/job-recovery/mindcluster/kustomization.yaml.in)使用普通 `ascendplugin.yaml`，保留 kubelet 注册目录、PodResources 和驱动挂载，给 Device Plugin 增加宿主目录 `/user/restore/reset`。`-volcanoType=false` 关闭专用选卡协议，`schedulerName: volcano` 仍使用社区调度器。静态整卡模式不申请虚拟卡，`-hotReset=-1` 关闭热复位。
+
+```bash
+mkdir -p "$WORK/mc"
+cp "$MC_SRC/component/ascend-device-plugin/build/ascendplugin.yaml" "$WORK/mc/"
+cp "$MC_SRC/component/clusterd/build/clusterd.yaml" "$WORK/mc/"
+envsubst '${DP_REPO} ${DP_TAG} ${CD_REPO} ${CD_TAG}' \
+  < example/job-recovery/mindcluster/kustomization.yaml.in > "$WORK/mc/kustomization.yaml"
+kubectl kustomize "$WORK/mc" > "$WORK/components.yaml"
+kubectl get nodes -L masterselector,workerselector,servertype
+kubectl get ds,deploy -A | grep -Ei 'ascend-device-plugin|clusterd' || true
+```
+
+部署前必须检查下列环境差异。
+
+- 模板要求 `workerselector=dls-worker-node` 和 `masterselector=dls-master-node`。调整补丁匹配实际节点、污点、架构和拉取凭据。不要给所有节点统一添加标签。ClusterD 的 ServiceAccount 和 Deployment 在 `mindx-dl`，原版配置 CM 在 `cluster-system`。
+- 原版 Device Plugin 需要特权、hostPID、驱动和 kubelet 目录。按平台规范审查，若禁止这些权限则停止安装。上游模板含旧版 seccomp 注解，按目标 Kubernetes 版本核对有效安全配置。
+- 上游 ClusterRole 的写权限较宽。审核 Job、Pod、节点和 ConfigMap 权限，保护 `mindx-dl/cluster-info-device-*`、设备分配注解、Node 状态、受管 Pod 和恢复配置。禁止普通租户伪造这些输入。测试用例假设专用命名空间和可信管理员。
+
+以下只用于已完成权限审核的空白实验环境。先创建缺失的命名空间，在提交前检查渲染文件及服务端校验结果。
+
+```bash
+for ns in mindx-dl cluster-system train; do
+  kubectl get namespace "$ns" >/dev/null 2>&1 || kubectl create namespace "$ns"
+done
+kubectl apply --dry-run=server -f "$WORK/components.yaml"
+kubectl apply -f "$WORK/components.yaml"
+kubectl -n kube-system rollout status ds/ascend-device-plugin-daemonset --timeout=5m
+kubectl -n mindx-dl rollout status deploy/clusterd --timeout=5m
+kubectl -n mindx-dl get svc clusterd-grpc-svc
+kubectl -n kube-system get cm -l mx-consumer-cim=true
+kubectl -n mindx-dl get cm -l mx-consumer-volcano=true
+```
+
+一个可用的设备来源至少要能产出 `cluster-info-device-<序号>`，包含目标节点记录，并在已批准的故障试验中观察到内容变化。检查 ClusterD 日志中 AscendJob LIST 失败是否影响设备聚合、选主或重启。仅 Deployment Ready 不足以证明故障源可用。没有有效分片时只测试显式的 `PodFailed` 规则。
+
+### 3.3 限制 reset 写入
+
+对含局部步骤的作业，控制器独占 `<namespace>/reset-config-<job>` 的写入。Device Plugin 读 CM、写节点文件，TaskD 读容器文件。不要同时启用原生 rescheduler、进程恢复、优雅容错或其他 reset 写入者。
+
+[示例准入策略](../../example/job-recovery/reset-writer.yaml)使用 Kubernetes 的 `admissionregistration.k8s.io/v1`，只保护 `train/reset-config-demo`。请先确认第 2 节输出的 controller ServiceAccount 是 `volcano-system:volcano-controllers`，并核对垃圾回收身份。策略允许该控制器写入，同时允许指定的垃圾回收身份删除。不同 release 或身份须先调整。它不保护其他作业、分片或分配注解，正式环境必须扩展保护范围或使用等效的准入策略。
+
+```bash
+kubectl apply --dry-run=server -f example/job-recovery/reset-writer.yaml
+kubectl apply -f example/job-recovery/reset-writer.yaml
+kubectl auth can-i get nodes --as=system:serviceaccount:volcano-system:volcano-controllers
+kubectl auth can-i watch configmaps -n mindx-dl \
+  --as=system:serviceaccount:volcano-system:volcano-controllers
+```
+
+`auth can-i` 只检查授权。作业创建前，管理员可以用 `kubectl -n train create cm reset-config-demo --dry-run=server --as=system:serviceaccount:mindx-dl:clusterd` 验证写入被拒绝，再用控制器身份验证同一请求可通过。不得提前创建真实 reset 对象。
+
+## 4. 作业用户提交训练作业
+
+### 4.1 先确认镜像和存储
+
+本例复用已有 PyTorch 训练镜像的 ENTRYPOINT。它必须能读取以下启动参数，已具备 TaskD 的原生 torchrun 适配，能在各 rank 使用同一共享目录并自动从最新完整检查点加载。通过原镜像的发布记录、已有启动日志和一次冷重启对照验证。镜像内可用 `python3 -m pip show taskd mindio-acp` 核对包版本。镜像维护方可以在构建阶段按厂商要求安装已核验的本地 wheel，例如 `python3 -m pip install --no-index --find-links=/wheels /wheels/taskd-*.whl /wheels/mindio_acp-*.whl`，目录需包含匹配架构的单一版本和离线依赖。安装包无法代替启动器集成或检查点逻辑。
+
+| 项目 | 本例来源与校验 |
+| --- | --- |
+| 作业和角色 | `ascend-recovery` 在含 Pod 步骤时写入 `MINDX_TASK_ID=VCJob UID`。`hcclrank` 写 `hccl/rankIndex`，示例用 Downward API 提供父进程 `RANK` 和 `NODE_RANK`。不能把所有副本设成同一个值 |
+| 组网 | `svc` 建无头 Service 并发布未就绪地址。0 号为 Manager，`MASTER_ADDR=demo-worker-0.demo.train.svc`。示例 rendezvous 端口 29500，Manager 9601，本 Pod Proxy 9602，ClusterD 8899。核实 DNS、网络策略、训练通信和存储访问 |
+| 运行时 | `TASKD_PROCESS_ENABLE=off`，不配置进程恢复、热切或外部本地代理。普通文件通知仍依赖镜像中已经启动的 TaskD。`MINDX_SERVER_IP` 填主机名，不含端口。启动器应有正数重启余量 |
+| 检查点 | `train` 中已有多节点共享读写 PVC。`CHECKPOINT_DIR` 必须与入口实际保存和加载的位置一致。每次独立测试使用隔离目录，不覆盖其他作业数据 |
+| 设备 | A3 用 `huawei.com/Ascend910`，A5 用 `huawei.com/npu`。使用同型号节点池，示例每副本请求 8 张整卡、每节点 8 个训练进程。按实际硬件同步调整两处数量 |
+
+镜像缺少 TaskD 时先试纯 Job。不要给业务脚本注入 Kubernetes 回调，也不要通过修改客户启动器来掩盖不兼容。
+
+### 4.2 生成作业
+
+[基础 VCJob](../../example/job-recovery/ascend.yaml)含占位镜像，配合[运行环境补丁](../../example/job-recovery/training/kustomization.yaml.in)生成实际输入。平台和用户分开操作时，在用户终端先执行 `export WORK=$(mktemp -d)`。示例使用同一名称和命名空间，不能同时提交 A3 与 A5 两份。
+
+```bash
+export TRAIN_IMAGE=registry.example.org/lab/trainer:taskd
+export CHECKPOINT_PVC=checkpoints CHECKPOINT_DIR=/checkpoints
+export NPU_RESOURCE=huawei.com/Ascend910
+# A5 改用 export NPU_RESOURCE=huawei.com/npu
+kubectl -n train get pvc "$CHECKPOINT_PVC"
+kubectl get nodes -o json | jq -r --arg r "$NPU_RESOURCE" \
+  '.items[] | [.metadata.name, .status.allocatable[$r] // "0"] | @tsv'
+
+mkdir -p "$WORK/job"
+cp example/job-recovery/ascend.yaml "$WORK/job/"
+envsubst '${TRAIN_IMAGE} ${NPU_RESOURCE} ${CHECKPOINT_PVC} ${CHECKPOINT_DIR}' \
+  < example/job-recovery/training/kustomization.yaml.in > "$WORK/job/kustomization.yaml"
+kubectl kustomize "$WORK/job" > "$WORK/demo.yaml"
+kubectl create --dry-run=server -f "$WORK/demo.yaml" -o json > "$WORK/admitted.json"
+jq '.spec | {plugins, policies, tasks: [.tasks[].name]}' "$WORK/admitted.json"
+```
+
+检查返回的策略是否完整，`plugins` 中应有 `ascend-recovery`、`svc` 和 `hcclrank`。若字段被裁剪或依赖未补齐，先检查 CRD、Webhook 和门控。服务端 dry-run 不会执行 Job worker 的全部检查。
+
+**修改示例时注意**　当前昇腾接入只允许一个名为 `worker` 的固定任务、单训练容器和 `restartPolicy: Never`。局部模式还要求至少 2 个副本，Job 与 Task 的 `minAvailable` 都要等于副本数。模板显式声明按主机硬反亲和，避免同作业 worker 共用节点目录。不要预绑节点、写选卡注解或预填 `MINDX_TASK_ID`。改作业名或命名空间时同时更新反亲和选择器、DNS、reset 专属路径与准入保护。平台另行提供故障节点禁调和解隔离，反亲和只约束本作业布局。
+
+### 4.3 按需更换策略
+
+默认 `events: [PodFailed, PodFaultDetected]` 使用同一条 `Recover`。非主故障先尝试 Pod。首步显式授权 `NotApplicable`、`Failure` 和 `Timeout`，超时为 120 秒。0 号不可局部替换时可直接整组。首步省略 `fallbackOn` 只允许明确失败升级。只有授权 `Timeout` 才计时，未填 `timeoutSeconds` 时使用 600 秒。`maxRetry: 3` 在初始运行后提供两次尝试，局部后升级恰好用完。
+
+若只希望整组恢复，把生成清单中的 `spec.policies` 换成下段。可以移除 reset 的 hostPath 和对应 volumeMount。纯 Job 不注入 `MINDX_TASK_ID`，应选用能够自行整组启动、加载检查点的镜像。
+
+```yaml
+policies:
+  - event: PodFailed
+    action: Recover
+    recovery:
+      steps:
+        - scope: Job
+```
+
+若要保留普通失败的 `RestartJob`，可用下列两条规则替换原列表。两条规则不能在同一层重复订阅 `PodFailed`。
+
+```yaml
+policies:
+  - event: PodFailed
+    action: RestartJob
+  - event: PodFaultDetected
+    action: Recover
+    recovery:
+      steps:
+        - scope: Pod
+          fallbackOn: [NotApplicable, Failure, Timeout]
+          timeoutSeconds: 120
+        - scope: Job
+```
+
+混合策略下，普通重启从失败时刻起至少等待 10 秒，与普通规则延迟取较大值。窗口内若同一 Pod 获得有效设备故障证据，按硬件规则处理。迟报可能错过窗口。上文默认双事件 `Recover` 不需要等硬件事件才处理失败。
+
+也可显式配置下面三个插件。仅声明 `ascend-recovery: []` 时由 Webhook 补另外两个。显式参数保留，含局部策略时将发布未就绪地址设为 false 会阻塞运行。`svc` 默认会创建 NetworkPolicy，请按集群 CNI 验证实际连通性。
+
+```yaml
+plugins:
+  ascend-recovery: []
+  svc: ["--publish-not-ready-addresses=true"]
+  hcclrank: ["--worker=worker"]
+```
+
+### 4.4 提交并建立基线
+
+修改过清单后重新执行服务端 dry-run，再提交。请确认 `train/demo`、同名 Service 和 reset 对象未被旧任务占用。
+
+```bash
+kubectl create --dry-run=server -f "$WORK/demo.yaml" -o name
+kubectl create -f "$WORK/demo.yaml"
+kubectl -n train get jobs.batch.volcano.sh demo -o json |
+  jq '{uid:.metadata.uid,status,plugins:.spec.plugins}'
+kubectl -n train get pods -l volcano.sh/job-name=demo -o wide
+kubectl -n train get podgroups.scheduling.volcano.sh
+kubectl -n train get svc demo -o json | jq '.spec | {clusterIP,publishNotReadyAddresses,selector}'
+kubectl -n train get endpointslice -l kubernetes.io/service-name=demo -o json |
+  jq '.items[].endpoints[] | [.targetRef.name,.targetRef.uid,.addresses]'
+```
+
+局部模式应看到三个 worker 分布在不同主机，Service 的 `clusterIP` 为 `None` 且发布未就绪地址。确认 0 号 Manager 与全组 Agent 已注册，日志出现有效训练步和首个已完成的检查点。检查应用实际读取的文件，下面命令需要容器已有 `cat` 及相应的只读检查权限。
+
+```bash
+kubectl -n train get cm reset-config-demo -o json |
+  jq '{owner:.metadata.ownerReferences,action:.metadata.annotations["volcano.sh/recovery-action"],data}'
+kubectl -n train exec demo-worker-0 -c trainer -- cat /user/restore/reset/config/reset.json
+kubectl -n train exec demo-worker-0 -c trainer -- cat /user/restore/reset/config/restartType
+```
+
+首次值应为 `RetryTime=0`、`restartType=podReschedule`。原版 Device Plugin 的 Pod 事件队列还检查选卡注解，关闭定制选卡时可能漏掉首次文件同步。若初始文件缺失，暂停 Pod 模式联调，按[文件同步核查](../design/multi-vendor-fault-recovery-mindcluster-26.2.1.md#43-从-api-到文件再到进程)检查。禁止伪造注解、手写文件或手动递增计数。
+
+## 5. 故障期间怎么看结果
+
+按[真机测试步骤](../development/job-recovery-testing-zh.md#2-真实昇腾集群)在隔离环境做受控演练。日常运行只需观察，控制器自动处理已配置的事件。
+
+```bash
+kubectl -n train get jobs.batch.volcano.sh demo -w \
+  -o custom-columns='PHASE:.status.state.phase,SCOPE:.status.recovery.scope,VERSION:.status.version,RETRIES:.status.retryCount'
+```
+
+另开终端查看 `kubectl -n train describe jobs.batch.volcano.sh demo` 及 `kubectl -n train get events --sort-by=.metadata.creationTimestamp`。快速动作可能在两次查询之间清空，保留 watch 和故障前基线。
+
+| 观察 | 如何判断或处置 |
+| --- | --- |
+| `RecoveryStarted` 后出现 `RecoveryCompleted` | 检查目标 Pod UID、健康容器 ID、Job 版本及 PodGroup UID。完成时 `status.recovery` 清空。仍须另查检查点和训练进度 |
+| `AttributionPending` | 已有候选故障，节点复核未通过。检查 Node Ready、节点创建时间和 InternalIP 与 Pod HostIP 是否匹配 |
+| `RecoveryBlocked` | 按 Event 消息查模板、UID、节点可达性、重试余量、reset 属主和校验值。明确失败未授权时不会自动扩大到整组 |
+| 有告警但没有动作 | 核对当前设备身份、时间、分片权限和事件订阅。部分无效输入会被忽略，无保证每次都产生 Event。初次 LIST 的长存故障仅作基线 |
+| 新副本 Pending | 查 Pod 事件、资源、队列、污点、亲和性、卷和镜像。补资源或按平台现有策略调度。未全绑定不会发局部通知 |
+| 新 Pod 已分配，ClusterD 仍显示旧记录 | 对照新 UID 和真实分配。无需等待旧分片清除。若仍被分到真实坏卡，平台按设备或节点隔离流程处置。不要循环删 Pod |
+| 全部 Running 但训练无进展 | 检查 TaskD 文件和进程、DNS、HCCL、共享存储和加载日志。没有新信号时 Volcano 不会按进度超时再次恢复 |
+
+**停止与回滚**　先停止提交新作业，通过正常的 VCJob 终止流程结束实验，确认 Pod 已退出、应用停止写入、PodGroup 和专用目录已清理，再清理测试对象。可用 `kubectl -n train delete jobs.batch.volcano.sh demo --cascade=foreground --wait=true` 删除已确认可结束的测试作业。勿删除共享 PVC。仅在专用实验结束后移除本例单写策略。回滚前排空依赖恢复的作业，再恢复两处门控和原 Helm 版本。不要直接删除 CRD 或在仍有训练作业时卸载设备插件。

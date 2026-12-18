@@ -6,6 +6,8 @@
 
 **验收范围**　公共用例验证策略、身份、预算、回退和重放。昇腾组合另验 A3、A5 的实际分配、原生通知和真实续训。只支持 Job 的其他厂商只验其声明的范围，不能据此降低昇腾双路径的交付要求。R05 的模拟结果只用于检验公共逻辑能否复用。
 
+[社区提案](./vcjob-recovery-proposal-zh.md) · [用户手册](../user-guide/how_to_use_job_recovery_zh.md) · [CPU 与昇腾测试手册](../development/job-recovery-testing-zh.md)
+
 ## 社区无卡自验证
 
 **当前可执行范围**　在仓库根目录按需要选择下列命令。后两级复用[同一套场景与断言](../../pkg/controllers/job/recovery_integration_test.go)，使用真实 Volcano 调度器、Job 控制器、准入和 Kubernetes API。故障分片和分配注解由测试程序构造。原版组件、真实设备、原生通知消费及训练效果按第 1 节另验。

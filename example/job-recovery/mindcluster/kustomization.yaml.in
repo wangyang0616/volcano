@@ -1,0 +1,58 @@
+# Copy the two upstream v26.2.1 manifests next to the rendered kustomization.
+# This overlay is for an isolated cluster. Review upstream RBAC and host access.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ascendplugin.yaml
+  - clusterd.yaml
+images:
+  - name: ascend-k8sdeviceplugin
+    newName: ${DP_REPO}
+    newTag: "${DP_TAG}"
+  - name: clusterd
+    newName: ${CD_REPO}
+    newTag: "${CD_TAG}"
+patches:
+  - patch: |-
+      apiVersion: apps/v1
+      kind: DaemonSet
+      metadata:
+        name: ascend-device-plugin-daemonset
+        namespace: kube-system
+      spec:
+        template:
+          spec:
+            initContainers:
+              - name: init-log-setup
+                imagePullPolicy: IfNotPresent
+            containers:
+              - name: device-plugin-01
+                imagePullPolicy: IfNotPresent
+                args:
+                  - >-
+                    device-plugin -volcanoType=false -presetVirtualDevice=true -hotReset=-1
+                    -logFile=/var/log/mindx-dl/devicePlugin/devicePlugin.log -logLevel=0
+                    --enable-healthz=true --healthz-address=11251
+                volumeMounts:
+                  - name: reset-config-dir
+                    mountPath: /user/restore/reset
+            volumes:
+              - name: reset-config-dir
+                hostPath:
+                  path: /user/restore/reset
+                  type: DirectoryOrCreate
+  - patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: clusterd
+        namespace: mindx-dl
+      spec:
+        template:
+          spec:
+            initContainers:
+              - name: init-log-setup
+                imagePullPolicy: IfNotPresent
+            containers:
+              - name: clusterd
+                imagePullPolicy: IfNotPresent

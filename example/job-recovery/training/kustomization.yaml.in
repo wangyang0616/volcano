@@ -1,0 +1,52 @@
+# Overlays ascend.yaml. The image must already implement launch and resume.
+# Assumes three workers, eight whole devices each and an existing shared PVC.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ascend.yaml
+patches:
+  - target:
+      group: batch.volcano.sh
+      version: v1alpha1
+      kind: Job
+      name: demo
+    patch: |-
+      - op: replace
+        path: /spec/tasks/0/template/spec/containers/0/image
+        value: "${TRAIN_IMAGE}"
+      - op: replace
+        path: /spec/tasks/0/template/spec/containers/0/resources/limits
+        value:
+          ${NPU_RESOURCE}: 8
+      - op: add
+        path: /spec/tasks/0/template/spec/containers/0/env
+        value:
+          - name: NODE_RANK
+            valueFrom:
+              fieldRef:
+                fieldPath: metadata.annotations['hccl/rankIndex']
+          - name: RANK
+            valueFrom:
+              fieldRef:
+                fieldPath: metadata.annotations['hccl/rankIndex']
+          - name: POD_IP
+            valueFrom:
+              fieldRef:
+                fieldPath: status.podIP
+          - {name: NNODES, value: "3"}
+          - {name: NPROC_PER_NODE, value: "8"}
+          - {name: MASTER_ADDR, value: demo-worker-0.demo.train.svc}
+          - {name: MASTER_PORT, value: "29500"}
+          - {name: MINDX_SERVER_IP, value: clusterd-grpc-svc.mindx-dl.svc}
+          - {name: TASKD_PROCESS_ENABLE, value: "off"}
+      - op: add
+        path: /spec/tasks/0/template/spec/volumes/-
+        value:
+          name: checkpoints
+          persistentVolumeClaim:
+            claimName: "${CHECKPOINT_PVC}"
+      - op: add
+        path: /spec/tasks/0/template/spec/containers/0/volumeMounts/-
+        value:
+          name: checkpoints
+          mountPath: "${CHECKPOINT_DIR}"

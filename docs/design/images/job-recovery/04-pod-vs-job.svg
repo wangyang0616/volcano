@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="876" viewBox="0 0 1440 876" role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif">
+<title id="title">同一张卡故障，两种恢复范围</title><desc id="description">三台各运行一个 worker，第四台备用。B 节点仅剩七张可用卡，每个副本请求八卡。Pod 恢复保留 0 和 2 号，Job 恢复更换整组。</desc><defs>
+<marker id="a2458BD" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L10 5 L0 10 Z" fill="#2458BD"/></marker>
+<marker id="a00776F" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L10 5 L0 10 Z" fill="#00776F"/></marker>
+<marker id="a475D77" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L10 5 L0 10 Z" fill="#475D77"/></marker>
+<marker id="aB53239" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L10 5 L0 10 Z" fill="#B53239"/></marker>
+<marker id="aA64516" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L10 5 L0 10 Z" fill="#A64516"/></marker>
+<marker id="a126B94" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L10 5 L0 10 Z" fill="#126B94"/></marker>
+<marker id="a102847" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L10 5 L0 10 Z" fill="#102847"/></marker>
+</defs>
+<rect x="0" y="0" width="1440" height="876" rx="0" stroke="none" stroke-width="1.6" fill="#FFFFFF" />
+<rect x="0" y="0" width="1440" height="7" rx="0" stroke="none" stroke-width="1.6" fill="#2458BD" />
+<rect x="0" y="7" width="400" height="0" rx="0" stroke="none" stroke-width="1.6" fill="#00776F" />
+<text x="42" y="61" text-anchor="start" font-size="33" font-weight="740" fill="#102847">同一张卡故障，两种恢复范围</text>
+<text x="1396" y="56" text-anchor="end" font-size="18" font-weight="720" fill="#2458BD">VOLCANO   /   VCJOB     04</text>
+<path d="M42 87 H1398" fill="none" stroke="#D5DFEC" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+<text x="43" y="127" text-anchor="start" font-size="21" font-weight="570" fill="#475D77">每个 worker 独占 8 卡，按主机硬反亲和。节点 B 的 1 张卡故障，剩余 7 卡无法满足请求。</text>
+<rect x="260" y="156" width="266" height="68" rx="8" stroke="none" stroke-width="1.6" fill="#F5F8FC" />
+<text x="393" y="185" text-anchor="middle" font-size="21" font-weight="700" fill="#102847">节点 A</text>
+<text x="393" y="211" text-anchor="middle" font-size="17" font-weight="550" fill="#475D77">8 卡</text>
+<rect x="549" y="156" width="266" height="68" rx="8" stroke="none" stroke-width="1.6" fill="#FFF1EE" />
+<text x="682" y="185" text-anchor="middle" font-size="21" font-weight="700" fill="#B53239">节点 B</text>
+<text x="682" y="211" text-anchor="middle" font-size="17" font-weight="550" fill="#B53239">8 → 7 卡</text>
+<rect x="838" y="156" width="266" height="68" rx="8" stroke="none" stroke-width="1.6" fill="#F5F8FC" />
+<text x="971" y="185" text-anchor="middle" font-size="21" font-weight="700" fill="#102847">节点 C</text>
+<text x="971" y="211" text-anchor="middle" font-size="17" font-weight="550" fill="#475D77">8 卡</text>
+<rect x="1127" y="156" width="266" height="68" rx="8" stroke="none" stroke-width="1.6" fill="#F5F8FC" />
+<text x="1260" y="185" text-anchor="middle" font-size="21" font-weight="700" fill="#102847">节点 D</text>
+<text x="1260" y="211" text-anchor="middle" font-size="17" font-weight="550" fill="#475D77">备用 · 8 卡</text>
+<text x="45" y="285" text-anchor="start" font-size="23" font-weight="740" fill="#102847">故障发生</text>
+<text x="45" y="316" text-anchor="start" font-size="18" font-weight="550" fill="#475D77">VCJob UID  J</text>
+<rect x="260" y="248" width="266" height="97" rx="10" stroke="#00776F" stroke-width="1.6" fill="#E6F6F2" />
+<g transform="translate(296 296.5)">
+<path d="M0 -22 L19 -11 V11 L0 22 L-19 11 V-11 Z M-19 -11 L0 0 L19 -11 M0 0 V22" fill="none" stroke="#00776F" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" />
+</g>
+<text x="332" y="293.5" text-anchor="start" font-size="23" font-weight="700" fill="#00776F">worker-0</text>
+<text x="332" y="320.5" text-anchor="start" font-size="18" font-weight="500" fill="#102847">Pod UID  a0</text>
+<rect x="549" y="248" width="266" height="97" rx="10" stroke="#B53239" stroke-width="1.6" fill="#FCECED" />
+<g transform="translate(585 296.5)">
+<path d="M0 -22 L19 -11 V11 L0 22 L-19 11 V-11 Z M-19 -11 L0 0 L19 -11 M0 0 V22" fill="none" stroke="#B53239" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" />
+</g>
+<text x="621" y="293.5" text-anchor="start" font-size="23" font-weight="700" fill="#B53239">worker-1</text>
+<text x="621" y="320.5" text-anchor="start" font-size="18" font-weight="500" fill="#102847">Pod UID  b0</text>
+<rect x="838" y="248" width="266" height="97" rx="10" stroke="#00776F" stroke-width="1.6" fill="#E6F6F2" />
+<g transform="translate(874 296.5)">
+<path d="M0 -22 L19 -11 V11 L0 22 L-19 11 V-11 Z M-19 -11 L0 0 L19 -11 M0 0 V22" fill="none" stroke="#00776F" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" />
+</g>
+<text x="910" y="293.5" text-anchor="start" font-size="23" font-weight="700" fill="#00776F">worker-2</text>
+<text x="910" y="320.5" text-anchor="start" font-size="18" font-weight="500" fill="#102847">Pod UID  c0</text>
+<rect x="1127" y="248" width="266" height="97" rx="10" stroke="#475D77" stroke-width="1.8" fill="#F0F4F9" />
+<text x="1260" y="292.5" text-anchor="middle" font-size="22" font-weight="700" fill="#475D77">空闲</text>
+<text x="1260" y="320.5" text-anchor="middle" font-size="18" font-weight="500" fill="#102847">可放置 1 个副本</text>
+<text x="683" y="378" text-anchor="middle" font-size="19" font-weight="700" fill="#B53239">故障目标</text>
+<path d="M817 296 H825 V373 H1260 V422" fill="none" stroke="#2458BD" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a2458BD)" stroke-dasharray="7 7"/>
+<text x="1048" y="361" text-anchor="middle" font-size="18" font-weight="600" fill="#2458BD">示例绑定结果</text>
+<text x="45" y="464" text-anchor="start" font-size="23" font-weight="740" fill="#2458BD">路径 A   Pod</text>
+<text x="45" y="495" text-anchor="start" font-size="18" font-weight="550" fill="#475D77">保留健康容器</text>
+<rect x="260" y="427" width="266" height="97" rx="10" stroke="#00776F" stroke-width="1.6" fill="#E6F6F2" />
+<g transform="translate(296 475.5)">
+<path d="M0 -22 L19 -11 V11 L0 22 L-19 11 V-11 Z M-19 -11 L0 0 L19 -11 M0 0 V22" fill="none" stroke="#00776F" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" />
+</g>
+<text x="332" y="472.5" text-anchor="start" font-size="23" font-weight="700" fill="#00776F">worker-0</text>
+<text x="332" y="499.5" text-anchor="start" font-size="18" font-weight="500" fill="#102847">Pod UID  a0</text>
+<rect x="549" y="427" width="266" height="97" rx="10" stroke="#475D77" stroke-width="1.8" fill="#F0F4F9" />
+<text x="682" y="471.5" text-anchor="middle" font-size="22" font-weight="700" fill="#475D77">旧实例退出</text>
+<text x="682" y="499.5" text-anchor="middle" font-size="18" font-weight="500" fill="#102847">剩余 7 卡</text>
+<rect x="838" y="427" width="266" height="97" rx="10" stroke="#00776F" stroke-width="1.6" fill="#E6F6F2" />
+<g transform="translate(874 475.5)">
+<path d="M0 -22 L19 -11 V11 L0 22 L-19 11 V-11 Z M-19 -11 L0 0 L19 -11 M0 0 V22" fill="none" stroke="#00776F" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" />
+</g>
+<text x="910" y="472.5" text-anchor="start" font-size="23" font-weight="700" fill="#00776F">worker-2</text>
+<text x="910" y="499.5" text-anchor="start" font-size="18" font-weight="500" fill="#102847">Pod UID  c0</text>
+<rect x="1127" y="427" width="266" height="97" rx="10" stroke="#2458BD" stroke-width="1.6" fill="#EAF1FF" />
+<g transform="translate(1163 475.5)">
+<path d="M0 -22 L19 -11 V11 L0 22 L-19 11 V-11 Z M-19 -11 L0 0 L19 -11 M0 0 V22" fill="none" stroke="#2458BD" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" />
+</g>
+<text x="1199" y="472.5" text-anchor="start" font-size="23" font-weight="700" fill="#2458BD">worker-1</text>
+<text x="1199" y="499.5" text-anchor="start" font-size="18" font-weight="500" fill="#102847">Pod UID  d1</text>
+<rect x="260" y="538" width="1133" height="49" rx="7" stroke="none" stroke-width="1.6" fill="#EAF1FF" />
+<text x="826" y="570" text-anchor="middle" font-size="20" font-weight="680" fill="#2458BD">PodGroup  G0 不变      ·      version  0      ·      retryCount  1      ·      RetryTime  0 → 1</text>
+<path d="M45 610 H1395" fill="none" stroke="#CAD6E7" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="7 7"/>
+<text x="45" y="674" text-anchor="start" font-size="23" font-weight="740" fill="#2458BD">路径 B   Job</text>
+<text x="45" y="705" text-anchor="start" font-size="18" font-weight="550" fill="#475D77">首步直接整组</text>
+<rect x="260" y="637" width="266" height="97" rx="10" stroke="#2458BD" stroke-width="1.6" fill="#EAF1FF" />
+<g transform="translate(296 685.5)">
+<path d="M0 -22 L19 -11 V11 L0 22 L-19 11 V-11 Z M-19 -11 L0 0 L19 -11 M0 0 V22" fill="none" stroke="#2458BD" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" />
+</g>
+<text x="332" y="682.5" text-anchor="start" font-size="23" font-weight="700" fill="#2458BD">worker-0</text>
+<text x="332" y="709.5" text-anchor="start" font-size="18" font-weight="500" fill="#102847">Pod UID  a1</text>
+<rect x="549" y="637" width="266" height="97" rx="10" stroke="#475D77" stroke-width="1.8" fill="#F0F4F9" />
+<text x="682" y="681.5" text-anchor="middle" font-size="22" font-weight="700" fill="#475D77">旧实例退出</text>
+<text x="682" y="709.5" text-anchor="middle" font-size="18" font-weight="500" fill="#102847">剩余 7 卡</text>
+<rect x="838" y="637" width="266" height="97" rx="10" stroke="#2458BD" stroke-width="1.6" fill="#EAF1FF" />
+<g transform="translate(874 685.5)">
+<path d="M0 -22 L19 -11 V11 L0 22 L-19 11 V-11 Z M-19 -11 L0 0 L19 -11 M0 0 V22" fill="none" stroke="#2458BD" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" />
+</g>
+<text x="910" y="682.5" text-anchor="start" font-size="23" font-weight="700" fill="#2458BD">worker-2</text>
+<text x="910" y="709.5" text-anchor="start" font-size="18" font-weight="500" fill="#102847">Pod UID  c1</text>
+<rect x="1127" y="637" width="266" height="97" rx="10" stroke="#2458BD" stroke-width="1.6" fill="#EAF1FF" />
+<g transform="translate(1163 685.5)">
+<path d="M0 -22 L19 -11 V11 L0 22 L-19 11 V-11 Z M-19 -11 L0 0 L19 -11 M0 0 V22" fill="none" stroke="#2458BD" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" />
+</g>
+<text x="1199" y="682.5" text-anchor="start" font-size="23" font-weight="700" fill="#2458BD">worker-1</text>
+<text x="1199" y="709.5" text-anchor="start" font-size="18" font-weight="500" fill="#102847">Pod UID  d1</text>
+<rect x="260" y="748" width="1133" height="49" rx="7" stroke="none" stroke-width="1.6" fill="#EAF1FF" />
+<text x="826" y="780" text-anchor="middle" font-size="20" font-weight="680" fill="#2458BD">PodGroup  G0 → G1      ·      version  1      ·      retryCount  1      ·      纯 Job 策略无 reset</text>
+<rect x="49" y="831" width="17" height="17" rx="4" stroke="none" stroke-width="1.6" fill="#00776F" />
+<text x="75" y="845" text-anchor="start" font-size="18" font-weight="600" fill="#475D77">保留</text>
+<rect x="178" y="831" width="17" height="17" rx="4" stroke="none" stroke-width="1.6" fill="#B53239" />
+<text x="204" y="845" text-anchor="start" font-size="18" font-weight="600" fill="#475D77">故障</text>
+<rect x="305" y="831" width="17" height="17" rx="4" stroke="none" stroke-width="1.6" fill="#2458BD" />
+<text x="331" y="845" text-anchor="start" font-size="18" font-weight="600" fill="#475D77">新建</text>
+<rect x="438" y="831" width="17" height="17" rx="4" stroke="none" stroke-width="1.6" fill="#475D77" />
+<text x="464" y="845" text-anchor="start" font-size="18" font-weight="600" fill="#475D77">空位</text>
+<text x="1391" y="844" text-anchor="end" font-size="18" font-weight="600" fill="#475D77">两种路径都保留 VCJob UID。节点由原调度器选择，示例位置并非固定。</text>
+</svg>

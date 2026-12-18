@@ -1,0 +1,33 @@
+# Optional lab guard for train/demo only. Verify the controller identity first.
+# Keep garbage collection possible after the Job is removed.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: vcjob-recovery-demo-writer
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE", "DELETE"]
+        resources: ["configmaps"]
+  matchConditions:
+    - name: demo-reset
+      expression: >-
+        request.namespace == 'train' &&
+        (object == null ? oldObject : object).metadata.name == 'reset-config-demo'
+  validations:
+    - expression: >-
+        request.userInfo.username == 'system:serviceaccount:volcano-system:volcano-controllers' ||
+        (request.operation == 'DELETE' &&
+         request.userInfo.username == 'system:serviceaccount:kube-system:generic-garbage-collector')
+      message: Only the Volcano Job controller may write the demo reset configuration.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: vcjob-recovery-demo-writer
+spec:
+  policyName: vcjob-recovery-demo-writer
+  validationActions: [Deny]
