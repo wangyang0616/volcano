@@ -2,7 +2,7 @@
 
 [社区提案](../design/vcjob-recovery-proposal-zh.md) · [技术架构](../design/multi-vendor-fault-recovery.md) · [测试手册](../development/job-recovery-testing-zh.md) · [完整示例目录](../../example/job-recovery/)
 
-**适用范围**　Volcano 分支 `87ecaeaf9` 的 Alpha 功能，默认关闭。命令从该分支仓库根目录执行。本例在独立测试集群中运行 `train/demo`，3 个 worker，每个独占 8 卡，另备 1 台同型号机器。没有昇腾卡时直接使用[CPU 测试入口](../development/job-recovery-testing-zh.md#1-cpu-环境)。
+**适用范围**　当前 Volcano 分支的 Alpha 功能，默认关闭。命令从该分支仓库根目录执行。本例在独立测试集群中运行 `train/demo`，3 个 worker，每个独占 8 卡，另备 1 台同型号机器。没有昇腾卡时直接使用[CPU 测试入口](../development/job-recovery-testing-zh.md#1-cpu-环境)。
 
 > **真机联调前必读**　MindCluster v26.2.1 [原厂安装手册](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/docs/zh/scheduling/05_developer_guide/00_installation_deployment/00_manual_installation/06_clusterd.md)要求先启动 Ascend Operator。本方案刻意不安装 Operator 和 AscendJob CRD，仅取设备汇总。无卡实验验证过部分函数和独立 informer，尚未证明完整镜像在该组合下可长期工作。设备视图、实际分配、原生 reset 文件或训练重组任一环节不成立，均不得宣称该产品组合已跑通。下文给出逐项验证办法。
 
@@ -15,7 +15,7 @@
 | 先局部恢复，明确授权后整组恢复 | `[Pod, Job]` | 本文默认。首步明确列出回退原因，`maxRetry` 至少为 3 |
 | Pod 仍在运行，设备已故障 | 显式增加 `PodFaultDetected` | ClusterD 分片有效且分配信息可唯一映射到当前 Pod UID。只用 `PodFailed` 时不依赖分片触发 |
 
-方括号表示 `recovery.steps` 的执行顺序。所有昇腾示例仍须声明 `plugins.ascend-recovery`。平台已准备好第 2、3 节时，作业用户可从第 4 节开始。
+方括号表示 `recovery.steps` 的执行顺序。所有昇腾示例仍须声明 `plugins.ascend-recovery`。只写插件、没有任何 `Recover` 规则时，Webhook 仍补齐 `svc` 和 `hcclrank`，Job controller 正常创建 Pod 并执行原生命周期策略。此时不注入 `MINDX_TASK_ID`、不创建 reset，也不触发快恢。平台已准备好第 2、3 节时，作业用户可从第 4 节开始。
 
 ![作业、控制器和运行时的交互](../design/images/job-recovery/02-controller-architecture.svg)
 
@@ -152,6 +152,30 @@ kubectl auth can-i watch configmaps -n mindx-dl \
 
 `auth can-i` 只检查授权。作业创建前，管理员可以用 `kubectl -n train create cm reset-config-demo --dry-run=server --as=system:serviceaccount:mindx-dl:clusterd` 验证写入被拒绝，再用控制器身份验证同一请求可通过。不得提前创建真实 reset 对象。
 
+### 3.4 可选的 A3 设备改名
+
+默认使用昇腾约定的名称，平台和作业都无需额外配置。若集群已定制 Ascend910，平台管理员在 `volcano-controllers` 上设置一次映射。作业用户在第 4.2 节将 `NPU_RESOURCE` 设为节点实际发布的资源名即可，`ascend-recovery: []` 写法不变。
+
+Volcano 接受一条 `ResourceType` 为 `Ascend910` 的配置。只需填写发生变化的字段，省略的字段使用下表默认值。简写仅适用于 Volcano，[Device Plugin 的改名文件](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/docs/zh/scheduling/06_api/02_ascend_device_plugin.md#L116)仍按原厂要求填写。
+
+| 字段 | A3 默认值 |
+| --- | --- |
+| `DevicePublicType` | `huawei.com/Ascend910` |
+| `DevicePublicNamePre` | `Ascend910-` |
+| `PodConfigurationName` | `ascend.kubectl.kubernetes.io/ascend-910-configuration` |
+
+例如，只改资源名时，使用 `ASCEND_DEVICE_NAME_CUSTOMIZATION='[{"ResourceType":"Ascend910","DevicePublicType":"lab.example/accelerator"}]'`。下面的完整示例同时更换资源名、卡名前缀和配置注解键，按实际部署选择一种写法。
+
+```bash
+kubectl -n volcano-system set env deployment/volcano-controllers \
+  ASCEND_DEVICE_NAME_CUSTOMIZATION='[{"ResourceType":"Ascend910","DevicePublicType":"lab.example/accelerator","DevicePublicNamePre":"Chip-","PodConfigurationName":"lab.example/device-map"}]'
+kubectl -n volcano-system rollout status deployment/volcano-controllers
+```
+
+第 4.2 节将 `NPU_RESOURCE` 改为 `lab.example/accelerator`。核对 `huawei.com/kltDev` 和 `huawei.com/AscendReal` 中的 `Chip-<物理 ID>`，以及 `lab.example/device-map` 中的 Pod UID、HostIP 和物理 ID 集合。模板不得预填这些证据。配置无效会导致启用该功能的控制器初始化失败，回滚时移除这个环境变量。
+
+启用 `PodFaultDetected` 前，确认受信分片包含同名资源的 `lab.example/accelerator-Fault` 和 `lab.example/accelerator-Unhealthy`，且卡名一致。原版 [ClusterD 的设备类型判断](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/clusterd/pkg/domain/faultdomain/fault_utils.go#L165)和[故障键拼接](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/clusterd/pkg/domain/faultdomain/fault_utils.go#L378)使用内置名称，定制环境可能无法提供这些键。缺失时只使用 `PodFailed` 规则，不能据此认定硬件快恢已打通。A5 保留原版 `huawei.com/npu`，26.2.1 未提供同样的改名能力。
+
 ## 4. 作业用户提交训练作业
 
 ### 4.1 先确认镜像和存储
@@ -197,6 +221,8 @@ jq '.spec | {plugins, policies, tasks: [.tasks[].name]}' "$WORK/admitted.json"
 ### 4.3 按需更换策略
 
 默认 `events: [PodFailed, PodFaultDetected]` 使用同一条 `Recover`。非主故障先尝试 Pod。首步显式授权 `NotApplicable`、`Failure` 和 `Timeout`，超时为 120 秒。0 号不可局部替换时可直接整组。首步省略 `fallbackOn` 只允许明确失败升级。只有授权 `Timeout` 才计时，未填 `timeoutSeconds` 时使用 600 秒。`maxRetry: 3` 在初始运行后提供两次尝试，局部后升级恰好用完。
+
+局部动作提交后，确认保留成员或原 PodGroup 丢失，按 `Failure` 处理。补位一直未调度、未运行、分配信息持续不齐或确认通知没有写入，只有授权 `Timeout` 才到期升级。未授权超时时可能一直等待。如需限定等待时间，请事先配置 `fallbackOn: [Failure, Timeout]` 和 `timeoutSeconds`，0 号还需要 `NotApplicable`。写入结果未知、属主或 UID 冲突时先核验，禁止用超时绕过。局部成功后再发生普通 `RestartJob`，旧组退出后先把 `RetryTime` 归零再补建。
 
 若只希望整组恢复，把生成清单中的 `spec.policies` 换成下段。可以移除 reset 的 hostPath 和对应 volumeMount。纯 Job 不注入 `MINDX_TASK_ID`，应选用能够自行整组启动、加载检查点的镜像。
 
@@ -277,9 +303,9 @@ kubectl -n train get jobs.batch.volcano.sh demo -w \
 | 观察 | 如何判断或处置 |
 | --- | --- |
 | `RecoveryStarted` 后出现 `RecoveryCompleted` | 检查目标 Pod UID、健康容器 ID、Job 版本及 PodGroup UID。完成时 `status.recovery` 清空。仍须另查检查点和训练进度 |
-| `AttributionPending` | 已有候选故障，节点复核未通过。检查 Node Ready、节点创建时间和 InternalIP 与 Pod HostIP 是否匹配 |
+| `AttributionPending` | 按消息检查分片同步与冲突、设备名、分配注解、发生时间、Node Ready、节点创建时间和 InternalIP 与 Pod HostIP。该告警不会取消独立的 `PodFailed` 规则 |
 | `RecoveryBlocked` | 按 Event 消息查模板、UID、节点可达性、重试余量、reset 属主和校验值。明确失败未授权时不会自动扩大到整组 |
-| 有告警但没有动作 | 核对当前设备身份、时间、分片权限和事件订阅。部分无效输入会被忽略，无保证每次都产生 Event。初次 LIST 的长存故障仅作基线 |
+| 有告警但没有动作 | 核对当前设备身份、时间、分片权限和事件订阅。控制器重启后首次 LIST 也核对本次分配区间。静默超过 360 秒仍可归属，发生在本次分配前的记录不触发。不要手动刷新或清空汇总 |
 | 新副本 Pending | 查 Pod 事件、资源、队列、污点、亲和性、卷和镜像。补资源或按平台现有策略调度。未全绑定不会发局部通知 |
 | 新 Pod 已分配，ClusterD 仍显示旧记录 | 对照新 UID 和真实分配。无需等待旧分片清除。若仍被分到真实坏卡，平台按设备或节点隔离流程处置。不要循环删 Pod |
 | 全部 Running 但训练无进展 | 检查 TaskD 文件和进程、DNS、HCCL、共享存储和加载日志。没有新信号时 Volcano 不会按进度超时再次恢复 |

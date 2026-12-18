@@ -51,7 +51,7 @@ func (cc *jobcontroller) initRecovery() error {
 	}}); err != nil {
 		return err
 	}
-	source := ascend.NewSource(cc.kubeClient, func(node string) {
+	source, err := ascend.NewSource(cc.kubeClient, func(node string) {
 		objects, err := index.ByIndex(recoveryNodeIndex, node)
 		if err != nil {
 			klog.ErrorS(err, "Failed to find recovery jobs")
@@ -63,11 +63,14 @@ func (cc *jobcontroller) initRecovery() error {
 			if err != nil || !metav1.IsControlledBy(pod, job) {
 				continue
 			}
-			if _, ok := job.Spec.Plugins[ascend.Name]; ok {
+			if _, ok := job.Spec.Plugins[ascend.Name]; ok && recovery.Enabled(job) {
 				cc.wakeRecovery(job, 0)
 			}
 		}
 	})
+	if err != nil {
+		return err
+	}
 	cc.runFaultSource = source.Run
 	cc.recoveryProviders = map[string]recovery.Provider{ascend.Name: &ascend.Provider{Client: cc.kubeClient, Source: source}}
 	return nil
@@ -87,8 +90,7 @@ func (cc *jobcontroller) handleRecovery(info *apis.JobInfo, req apis.Request, ac
 	if req.Action == bus.RecoverAction || req.Event == bus.PodFaultDetectedEvent {
 		return true
 	}
-	_, ascendEnabled := job.Spec.Plugins[ascend.Name]
-	if !ascendEnabled && !recovery.Enabled(job) {
+	if !recovery.Enabled(job) {
 		return false
 	}
 	if req.JobUid != "" && req.JobUid != job.UID {
@@ -113,7 +115,11 @@ func (cc *jobcontroller) handleRecovery(info *apis.JobInfo, req apis.Request, ac
 		cc.recorder.Event(job, v1.EventTypeWarning, "RecoveryBlocked", err.Error())
 		// Do not route a recovery error through handleJobError, which may kill
 		// the whole Job after queue retries are exhausted.
-		cc.wakeRecovery(job, 15*time.Second)
+		delay := 15 * time.Second
+		if action := job.Status.Recovery; action != nil && action.StartedAt != nil {
+			delay = 2 * time.Second
+		}
+		cc.wakeRecovery(job, delay)
 		return true
 	}
 	if result.restart {
@@ -184,7 +190,7 @@ func (cc *jobcontroller) reconcileRecovery(ctx context.Context, cached *batch.Jo
 	var pg *scheduling.PodGroup
 	if a := job.Status.Recovery; a != nil {
 		pg, err = cc.recoveryPodGroup(ctx, job)
-		if err != nil && !(a.Scope == batch.RecoveryScopeJob && apierrors.IsNotFound(err)) {
+		if err != nil && !apierrors.IsNotFound(err) {
 			return normal, err
 		}
 		// A mutable label cannot prove that all old writers have exited.
@@ -218,7 +224,17 @@ func (cc *jobcontroller) reconcileRecovery(ctx context.Context, cached *batch.Jo
 	if !group.matches(req) {
 		return recoveryResult{handled: true}, nil
 	}
-	if plan.Local() && len(group.pods) == 0 {
+	// Normal RestartJob can enter sync with only part of the old group gone.
+	// Don't let syncJob fill vacant slots before the last old Manager exits.
+	if plan.Local() && (len(group.pods) == 0 || job.Status.State.Phase == batch.Restarting) {
+		if job.Status.RetryCount >= job.Spec.MaxRetry {
+			return normal, nil
+		}
+		for _, p := range group.pods {
+			if !group.current(p) {
+				return retryRecovery(2 * time.Second), nil
+			}
+		}
 		if err := provider.Initialize(ctx, job); err != nil {
 			return normal, err
 		}
@@ -270,6 +286,26 @@ func (cc *jobcontroller) failure(pod *v1.Pod, now time.Time) (int32, time.Time) 
 	return code, first.(time.Time)
 }
 
+func (cc *jobcontroller) attributionPending(g *recoveryGroup, pod *v1.Pod, err error) {
+	if cc.recorder != nil && !g.warned {
+		g.warned = true
+		cc.recorder.Eventf(g.job, v1.EventTypeWarning, "AttributionPending", "%s: %v", pod.Name, err)
+	}
+}
+
+// Uncertain hardware evidence must not suppress PodFailed or extend its delay.
+func (cc *jobcontroller) recoveryFault(g *recoveryGroup, pod *v1.Pod) time.Time {
+	if !g.plan.Hardware {
+		return time.Time{}
+	}
+	at, err := g.provider.Fault(pod, g.now)
+	if err != nil {
+		cc.attributionPending(g, pod, err)
+		return time.Time{}
+	}
+	return at
+}
+
 // Hardware wins only for the same member. A mixed ordinary restart waits
 // from the original failure, never from the last workqueue delivery.
 func (cc *jobcontroller) selectRecovery(ctx context.Context, g *recoveryGroup) (recoveryResult, error) {
@@ -295,18 +331,12 @@ func (cc *jobcontroller) selectRecovery(ctx context.Context, g *recoveryGroup) (
 			}
 			at = failed
 		}
-		if g.plan.Hardware {
-			if fault := g.provider.Fault(pod, g.now); !fault.IsZero() {
-				if err := cc.checkNode(ctx, pod, true); err != nil {
-					// An unverified device report must not suppress an independent
-					// PodFailed rule or extend its original correlation window.
-					if cc.recorder != nil {
-						cc.recorder.Event(job, v1.EventTypeWarning, "AttributionPending", err.Error())
-					}
-				} else {
-					rule = recovery.Match(job, task, bus.PodFaultDetectedEvent, 0)
-					at = fault
-				}
+		if fault := cc.recoveryFault(g, pod); !fault.IsZero() {
+			if err := cc.checkNode(ctx, pod, true); err != nil {
+				cc.attributionPending(g, pod, err)
+			} else {
+				rule = recovery.Match(job, task, bus.PodFaultDetectedEvent, 0)
+				at = fault
 			}
 		}
 		if rule == nil || at.IsZero() {

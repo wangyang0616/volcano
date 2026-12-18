@@ -42,11 +42,6 @@ const (
 	a5      = "huawei.com/npu"
 )
 
-var configKeys = map[v1.ResourceName]string{
-	a3: "ascend.kubectl.kubernetes.io/ascend-910-configuration",
-	a5: "ascend.kubectl.kubernetes.io/ascend-npu-configuration",
-}
-
 type plugin struct{}
 
 func New(plugins.PluginClientset, []string) plugins.PluginInterface { return plugin{} }
@@ -56,6 +51,9 @@ func (plugin) OnJobUpdate(*batch.Job) error                         { return nil
 func (plugin) OnJobDelete(*batch.Job) error                         { return nil }
 
 func (plugin) OnPodCreate(pod *v1.Pod, job *batch.Job) error {
+	if !recovery.Enabled(job) {
+		return nil
+	}
 	plan, err := recovery.Resolve(job)
 	if err != nil || !plan.Local() {
 		return err
@@ -91,10 +89,17 @@ func (*Provider) CanReplace(pod *v1.Pod) bool {
 	return rank != "" && rank != "0" && rank == pod.Annotations[hcclrank.HCCLRankKey]
 }
 
-func deviceResource(c v1.Container) (v1.ResourceName, int64) {
+func (p *Provider) devices() map[v1.ResourceName]deviceNames {
+	if p.Source == nil {
+		return defaultDevices
+	}
+	return p.Source.devices
+}
+
+func (p *Provider) deviceResource(c v1.Container) (v1.ResourceName, int64) {
 	var name v1.ResourceName
 	var count int64
-	for k := range configKeys {
+	for k := range p.devices() {
 		if q, ok := c.Resources.Limits[k]; ok {
 			n, exact := q.AsInt64()
 			if !exact || n < 1 || name != "" {
@@ -141,7 +146,7 @@ func checkPlugins(job *batch.Job, local bool) error {
 }
 
 // Validate checks the declared layout, never probes the image or changes affinity.
-func (*Provider) Validate(job *batch.Job, plan recovery.Plan) error {
+func (p *Provider) Validate(job *batch.Job, plan recovery.Plan) error {
 	if len(job.Spec.Tasks) != 1 {
 		return fmt.Errorf("%s requires one training task", Name)
 	}
@@ -153,10 +158,14 @@ func (*Provider) Validate(job *batch.Job, plan recovery.Plan) error {
 	if t.Name != "worker" || len(spec.Containers) != 1 || spec.RestartPolicy != v1.RestartPolicyNever || spec.NodeName != "" || t.PartitionPolicy != nil || t.DependsOn != nil {
 		return fmt.Errorf("%s requires a fixed worker task with one container, restartPolicy Never and no prebinding or partition", Name)
 	}
-	if n, _ := deviceResource(spec.Containers[0]); n == "" {
+	if n, _ := p.deviceResource(spec.Containers[0]); n == "" {
 		return fmt.Errorf("%s requires one supported whole-device resource", Name)
 	}
-	for _, k := range []string{realKey, kubeKey, configKeys[a3], configKeys[a5], hcclrank.HCCLRankKey} {
+	reserved := []string{realKey, kubeKey, hcclrank.HCCLRankKey}
+	for _, names := range p.devices() {
+		reserved = append(reserved, names.annotation)
+	}
+	for _, k := range reserved {
 		if _, ok := t.Template.Annotations[k]; ok {
 			return fmt.Errorf("spec.tasks[0].template.metadata.annotations[%s] is reserved", k)
 		}
@@ -207,6 +216,9 @@ func hasResetMount(job *batch.Job, spec *v1.PodSpec) bool {
 
 // VerifyPod runs after every plugin has contributed, regardless of map order.
 func (*Provider) VerifyPod(job *batch.Job, pod *v1.Pod) error {
+	if !recovery.Enabled(job) {
+		return nil
+	}
 	idx := pod.Annotations[batch.TaskIndex]
 	if idx == "" || pod.Annotations[hcclrank.HCCLRankKey] != idx || pod.Spec.Hostname != pod.Name || pod.Spec.Subdomain != job.Name || len(pod.Spec.Containers) != 1 {
 		return fmt.Errorf("%s: invalid final rank or service identity for %s", Name, pod.Name)

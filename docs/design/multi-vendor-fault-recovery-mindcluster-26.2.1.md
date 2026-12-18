@@ -123,6 +123,8 @@ volumes:
 | ClusterD → Volcano | [处理后的设备信息](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/clusterd/pkg/application/faultmanager/fault_process_center.go#L125) 经[还原与故障码合并](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/clusterd/pkg/domain/faultdomain/fault_utils.go#L262)、[约 800 KB 分片](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/clusterd/pkg/domain/device/device_util.go#L68)、[写入](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/clusterd/pkg/application/resource/report.go#L176) | 在 `mindx-dl` 用 `mx-consumer-volcano=true` 列举并监听，严格匹配 `^cluster-info-device-[0-9]+$`。读 `cm.data[cm.metadata.name]`，不要读 `DeviceInfoCfg` |
 | 分片 → 节点 → 物理卡 | 第一层 JSON 是以**原始 CM 全名**为键的 map。值是嵌入了 `DeviceInfoNoName` 的 [DeviceInfo](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/clusterd/pkg/common/constant/type.go#L61)。[DeviceList 是 map[string]string](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/clusterd/pkg/common/constant/type.go#L108) | 校验外层键与 `CmName` 一致，再去掉固定前缀得到完整节点名。按产品选取 `DeviceList[resourceName + "-Fault"]` **再次解 JSON** 为 [DeviceFault 数组](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/clusterd/pkg/common/constant/type.go#L22) |
 
+管理员可按[设备改名说明](../user-guide/how_to_use_job_recovery_zh.md#34-可选的-a3-设备改名)按需覆盖 A3 的公开资源名、卡名前缀和配置注解。省略的字段沿用昇腾默认值。作业按实际请求的资源名选择映射，汇总字段按该资源名查找。保留 [ClusterD 分片协议](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/clusterd/pkg/common/constant/configmap.go)约定的命名空间、分片名、节点键前缀和标签，以及分配身份核验。原版 ClusterD 能否输出改名后的完整字段需按部署验证。
+
 以下缩减样本使用 A3 资源名。A5 另按第 1 节键名回放，检查 `npu` 前缀及该节点的实际映射。名称、UID、时间和故障码为合成数据，`DEAD` 只用于演示字段关联。外层 YAML 的块标量保留内层 JSON 转义。
 
 ```yaml
@@ -150,19 +152,19 @@ data:
 - [节点上报](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/ascend-device-plugin/pkg/device/ascendcommon.go#L396) 允许内容不变时跳过约五分钟内的写入，`UpdateTime` 为 [Unix 秒](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/ascend-device-plugin/pkg/device/ascendcommon.go#L437)。[故障时间](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/ascend-device-plugin/pkg/common/fault_code.go#L1543) 取告警时间，为零时该路径使用 Unix 毫秒，另有 [未知时间](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/clusterd/pkg/common/constant/constants.go#L104)。[ClusterD 循环](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/clusterd/pkg/application/resource/report.go#L113) 会再次请求全量上报。不能用 5 秒分片刷新或 resourceVersion 作为硬件故障发生时间。
 - **时间单位按报告路径核实。** [Device Plugin 卡死事件](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/ascend-device-plugin/pkg/device/hangdetection/hang_detector.go#L355)在产生时用 `Unix()` 秒。不得将任意非零告警原值统一解释为毫秒。回放时保留原值、源路径及转换证据，无法确认单位时按下述无可靠时间规则处理。
 - **汇总的 UpdateTime 不是心跳。** [收集队列去重](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/clusterd/pkg/domain/faultdomain/collector/cm_collector.go#L63) 调用 [IsSame](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/clusterd/pkg/common/constant/methods.go#L130)，比较业务字段，忽略 UpdateTime。[已处理数据相等时](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/clusterd/pkg/domain/faultdomain/cmmanager/configmap_manager.go#L67)也不替换旧副本。[还原函数](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/clusterd/pkg/domain/faultdomain/fault_utils.go#L285)保留缓存时间并[重建故障数组](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/clusterd/pkg/domain/faultdomain/fault_utils.go#L328)。无卡实验输入时间 401、701、1001，内容均健康，汇总三次均为 401。等两次递增的健康时间可能永远不能清除。
-- 首次用一条报告发起新动作时，试验采用 360 秒最大证据年龄、5 秒时钟误差上限。这只限制旧快照用于破坏性决策，不是硬件状态 TTL，也不能用于判定 ClusterD 已掉线。检查 informer 同步、当次重列、源时间单位、节点 UID 和本次分配区间。无可靠发生时间时，只接受建立当前分配后观测到的清晰“无故障 → 故障”变化。启动即有旧故障、时钟跨界或归属交叠都等待校验。
+- 首次 LIST 和后续更新使用相同的归属判据。所有分片的初始事件处理完再唤醒作业。首次发生时间须晚于当前 Pod 的 `max(StartTime, PodScheduled)` 加 5 秒，已退出容器的上界为退出时间加 5 秒。校验未来时间和样本顺序，不设 360 秒的年龄上限。分片冲突、时间不可信或分配证据不足时报告 `AttributionPending`，不得据此删除。
 - 监听 add/update/delete，按分片 UID 替换本地贡献，按节点合并。键相同且内容相同去重。冲突、缩容遗留空串、短时缺片或解码失败只使相应视图待核实。完整 list 后仍须核对来源时间。分片没有全局事务号，跨片冲突不触发删除或清除。
-- 将逗号分隔的 `fault_code` 规范化为有序集合，逐码关联 `fault_time_and_level_map`。物理故障和分配区间只作 informer 索引，不设持久化故障清单。换主时先以全量视图建立基线。缺少历史清除或发生时间证据时，仅告警并复查，不猜测新旧。
+- 将逗号分隔的 `fault_code` 规范化为有序集合，逐码关联 `fault_time_and_level_map`。物理故障和分配区间只作 informer 索引，不设持久化故障清单。换主后重建内存视图，保留源报告中可核实的发生时间。若上游跨重启将同一故障的原始时间改写到新分配期内，仅凭当前快照无法还原历史。
 
 **故障清除只影响候选和去重。** 以下区间仅供判断未提交的硬件候选是否仍有效、相同故障是否复发。Job worker 执行已提交动作时不读取区间作为通知、完成或回退条件。旧报告持续存在时不要求用户刷新分片。
 
 | 输入 | 区间与写入规则 |
 | --- | --- |
 | 初次确认 | 物理键取来源、Node UID、资源、物理卡、故障类型与码。在内存索引记录区间开始、可信发生时间、最高源时间和受影响绑定。相同物理键持续为故障时，即使告警时间被重写也不重开。不同码仍须独立证明在本次分配期内发生 |
-| 反复收到旧值 | 相同源时间和内容不推进，时间倒退不覆盖，新时间仍带同码只延长区间。分片搬迁、leader 切换、新 Pod UID、重复 LIST 均不产生第二次删除。首次 LIST 只建基线。缺少可复核的新发证据时可能错过停机期间的故障，不能仅凭当前分配触发 |
+| 反复收到旧值 | 相同源时间和内容不推进，时间倒退不覆盖，新时间仍带同码只延长区间。重列或换主后，可核实的本次分配期内故障仍可触发。原始时间早于新 Pod 分配期的记录不重放 |
 | 确认故障区间结束 | 同一 Node UID 的完整可信更新，源时间晚于最后故障样本。`-Fault` 是有效数组且已移除原码，目标不在对应的 `-Unhealthy`、`-NetworkUnhealthy`、`-Recovering` 及隔离集合中，设备身份可核实。例 `-Fault="[]"` 且健康字段一致。重读最新分片与节点身份排除并发冲突后即可关闭，记录清除水位。无需等待第二个递增时间。仅缺键、空串、数组解码失败、时间相同内容冲突或计时器到期均不算 |
 | 同卡重新分配 | Device Plugin 与 kubelet 决定设备是否可分配。A 的旧记录不能归到 B。B 复用该卡时，按第 3.2 节核实本次分配，无需观察到清除。区间仍打开时仅抑制旧故障重放。缺少清除且不能独立证明同码复发时，可能漏报本次复发 |
-| 旧值持续或字段冲突 | 未清故障超过证据年龄、`-Unhealthy` 为空但 `-Fault` 仍保留旧码、来源不一致时，保留区间和高水位，仅将该故障候选标为待核实，不据此启动新动作或阻塞当前编排。过期不证明健康，也不证明存在隔离冲突。已清的稳定视图不因时间不变重新变成故障 |
+| 旧值持续或字段冲突 | `-Unhealthy` 为空但 `-Fault` 仍保留旧码、来源不一致时，保留区间和高水位，仅将该故障候选标为待核实，不据此启动新动作或阻塞当前编排。静默不证明健康，也不证明存在隔离冲突。已清的稳定视图不因时间不变重新变成故障 |
 
 **现场定位顺序**　按节点对照 `kube-system/mindx-dl-deviceinfo-<node>` 的 `DeviceInfoCfg.DeviceInfo`、所有聚合分片中同一 `CmName` 的 `UpdateTime/DeviceList`、Pod 分配与 kubelet 可分配量。[设备侧](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/ascend-device-plugin/pkg/device/ascend910.go#L666)分别写入可用、恢复中、不健康及故障数组。原始内容仍旧先查设备状态、故障缓存和写入错误。原始已清而汇总仍保留旧码，查 ClusterD 收集、各故障处理器、选主和写失败。内容都正确但时间不动，先考虑正常去重。两边都已清还反复重建，再查消费端水位、Pod 绑定和两路事件。原始 CM 由运维按需只读核对，不给常驻 Job worker 增加 kube-system 权限。
 

@@ -37,7 +37,7 @@ func allocated(name v1.ResourceName, now time.Time) *v1.Pod {
 	return &v1.Pod{
 		ObjectMeta: metav1.ObjectMeta{Name: "demo-worker-1", Namespace: "train", UID: "pod-a", Annotations: map[string]string{
 			kubeKey: prefix + "3," + prefix + "2", realKey: prefix + "2," + prefix + "3",
-			configKeys[name]: `{"pod_name":"demo-worker-1","server_id":"pod-a","host_ip":"10.0.0.3","devices":[{"device_id":"2"},{"device_id":"3"}]}`,
+			defaultDevices[name].annotation: `{"pod_name":"demo-worker-1","server_id":"pod-a","host_ip":"10.0.0.3","devices":[{"device_id":"2"},{"device_id":"3"}]}`,
 		}},
 		Spec:   v1.PodSpec{NodeName: "npu-03", Containers: []v1.Container{{Resources: v1.ResourceRequirements{Limits: v1.ResourceList{name: resource.MustParse("2")}}}}},
 		Status: v1.PodStatus{HostIP: "10.0.0.3", StartTime: &start},
@@ -63,20 +63,25 @@ func TestRecoveryDeviceAttribution(t *testing.T) {
 		t.Run(string(name), func(t *testing.T) {
 			now := time.Unix(1796176799, 0)
 			pod := allocated(name, now)
-			s := NewSource(fake.NewSimpleClientset(), func(node string) { require.Equal(t, "npu-03", node) })
+			s, err := NewSource(fake.NewSimpleClientset(), func(node string) { require.Equal(t, "npu-03", node) })
+			require.NoError(t, err)
 			stop := make(chan struct{})
 			defer close(stop)
 			go s.Run(stop)
-			require.True(t, cache.WaitForCacheSync(stop, s.informer.HasSynced))
+			require.True(t, cache.WaitForCacheSync(stop, s.registration.HasSynced))
 			p := Provider{Source: s}
 			stamp := now.Add(-time.Second)
 			s.update(summary(name, now, stamp.UnixMilli(), "RestartBusiness"), false, false)
-			require.Equal(t, stamp, p.Fault(pod, now))
-			require.True(t, p.Fault(pod, now.Add(maxAge+time.Second)).IsZero())
+			at, err := p.Fault(pod, now)
+			require.NoError(t, err)
+			require.Equal(t, stamp, at)
+			at, err = p.Fault(pod, now.Add(time.Hour))
+			require.NoError(t, err)
+			require.Equal(t, stamp, at)
 			next := pod.DeepCopy()
 			next.UID = "pod-b"
 			require.Error(t, p.VerifyAllocation(next))
-			next.Annotations[configKeys[name]] = strings.ReplaceAll(next.Annotations[configKeys[name]], "pod-a", "pod-b")
+			next.Annotations[defaultDevices[name].annotation] = strings.ReplaceAll(next.Annotations[defaultDevices[name].annotation], "pod-a", "pod-b")
 			start := metav1.NewTime(now.Add(time.Second))
 			next.Status.StartTime = &start
 			require.NoError(t, p.VerifyAllocation(next)) // no ClusterD clear required
@@ -86,26 +91,34 @@ func TestRecoveryDeviceAttribution(t *testing.T) {
 			s.update(bad, false, false)
 			later := now.Add(30 * time.Second)
 			s.update(summary(name, later, later.Unix(), "RestartBusiness"), false, false)
-			require.True(t, p.Fault(next, later).IsZero(), "new timestamp on a continuous fault must not evict B")
+			at, err = p.Fault(next, later)
+			require.NoError(t, err)
+			require.True(t, at.IsZero(), "new timestamp on a continuous fault must not evict B")
 			s.update(summary(name, later.Add(time.Second), 0, ""), false, false)
 			s.update(summary(name, later.Add(2*time.Second), later.Unix()+2, "RestartRequest"), false, false)
-			require.Equal(t, later.Add(2*time.Second), p.Fault(next, later.Add(2*time.Second)))
+			at, err = p.Fault(next, later.Add(2*time.Second))
+			require.NoError(t, err)
+			require.Equal(t, later.Add(2*time.Second), at)
 			next.Annotations[realKey] = "Ascend910-3,Ascend910-3"
 			require.Error(t, p.VerifyAllocation(next))
-			require.True(t, p.Fault(next, later).IsZero())
+			at, err = p.Fault(next, later)
+			require.ErrorContains(t, err, "cannot verify allocation")
+			require.True(t, at.IsZero())
 		})
 	}
 }
 
 func TestRecoveryFaultBaselineAndConflicts(t *testing.T) {
 	now := time.Unix(1796176799, 0)
-	s := NewSource(fake.NewSimpleClientset(), func(string) {})
+	s, err := NewSource(fake.NewSimpleClientset(), func(string) {})
+	require.NoError(t, err)
 	cm := summary(a3, now, now.Unix(), "SeparateNPU")
 	s.update(cm, true, false)
 	view := s.nodes["npu-03"]
-	require.Empty(t, view.active)
+	first := faultKey{a3, "Ascend910-2", "DEAD"}
+	require.Equal(t, now, view.active[first])
 	s.update(summary(a3, now.Add(time.Second), now.Unix()+1, "SeparateNPU"), false, false)
-	require.Empty(t, view.active)
+	require.Equal(t, now, view.active[first])
 	s.update(summary(a3, now.Add(2*time.Second), 0, ""), false, false)
 	for i, level := range []string{"RestartNPU", "NotHandleFault", "SubHealthFault", "Unknown"} {
 		next := now.Add(time.Duration(i+3) * time.Second)
@@ -128,4 +141,110 @@ func TestRecoveryFaultBaselineAndConflicts(t *testing.T) {
 	s.update(bad, false, false)
 	require.Empty(t, view.active)
 	require.Len(t, view.open, 1)
+}
+
+func TestRecoveryRestartWithCurrentFault(t *testing.T) {
+	now := time.Unix(1800000000, 0)
+	cm := summary(a3, now, now.Add(-time.Second).Unix(), "RestartBusiness")
+	s, err := NewSource(fake.NewSimpleClientset(cm), func(string) {})
+	require.NoError(t, err)
+	stop := make(chan struct{})
+	defer close(stop)
+	go s.Run(stop)
+	require.True(t, cache.WaitForCacheSync(stop, s.registration.HasSynced))
+	p := &Provider{Source: s}
+	current := allocated(a3, now)
+	at, err := p.Fault(current, now.Add(time.Hour))
+	require.NoError(t, err)
+	require.Equal(t, now.Add(-time.Second), at)
+	replacement := allocated(a3, now.Add(5*time.Minute))
+	at, err = p.Fault(replacement, now.Add(time.Hour))
+	require.NoError(t, err)
+	require.True(t, at.IsZero())
+}
+
+func TestRecoveryDeviceNameDefaults(t *testing.T) {
+	devices, err := deviceMapping("")
+	require.NoError(t, err)
+	require.Equal(t, defaultDevices, devices)
+
+	devices, err = deviceMapping(`[{"ResourceType":"Ascend910","DevicePublicType":"lab.example/accelerator"}]`)
+	require.NoError(t, err)
+	require.Equal(t, defaultDevices[a3], devices["lab.example/accelerator"])
+	require.Equal(t, defaultDevices[a3], devices[a3])
+	require.Equal(t, defaultDevices[a5], devices[a5])
+
+	devices, err = deviceMapping(`[{"ResourceType":"Ascend910","DevicePublicNamePre":"Chip-"}]`)
+	require.NoError(t, err)
+	require.Equal(t, deviceNames{"Chip-", defaultDevices[a3].annotation}, devices[a3])
+	require.Equal(t, "Ascend910-", defaultDevices[a3].prefix)
+
+	devices, err = deviceMapping(`[{"ResourceType":"Ascend910","PodConfigurationName":"lab.example/device-map"}]`)
+	require.NoError(t, err)
+	require.Equal(t, deviceNames{defaultDevices[a3].prefix, "lab.example/device-map"}, devices[a3])
+}
+
+func TestRecoveryCustomDeviceNames(t *testing.T) {
+	const mapping = `[{"ResourceType":"Ascend910","DevicePublicType":"lab.example/accelerator","DevicePublicNamePre":"Chip-","PodConfigurationName":"lab.example/device-map"}]`
+	t.Setenv("ASCEND_DEVICE_NAME_CUSTOMIZATION", mapping)
+	now := time.Unix(1800000000, 0)
+	pod := allocated(a3, now)
+	names := defaultDevices[a3]
+	replace := strings.NewReplacer(a3, "lab.example/accelerator", names.prefix, "Chip-", names.annotation, "lab.example/device-map")
+	raw, err := json.Marshal(pod)
+	require.NoError(t, err)
+	var custom v1.Pod
+	require.NoError(t, json.Unmarshal([]byte(replace.Replace(string(raw))), &custom))
+	cm := summary(a3, now, now.Unix(), "SeparateNPU")
+	cm.Data[cm.Name] = replace.Replace(cm.Data[cm.Name])
+	s, err := NewSource(fake.NewSimpleClientset(cm), func(string) {})
+	require.NoError(t, err)
+	stop := make(chan struct{})
+	defer close(stop)
+	go s.Run(stop)
+	require.True(t, cache.WaitForCacheSync(stop, s.registration.HasSynced))
+	p := &Provider{Source: s}
+	require.NoError(t, p.VerifyAllocation(&custom))
+	at, err := p.Fault(&custom, now)
+	require.NoError(t, err)
+	require.Equal(t, now, at)
+	require.Error(t, (&Provider{}).VerifyAllocation(&custom))
+	delete(custom.Annotations, realKey)
+	require.Error(t, p.VerifyAllocation(&custom))
+	for _, bad := range []string{"invalid", "[]", strings.ReplaceAll(mapping, "lab.example/accelerator", a5), strings.ReplaceAll(mapping, "Chip-", ""), strings.ReplaceAll(mapping, "lab.example/device-map", kubeKey)} {
+		_, err := deviceMapping(bad)
+		require.Error(t, err)
+	}
+}
+
+func TestRecoveryUncertainFaultEvidence(t *testing.T) {
+	now := time.Unix(1800000000, 0)
+	pod := allocated(a3, now)
+	for _, what := range []string{"missing shard", "empty code", "skew", "conflict"} {
+		t.Run(what, func(t *testing.T) {
+			s, err := NewSource(fake.NewSimpleClientset(), func(string) {})
+			require.NoError(t, err)
+			stop := make(chan struct{})
+			defer close(stop)
+			go s.Run(stop)
+			require.True(t, cache.WaitForCacheSync(stop, s.registration.HasSynced))
+			p := &Provider{Source: s}
+			cm := summary(a3, now, now.Unix(), "RestartBusiness")
+			switch what {
+			case "empty code":
+				cm.Data[cm.Name] = strings.ReplaceAll(cm.Data[cm.Name], "DEAD", "")
+				s.update(cm, false, false)
+			case "skew":
+				s.update(summary(a3, now, pod.Status.StartTime.Unix()+2, "RestartBusiness"), false, false)
+			case "conflict":
+				s.update(summary(a3, now, 0, ""), false, false)
+				cm.Name = "cluster-info-device-1"
+				cm.Data[cm.Name] = cm.Data["cluster-info-device-0"]
+				s.update(cm, false, false)
+			}
+			at, err := p.Fault(pod, now)
+			require.Error(t, err)
+			require.True(t, at.IsZero())
+		})
+	}
 }

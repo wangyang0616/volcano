@@ -18,6 +18,7 @@ package recovery
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -26,14 +27,19 @@ import (
 	batch "volcano.sh/apis/pkg/apis/batch/v1alpha1"
 )
 
+// ErrNotificationPending indicates a confirmed unsuccessful notification.
+// Unknown writes and invalid ownership must be rechecked, even at the deadline.
+var ErrNotificationPending = errors.New("recovery notification not committed")
+
 // Provider is optional for Job plugins. Only the Job worker chooses and commits actions.
 type Provider interface {
 	Validate(*batch.Job, Plan) error
 	// VerifyPod checks the final plugin output and the identity of live members.
 	VerifyPod(*batch.Job, *v1.Pod) error
 	CanReplace(*v1.Pod) bool
-	// Fault returns the occurrence time of a fault attributed to this Pod, or zero.
-	Fault(*v1.Pod, time.Time) time.Time
+	// Fault returns the occurrence time, zero for no match, or an error
+	// for inconclusive evidence. Never infer a fault from an error.
+	Fault(*v1.Pod, time.Time) (time.Time, error)
 	// VerifyAllocation checks the current allocation, independently of historical faults.
 	VerifyAllocation(*v1.Pod) error
 	// Initialize runs before initial creation and after the old group has exited.

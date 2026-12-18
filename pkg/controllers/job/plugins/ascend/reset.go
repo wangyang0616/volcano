@@ -69,6 +69,9 @@ func (p *Provider) Initialize(ctx context.Context, job *batch.Job) error {
 // Cleanup is intentionally separate from OnJobDelete, which also runs on
 // ordinary restart. Garbage collection remains the fallback for deleted Jobs.
 func (p *Provider) Cleanup(ctx context.Context, job *batch.Job) error {
+	if !recovery.Enabled(job) {
+		return nil
+	}
 	plan, err := recovery.Resolve(job)
 	if err != nil || !plan.Local() {
 		return err
@@ -154,5 +157,14 @@ func (p *Provider) writeReset(ctx context.Context, job *batch.Job, notify bool) 
 	cm.Annotations[recovery.ActionAnnotation] = key
 	cm.Data = resetData(time.Now(), n)
 	_, err = cms.Update(ctx, cm, metav1.UpdateOptions{})
+	if err != nil && notify {
+		// A failed response does not imply a failed write. Only an unchanged
+		// object permits timeout fallback. Reconcile changed objects afresh.
+		live, readErr := cms.Get(ctx, name, metav1.GetOptions{})
+		if readErr == nil && live.UID == cm.UID && live.ResourceVersion == cm.ResourceVersion &&
+			live.Annotations[recovery.ActionAnnotation] == previous {
+			return fmt.Errorf("%w: %w", recovery.ErrNotificationPending, err)
+		}
+	}
 	return err
 }

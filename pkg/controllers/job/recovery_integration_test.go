@@ -171,7 +171,7 @@ func runRecoveryScenarios(t *testing.T, ctx context.Context, kube kubernetes.Int
 	invalid.Spec.Policies[0].Recovery = nil
 	_, err = jobs.Create(ctx, invalid, metav1.CreateOptions{DryRun: []string{metav1.DryRunAll}})
 	require.ErrorContains(t, err, "Recover")
-	for _, scenario := range []string{"local", "group", "fallback", "ordinary", "failure", "timeout", "a3", "a5", "mixed", "group-card", "double"} {
+	for _, scenario := range []string{"local", "group", "fallback", "ordinary", "plugin-only", "failure", "timeout", "a3", "a5", "mixed", "group-card", "double"} {
 		t.Run(scenario, func(t *testing.T) {
 			// Each case uses its own namespace and Job-specific reset path.
 			job := sample.DeepCopy()
@@ -205,6 +205,9 @@ func runRecoveryScenarios(t *testing.T, ctx context.Context, kube kubernetes.Int
 			if scenario == "ordinary" || scenario == "mixed" {
 				policy.Event = bus.PodFaultDetectedEvent
 				job.Spec.Policies = append(job.Spec.Policies, batch.LifecyclePolicy{Event: bus.PodFailedEvent, Action: bus.RestartJobAction})
+			}
+			if scenario == "plugin-only" {
+				job.Spec.Policies = []batch.LifecyclePolicy{{Event: bus.PodFailedEvent, Action: bus.RestartJobAction}}
 			}
 			jobs := vc.BatchV1alpha1().Jobs(scenario)
 			job, err = jobs.Create(ctx, job, metav1.CreateOptions{})
@@ -384,12 +387,32 @@ func runRecoveryScenarios(t *testing.T, ctx context.Context, kube kubernetes.Int
 			} else {
 				require.NotEqual(t, initialPG, getPG())
 				require.Equal(t, int32(1), cur.Status.Version)
-				if groupOnly {
+				if groupOnly || scenario == "plugin-only" {
 					require.ErrorContains(t, err, "not found")
 				} else {
 					require.NoError(t, err)
 					require.Contains(t, cm.Data["reset.json"], `"RetryTime":0`)
 				}
+			}
+			if scenario == "mixed" {
+				// A subsequent business failure must restart the group with
+				// RetryTime zero, even after a successful local notification.
+				if kind {
+					_, err = execInPod(ctx, next[target], "touch", "/tmp/fail")
+				} else {
+					setTestFailure(next[target])
+					_, err = pods.UpdateStatus(ctx, next[target], metav1.UpdateOptions{})
+				}
+				require.NoError(t, err)
+				restarted := waitFor(2)
+				require.NotEqual(t, initialPG, getPG())
+				for name, p := range restarted {
+					require.NotEqual(t, next[name].UID, p.UID)
+					require.Equal(t, "1", p.Annotations[batch.JobVersion])
+				}
+				reset, err := kube.CoreV1().ConfigMaps(scenario).Get(ctx, "reset-config-demo", metav1.GetOptions{})
+				require.NoError(t, err)
+				require.Contains(t, reset.Data["reset.json"], `"RetryTime":0`)
 			}
 			// Request termination through the command path so the next group has capacity.
 			_, err = vc.BusV1alpha1().Commands(scenario).Create(ctx, &bus.Command{ObjectMeta: metav1.ObjectMeta{GenerateName: "finish-"}, Action: string(bus.TerminateJobAction), TargetObject: &metav1.OwnerReference{APIVersion: "batch.volcano.sh/v1alpha1", Kind: "Job", Name: job.Name, UID: job.UID}}, metav1.CreateOptions{})

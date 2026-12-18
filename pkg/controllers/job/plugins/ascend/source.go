@@ -18,6 +18,8 @@ package ascend
 
 import (
 	"encoding/json"
+	"fmt"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -35,7 +37,6 @@ import (
 
 const (
 	nodePrefix = "mindx-dl-deviceinfo-"
-	maxAge     = 360 * time.Second
 	skew       = 5 * time.Second
 )
 
@@ -65,7 +66,8 @@ type faultKey struct {
 }
 
 type nodeView struct {
-	last report
+	last  report
+	valid map[v1.ResourceName]bool
 	// Keep the first occurrence even when ClusterD rewrites the timestamp.
 	// A gap in the watch or an invalid record is not a healthy transition.
 	open   map[faultKey]time.Time
@@ -74,18 +76,24 @@ type nodeView struct {
 
 // Source only wakes workers. An unavailable ClusterD never stalls the Job cache.
 type Source struct {
-	informer cache.SharedIndexInformer
-	mu       sync.RWMutex
-	shards   map[string]map[string]report
-	owners   map[string]types.UID
-	nodes    map[string]*nodeView
-	wake     func(string)
+	informer     cache.SharedIndexInformer
+	registration cache.ResourceEventHandlerRegistration
+	devices      map[v1.ResourceName]deviceNames
+	mu           sync.RWMutex
+	shards       map[string]map[string]report
+	owners       map[string]types.UID
+	nodes        map[string]*nodeView
+	wake         func(string)
 }
 
-func NewSource(client kubernetes.Interface, wake func(string)) *Source {
-	s := &Source{owners: map[string]types.UID{}, shards: map[string]map[string]report{}, nodes: map[string]*nodeView{}, wake: wake}
+func NewSource(client kubernetes.Interface, wake func(string)) (*Source, error) {
+	devices, err := deviceMapping(os.Getenv("ASCEND_DEVICE_NAME_CUSTOMIZATION"))
+	if err != nil {
+		return nil, err
+	}
+	s := &Source{devices: devices, owners: map[string]types.UID{}, shards: map[string]map[string]report{}, nodes: map[string]*nodeView{}, wake: wake}
 	s.informer = coreinformers.NewFilteredConfigMapInformer(client, "mindx-dl", 0, cache.Indexers{}, func(o *metav1.ListOptions) { o.LabelSelector = "mx-consumer-volcano=true" })
-	s.informer.AddEventHandler(cache.ResourceEventHandlerDetailedFuncs{
+	s.registration, err = s.informer.AddEventHandler(cache.ResourceEventHandlerDetailedFuncs{
 		AddFunc:    func(obj any, initial bool) { s.update(obj.(*v1.ConfigMap), initial, false) },
 		UpdateFunc: func(_, obj any) { s.update(obj.(*v1.ConfigMap), false, false) },
 		DeleteFunc: func(obj any) {
@@ -97,10 +105,26 @@ func NewSource(client kubernetes.Interface, wake func(string)) *Source {
 			}
 		},
 	})
-	return s
+	return s, err
 }
 
-func (s *Source) Run(stop <-chan struct{}) { s.informer.Run(stop) }
+func (s *Source) Run(stop <-chan struct{}) {
+	go s.informer.Run(stop)
+	// Wait for all initial shards, including conflicting ones, before waking
+	// jobs. Never block the normal Job worker on this independent informer.
+	if !cache.WaitForCacheSync(stop, s.registration.HasSynced) {
+		return
+	}
+	s.mu.RLock()
+	nodes := make([]string, 0, len(s.nodes))
+	for node := range s.nodes {
+		nodes = append(nodes, node)
+	}
+	s.mu.RUnlock()
+	for _, node := range nodes {
+		s.wake(node)
+	}
+}
 
 func (s *Source) update(cm *v1.ConfigMap, baseline, deleted bool) {
 	if !shardName.MatchString(cm.Name) || cm.Namespace != "mindx-dl" {
@@ -165,10 +189,13 @@ func (s *Source) update(cm *v1.ConfigMap, baseline, deleted bool) {
 			sample = r
 		}
 		if !conflict && sample.UpdateTime > 0 {
-			view.observe(sample, baseline)
+			view.observe(sample, s.devices)
 		}
 	}
 	s.mu.Unlock()
+	if baseline {
+		return
+	}
 	for key := range changed {
 		if strings.HasPrefix(key, nodePrefix) {
 			s.wake(strings.TrimPrefix(key, nodePrefix))
@@ -178,12 +205,13 @@ func (s *Source) update(cm *v1.ConfigMap, baseline, deleted bool) {
 
 func containsDevice(raw, device string) bool { return slices.Contains(strings.Split(raw, ","), device) }
 
-func (v *nodeView) observe(r report, baseline bool) {
+func (v *nodeView) observe(r report, devices map[v1.ResourceName]deviceNames) {
 	if r.UpdateTime < v.last.UpdateTime || r.UpdateTime == v.last.UpdateTime && !equality.Semantic.DeepEqual(v.last, r) {
 		return
 	}
 	v.active = map[faultKey]time.Time{}
-	for resource := range configKeys {
+	v.valid = make(map[v1.ResourceName]bool)
+	for resource := range devices {
 		name := string(resource)
 		unhealthy, ok := r.DeviceList[name+"-Unhealthy"]
 		var faults []cardFault
@@ -195,10 +223,11 @@ func (v *nodeView) observe(r report, baseline bool) {
 		if slices.ContainsFunc(faults, func(f cardFault) bool { return f.Name == "" || f.Type == "" }) {
 			continue
 		}
+		v.valid[resource] = true
 		seen := map[string]bool{}
 		for _, f := range faults {
 			seen[f.Name] = true
-			if f.Type != "CardUnhealthy" || !containsDevice(unhealthy, f.Name) {
+			if f.Type != "CardUnhealthy" {
 				continue
 			}
 			level := f.Handling
@@ -208,7 +237,9 @@ func (v *nodeView) observe(r report, baseline bool) {
 			if level == "" {
 				level = f.LargeModelLevel
 			}
-			if f.Level != "" && f.Level != level || f.LargeModelLevel != "" && f.LargeModelLevel != level {
+			if !containsDevice(unhealthy, f.Name) || level == "" || f.Level != "" && f.Level != level ||
+				f.LargeModelLevel != "" && f.LargeModelLevel != level || strings.Trim(f.Codes, " ,") == "" {
+				v.active[faultKey{resource: resource, device: f.Name}] = time.Time{}
 				continue
 			}
 			switch level {
@@ -225,7 +256,7 @@ func (v *nodeView) observe(r report, baseline bool) {
 				first, found := v.open[k]
 				if !found {
 					stamp := f.Times[code].Time
-					if !baseline && stamp > 0 {
+					if stamp > 0 {
 						first = time.Unix(stamp, 0)
 						if stamp >= 1e12 {
 							first = time.UnixMilli(stamp)
@@ -236,9 +267,8 @@ func (v *nodeView) observe(r report, baseline bool) {
 					}
 					v.open[k] = first
 				}
-				if !first.IsZero() {
-					v.active[k] = first
-				}
+				// A zero timestamp is ambiguous, not proof of a healthy card.
+				v.active[k] = first
 			}
 		}
 		for k := range v.open {
@@ -260,14 +290,17 @@ func (v *nodeView) observe(r report, baseline bool) {
 	v.last = r
 }
 
-func (p *Provider) Fault(pod *v1.Pod, now time.Time) time.Time {
-	s := p.Source
-	if s == nil || !s.informer.HasSynced() {
-		return time.Time{}
+func (p *Provider) Fault(pod *v1.Pod, now time.Time) (time.Time, error) {
+	if pod.Spec.NodeName == "" || pod.Status.Phase == v1.PodPending {
+		return time.Time{}, nil
 	}
-	a, err := assigned(pod)
+	s := p.Source
+	if s == nil || !s.registration.HasSynced() {
+		return time.Time{}, fmt.Errorf("ClusterD device cache not synchronized")
+	}
+	a, err := p.assigned(pod)
 	if err != nil {
-		return time.Time{}
+		return time.Time{}, err
 	}
 	var bound time.Time
 	if pod.Status.StartTime != nil {
@@ -279,7 +312,7 @@ func (p *Provider) Fault(pod *v1.Pod, now time.Time) time.Time {
 		}
 	}
 	if bound.IsZero() {
-		return time.Time{}
+		return time.Time{}, fmt.Errorf("unknown allocation start")
 	}
 	var finished time.Time
 	if pod.Status.Phase == v1.PodFailed {
@@ -289,27 +322,39 @@ func (p *Provider) Fault(pod *v1.Pod, now time.Time) time.Time {
 			}
 		}
 		if finished.IsZero() {
-			return time.Time{}
+			return time.Time{}, fmt.Errorf("unknown container finish time")
 		}
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	view := s.nodes[pod.Spec.NodeName]
-	if view == nil {
-		return time.Time{}
+	if view == nil || view.active == nil || !view.valid[a.resource] {
+		return time.Time{}, fmt.Errorf("missing, conflicting or invalid ClusterD report for %s on %s", a.resource, pod.Spec.NodeName)
 	}
-	age := now.Sub(time.Unix(view.last.UpdateTime, 0))
-	if age > maxAge || age < -skew {
-		return time.Time{}
+	// ClusterD deduplicates unchanged records. UpdateTime orders samples,
+	// it is not a heartbeat. This applies to a restart's initial LIST too.
+	if time.Unix(view.last.UpdateTime, 0).After(now.Add(skew)) {
+		return time.Time{}, fmt.Errorf("ClusterD report is in the future")
 	}
 	var earliest time.Time
+	var uncertain error
 	for key, at := range view.active {
+		if key.resource != a.resource || !a.devices.Has(key.device) {
+			continue
+		}
+		if at.IsZero() || at.After(now.Add(skew)) || (at.After(bound) && !at.After(bound.Add(skew))) {
+			uncertain = fmt.Errorf("unverified occurrence time for %s on %s", key.device, pod.Spec.NodeName)
+			continue
+		}
 		if !finished.IsZero() && at.After(finished.Add(skew)) {
 			continue
 		}
-		if key.resource == a.resource && a.devices.Has(key.device) && at.After(bound.Add(skew)) && !at.After(now.Add(skew)) && now.Sub(at) <= maxAge && (earliest.IsZero() || at.Before(earliest)) {
+		if at.After(bound.Add(skew)) && (earliest.IsZero() || at.Before(earliest)) {
 			earliest = at
 		}
 	}
-	return earliest
+	if earliest.IsZero() {
+		return time.Time{}, uncertain
+	}
+	return earliest, nil
 }

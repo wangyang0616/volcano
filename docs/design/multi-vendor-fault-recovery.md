@@ -4,9 +4,9 @@
 
 [社区提案](./vcjob-recovery-proposal-zh.md) · [用户手册](../user-guide/how_to_use_job_recovery_zh.md) · [CPU 与昇腾测试手册](../development/job-recovery-testing-zh.md)
 
-**状态　分支实现，Alpha，默认关闭。** 以 `87ecaeaf9` 为实现基线。两级恢复已通过独立控制面和 Kind 的 11 个无卡场景。本文保留设计目标与安全要求，具体可执行范围以两份手册为准。尚未验证 A3、A5 真机续训、原版四组件完整协同或恢复时延。
+**状态　分支实现，Alpha，默认关闭。** 独立控制面和 Kind 复用同一套 12 个无卡场景。本文保留设计目标与安全要求，具体可执行范围以两份手册为准。尚未验证 A3、A5 真机续训、原版四组件完整协同或恢复时延。
 
-**读图时区分分支能力与验收目标。** 当前 [Job worker](../../pkg/controllers/job/job_controller_recovery.go) 对同组采用一套有效步骤。昇腾[故障源](../../pkg/controllers/job/plugins/ascend/source.go)忽略无法归属的输入，只有已找到候选故障、节点复核失败时才发 `AttributionPending`。动作受阻时查 `RecoveryBlocked`。下文的 `AllocationConflict`、`IsolationUnconfirmed` 属于设计中的风险分类，当前没有对应的独立事件或外部隔离回执接口。节点不可达时不要从对象消失推断进程已退出。
+**读图时区分分支能力与验收目标。** 当前 [Job worker](../../pkg/controllers/job/job_controller_recovery.go) 对同组采用一套有效步骤。昇腾[故障源](../../pkg/controllers/job/plugins/ascend/source.go)在分片同步后复核首次 LIST 和后续变化。时间、分片、分配证据或节点身份无法核实时，Job worker 发出 `AttributionPending`，独立的 `PodFailed` 规则仍按原窗口执行。动作受阻时查 `RecoveryBlocked`。下文的 `AllocationConflict`、`IsolationUnconfirmed` 属于设计中的风险分类，当前没有对应的独立事件或外部隔离回执接口。节点不可达时不要从对象消失推断进程已退出。
 
 **能力边界**　[与 MindCluster v26.2.1 的能力对照](./multi-vendor-fault-recovery-review.md#与-mindcluster-v2621-的能力对照)逐项说明原生行为、当前差异和验证要求。按 [C01–C16](./multi-vendor-fault-recovery-acceptance.md#c--原生能力对照) 分别验收。
 
@@ -162,7 +162,7 @@ spec:
 
 示例仅为策略片段，省略了作业已有的主机硬反亲和、TaskD 启动与挂载等配置，不能直接用于训练。worker-3 最多有 120 秒完成局部编排。若第 35 秒已确认失败，按 `Failure` 处理。若补位到第 120 秒仍未完成，按 `Timeout` 处理。rank 0 从一开始就不适用局部恢复，示例允许直接走 Job。时间不包含等待训练步数。
 
-**选择接入方式和恢复策略。** `ascend-recovery: []` 是 Volcano 作业插件，初版不接受额外参数。它选择昇腾故障源和原生协议。`policies` 单独声明触发事件、步骤和回退授权。插件自身不能触发恢复、提高优先级或授权重建。第二家厂商可注册自己的作业插件，复用同一组策略及状态字段。未启用恢复的存量作业保持原行为。
+**选择接入方式和恢复策略。** `ascend-recovery: []` 是 Volcano 作业插件，初版不接受额外参数。它选择昇腾故障源和原生协议。`policies` 单独声明触发事件、步骤和回退授权。只配插件而没有 `Recover` 规则时，保留 `svc`、`hcclrank` 的默认化，普通 Job controller 正常补 Pod、执行原策略，不创建 reset 或注入恢复身份。插件自身不能触发恢复、提高优先级或授权重建。第二家厂商可注册自己的作业插件，复用同一组策略及状态字段。未启用恢复的存量作业保持原行为。
 
 **单插件与组合写法等价。** 用户只需在 `spec.plugins` 写 `ascend-recovery: []`，也可保留已有的 `svc: []`、`hcclrank: []` 中任意一个或两个。首次接入的四种默认写法在准入后都有同一份插件配置。以下片段展示生效结果，前例的 `policies` 不变。
 
@@ -269,8 +269,8 @@ policies:
 | 首步为 Job | 提交时版本加一，按旧版本清理整组，新版本补齐全部副本 | Job +1 |
 | 首步为 Pod 且已有一个或多个可局部替换的逻辑副本 | 一次选定所有已到期且匹配的源 UID，按旧 UID 去重、按名称稳定排序 | Pod 共 +1 |
 | `NotApplicable`，如昇腾目标含 0 号 | 仅当前步明确授权时直达下一步，未执行 Pod | Job +1 |
-| `Failure`，如替代 Pod 明确失败或新增故障使局部范围不足 | 核实仍为当前动作后，仅按 Failure 授权升级。明确失败不等到超时绕过授权 | 已提交 Pod +1，实际升级再 +1 |
-| `Timeout`，到期仍未完成且没有明确失败 | 重读并核对后按授权升级一次。单纯等待资源不算 Failure | 同上 |
+| `Failure`，如替代 Pod 失败、已提交后保留成员经直接 GET 确认被删、原 PodGroup 删除或进入删除中 | 核实仍为当前动作后，仅按 Failure 授权升级。明确失败不等到超时绕过授权 | 已提交 Pod +1，实际升级再 +1 |
+| `Timeout`，到期仍未完成且没有明确失败 | 缺副本、未绑定、未运行、运行中分配核验未通过或确认通知未写入，按授权升级一次。已写入则幂等收尾。归属冲突、写入结果未知、旧实例未安全退出时先核验 | 同上 |
 | 证据不足、写入结果未知、预算不足或没有授权 | 先查明已有副作用。不可安全继续则保留现场和诊断，不扩大删除范围 | 不新增 |
 
 **预算约定。** 按 [Restarting 判断](../../pkg/controllers/job/state/restarting.go#L31)，`retryCount >= maxRetry` 时进入失败。快恢承诺动作前计算 `remaining = max(0, maxRetry - 1 - retryCount)`，使用[默认化](../../pkg/webhooks/admission/jobs/mutate/mutate_job.go#L161)后的上限。Job worker 要求 `maxRetry >= 1 + len(steps)`，仅计算生效的步骤。初始计数为 0 时，`maxRetry: 3` 可执行一次 Pod 和一次 Job，`2` 允许单步，`1` 无可用重建机会。若双步骤仅余一次预算，只有显式配置 `NotApplicable` 才能将最后一次用于 Job。仅配置 `[Pod]` 时仍可将最后一次用于 Pod。预算为零时报告 `RetryLimitReached`，不删除、不发通知。失败或超时不退还已消耗的次数。未启用快恢的作业保持原有行为。
@@ -319,6 +319,8 @@ status:
 **三个实际写入点。** 在同一次带 `resourceVersion` 的 Job 状态更新中提交动作、扣一次预算并按需递增版本。冲突、超时或换主先 GET，已提交则继续，失效请求丢弃。删 Pod 和 PodGroup 都带旧 UID 前置条件，创建用确定名称，响应丢失先查属主、版本、逻辑副本和动作键。昇腾原生 reset 对象的计数与动作键同次条件更新，已写不再加一。详见[原生通知](./multi-vendor-fault-recovery-mindcluster-26.2.1.md#42-重置-configmap-的逐字节协议)。
 
 **复用已有身份。** 新建 Pod 的 controller owner UID、`volcano.sh/job-version` 和 `volcano.sh/job-retry-count` 已由 [createJobPod](../../pkg/controllers/job/job_controller_util.go#L107) 写入。配合 Task、index 和新 UID 核实本次补位，不给 Pod 再写一条动作注解。保留的健康 Pod 可以带更早的创建计数，不能因此判为失效。原 PodGroup 以旧 UID 保护，只有整组新建的 PodGroup 和需要防重的原生 reset 对象使用受保护的动作注解。
+
+**普通重启与局部通知。** 已使用局部协议的作业再执行普通 `RestartJob` 时，等待旧版本成员退出，再以新版本动作键把 `RetryTime` 归零，随后放行正常补建。同版本反复调和不会抹掉已完成的局部通知。
 
 **恢复中断时如何处理。** 临时读写失败只重试当前调和。已提交的步骤明确失败但无后续授权或预算时，保留当前动作和失败对象，用已有 Job 事件报告原因，停止自动删建，允许用户终止。再次调和先检查这些失败事实，不能把同一次失败改判为超时。若换主时原对象缺失、无法复核曾发生的操作，按结果未知处理。完成历史从 Event、日志和审计记录追溯，不从空的 `status.recovery` 推断训练成功。
 

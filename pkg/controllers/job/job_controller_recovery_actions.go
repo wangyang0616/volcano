@@ -18,6 +18,7 @@ package job
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -43,6 +44,7 @@ type recoveryGroup struct {
 	plan     recovery.Plan
 	provider recovery.Provider
 	now      time.Time
+	warned   bool // at most one attribution warning per Job snapshot
 }
 
 func (g *recoveryGroup) current(p *v1.Pod) bool {
@@ -106,10 +108,17 @@ func (cc *jobcontroller) commitRecovery(ctx context.Context, g *recoveryGroup, p
 	if remaining <= 0 {
 		return fmt.Errorf("RetryLimitReached: no recovery attempts remain")
 	}
-	if pg.DeletionTimestamp != nil {
-		return fmt.Errorf("PodGroup is terminating")
+	action := &batch.RecoveryStatus{Scope: batch.RecoveryScopeJob}
+	if job.Status.Recovery != nil {
+		// The original group may have disappeared during local recovery.
+		// Never adopt a replacement UID as the group to delete.
+		action.PodGroupUID = job.Status.Recovery.PodGroupUID
+	} else {
+		if pg == nil || pg.DeletionTimestamp != nil {
+			return fmt.Errorf("PodGroup is missing or terminating")
+		}
+		action.PodGroupUID = pg.UID
 	}
-	action := &batch.RecoveryStatus{Scope: batch.RecoveryScopeJob, PodGroupUID: pg.UID}
 	if job.Status.Recovery == nil && g.plan.Local() {
 		// Missing or terminating members are uncertain evidence. They do not
 		// authorize widening a local action to the entire group.
@@ -209,7 +218,7 @@ func (cc *jobcontroller) continueRecovery(ctx context.Context, g *recoveryGroup,
 		}
 		return cc.rebuildGroup(ctx, g, pg)
 	}
-	if pg == nil || !g.plan.Local() || a.Scope != batch.RecoveryScopePod || pg.UID != a.PodGroupUID || pg.DeletionTimestamp != nil ||
+	if !g.plan.Local() || a.Scope != batch.RecoveryScopePod || (pg != nil && pg.UID != a.PodGroupUID) ||
 		len(a.Targets) == 0 || len(a.Targets) >= int(job.Spec.Tasks[0].Replicas) || (a.StartedAt != nil) != (g.plan.Timeout > 0) {
 		return fmt.Errorf("inconsistent Pod recovery status or PodGroup")
 	}
@@ -229,24 +238,18 @@ func (cc *jobcontroller) rebuildGroup(ctx context.Context, g *recoveryGroup, pg 
 		}
 	}
 	groups := cc.vcClient.SchedulingV1beta1().PodGroups(job.Namespace)
-	if pg != nil && pg.UID == a.PodGroupUID {
+	if pg == nil || pg.UID == a.PodGroupUID {
 		if len(old) != len(g.pods) {
 			return fmt.Errorf("new members appeared before PodGroup replacement")
 		}
 		if len(old) > 0 {
 			return cc.removeMembers(ctx, old)
 		}
-		if pg.DeletionTimestamp != nil {
-			return nil
-		}
-		return groups.Delete(ctx, pg.Name, deleteUID(pg.UID))
-	}
-	if len(old) > 0 {
-		return fmt.Errorf("old members still present after PodGroup replacement")
-	}
-	if pg == nil {
-		if len(g.pods) != 0 {
-			return fmt.Errorf("PodGroup missing under live workers")
+		if pg != nil {
+			if pg.DeletionTimestamp != nil {
+				return nil
+			}
+			return groups.Delete(ctx, pg.Name, deleteUID(pg.UID))
 		}
 		if g.plan.Local() {
 			if err := g.provider.Initialize(ctx, job); err != nil {
@@ -261,6 +264,9 @@ func (cc *jobcontroller) rebuildGroup(ctx context.Context, g *recoveryGroup, pg 
 		next.Annotations[recovery.ActionAnnotation] = recovery.ActionKey(job)
 		_, err := groups.Create(ctx, next, metav1.CreateOptions{})
 		return err
+	}
+	if len(old) > 0 {
+		return fmt.Errorf("old members still present after PodGroup replacement")
 	}
 	if pg.Annotations[recovery.ActionAnnotation] != recovery.ActionKey(job) || pg.DeletionTimestamp != nil {
 		return fmt.Errorf("unexpected replacement PodGroup")
@@ -286,6 +292,9 @@ func (cc *jobcontroller) reconcileMembers(ctx context.Context, g *recoveryGroup,
 	var old []*v1.Pod
 	var missing []int
 	var failed string
+	if local && (pg == nil || pg.DeletionTimestamp != nil) {
+		failed = "lost original PodGroup"
+	}
 	bound, running := true, true
 	for i := 0; i < int(task.Replicas); i++ {
 		name := MakePodName(job.Name, task.Name, i)
@@ -294,7 +303,16 @@ func (cc *jobcontroller) reconcileMembers(ctx context.Context, g *recoveryGroup,
 		p := g.pods[name]
 		if p == nil {
 			if local && !target {
-				return fmt.Errorf("retained member %s missing", name)
+				// A missing label is not proof of deletion.
+				_, err := cc.kubeClient.CoreV1().Pods(job.Namespace).Get(ctx, name, metav1.GetOptions{})
+				if !apierrors.IsNotFound(err) {
+					if err != nil {
+						return err
+					}
+					return fmt.Errorf("cannot verify retained member %s", name)
+				}
+				failed = "lost retained member " + name
+				continue
 			}
 			missing = append(missing, i)
 			continue
@@ -318,7 +336,7 @@ func (cc *jobcontroller) reconcileMembers(ctx context.Context, g *recoveryGroup,
 		if p.Status.Phase == v1.PodFailed {
 			failed = name
 		}
-		if g.plan.Hardware && !g.provider.Fault(p, g.now).IsZero() {
+		if !cc.recoveryFault(g, p).IsZero() {
 			if err := cc.checkNode(ctx, p, true); err != nil {
 				return err
 			}
@@ -344,7 +362,8 @@ func (cc *jobcontroller) reconcileMembers(ctx context.Context, g *recoveryGroup,
 		// Never race a terminating or unreachable old writer with a new group.
 		return cc.removeMembers(ctx, old)
 	}
-	if local && a.StartedAt != nil && !g.now.Before(a.StartedAt.Add(g.plan.Timeout)) && (len(missing) > 0 || !bound || !running) {
+	expired := local && a.StartedAt != nil && !g.now.Before(a.StartedAt.Add(g.plan.Timeout))
+	if expired && (len(missing) > 0 || !bound || !running) {
 		return cc.commitRecovery(ctx, g, pg, nil)
 	}
 	if len(missing) > 0 {
@@ -371,6 +390,9 @@ func (cc *jobcontroller) reconcileMembers(ctx context.Context, g *recoveryGroup,
 		for _, p := range g.pods {
 			if p.Status.Phase == v1.PodRunning {
 				if err := g.provider.VerifyAllocation(p); err != nil {
+					if expired {
+						return cc.commitRecovery(ctx, g, pg, nil)
+					}
 					return err
 				}
 			}
@@ -378,6 +400,9 @@ func (cc *jobcontroller) reconcileMembers(ctx context.Context, g *recoveryGroup,
 	}
 	if local {
 		if err := g.provider.Notify(ctx, job); err != nil {
+			if expired && errors.Is(err, recovery.ErrNotificationPending) {
+				return cc.commitRecovery(ctx, g, pg, nil)
+			}
 			return err
 		}
 	}
@@ -397,7 +422,7 @@ func (cc *jobcontroller) reconcileMembers(ctx context.Context, g *recoveryGroup,
 		if before == nil {
 			continue
 		}
-		if p.UID != before.UID || p.ResourceVersion != before.ResourceVersion || p.DeletionTimestamp != nil || p.Status.Phase != v1.PodRunning || !metav1.IsControlledBy(p, job) || g.plan.Hardware && !g.provider.Fault(p, time.Now()).IsZero() {
+		if p.UID != before.UID || p.ResourceVersion != before.ResourceVersion || p.DeletionTimestamp != nil || p.Status.Phase != v1.PodRunning || !metav1.IsControlledBy(p, job) || !cc.recoveryFault(g, p).IsZero() {
 			return nil
 		}
 		verified++

@@ -11,7 +11,7 @@
 | Kind | 上述控制面、真实 kubelet、设备插件注册与 Allocate、CPU 容器进程退出 | 模拟 NPU，测试组装分配注解和 ClusterD 分片。无 TaskD、HCCL 和真实训练 |
 | A3 / A5 联调 | 原版四组件、真实 NPU、现有训练镜像和检查点 | 每个型号和版本组合分别验证，不能由另一型号推断 |
 
-**已知基线**　`87ecaeaf9` 对应的工作区在 macOS arm64、Go 1.26.3 上通过了 21 个专项测试，独立控制面与 Kubernetes 1.36.1 Kind 各通过下面 11 个场景。Kind 使用本分支二进制制作的本地镜像。真机列仍未验收。以下命令在仓库根目录用 Bash 运行。
+**无卡验证记录**　2026-12-18 在 macOS arm64、Go 1.26.3 上验证，独立控制面与 Kubernetes 1.36.1 Kind 各通过 12/12 个场景。Kind 在隔离的 Colima 实例中运行，使用当前源码构建的控制器、调度器、Webhook 和模拟设备插件。自定义设备名称另用合成分片和 Pod 注解验证。真机列仍未验收。以下命令在仓库根目录用 Bash 运行。
 
 **示例验证记录**　使用固定版本的外部清单渲染了 Device Plugin 和 ClusterD，在允许特权工作负载的临时 API Server 中通过服务端 dry-run。单写保护允许控制器创建和删除，拒绝两个厂商组件修改及删除受保护的 CM。两种资源名各验证默认作业、退出演练、单独设备信号的 Job 和 Pod 四种输入。共 8 份作业通过真实准入和控制器模板校验，24 个生成的 Pod 通过服务端 dry-run。此项检查未启动厂商镜像或训练进程。
 
@@ -36,12 +36,12 @@ go test -count=1 -race ./pkg/controllers/apis ./pkg/controllers/cache \
 
 ```bash
 go test -count=1 -v ./pkg/controllers/job \
-  -run '^TestRecovery(LostCommitResponse|ConcurrentFailure|OldDeletesAndCommands|PeerProvider)$'
+  -run '^TestRecovery(LostCommitResponse|ConcurrentFailure|OldDeletesAndCommands|PeerProvider|LossDuringReplacement|CompletionTimeout|OrdinaryRestartReset|AttributionPendingPreservesPolicy|ClusterDWorker|CustomResourceTemplate)$'
 go test -count=1 -v ./pkg/controllers/job/plugins/ascend \
-  -run '^TestRecovery(DeviceAttribution|FaultBaselineAndConflicts|ResetProtocol)$'
+  -run '^TestRecovery(DeviceAttribution|FaultBaselineAndConflicts|ResetProtocol|UncertainFaultEvidence|RestartWithCurrentFault|DeviceNameDefaults|CustomDeviceNames)$'
 ```
 
-第一组覆盖提交响应丢失、连续故障、同名对象旧事件和模拟第二厂商。第二组覆盖 A3/A5 分配、长存与畸形分片、reset 原始字节和通知重放。旧的 Python 模型可作为补充，不能单独用于验收当前控制器。
+第一组覆盖保留 Pod 和 PodGroup 丢失、超时授权、响应丢失、普通重启归零、连续故障和第二厂商。第二组覆盖 A3/A5 分配、A3 自定义名称、重启重列、一小时静默、畸形分片、reset 原始字节和通知重放。旧的 Python 模型可作为补充，不能单独用于验收当前控制器。
 
 ### 1.2 独立控制面联测
 
@@ -59,7 +59,7 @@ make test-recovery-integration 2>&1 | tee "$RESULTS/control-plane.log"
 grep -c -- '--- PASS: TestRecoveryControlPlane/' "$RESULTS/control-plane.log"
 ```
 
-结果应为 11，并以 `PASS` 和包级 `ok` 结束。下面单独重跑混合事件与双故障，使用相同用例代码开启竞态检测。若只想运行子集，必须保留测试名后的 `/`。
+结果应为 12，并以 `PASS` 和包级 `ok` 结束。下面单独重跑混合事件与双故障，使用相同用例代码开启竞态检测。若只想运行子集，必须保留测试名后的 `/`。
 
 ```bash
 go test -race -tags=recovery_integration -timeout=5m -count=1 -v \
@@ -89,7 +89,7 @@ grep -c -- '--- PASS: TestRecoveryKind/' "$RESULTS/kind.log"
 make e2e-test-recovery FORCE_REBUILD=false TAG=vc-recovery-test
 ```
 
-### 1.4 两级联测的 11 个场景
+### 1.4 两级联测的 12 个场景
 
 [共享测试实现](../../pkg/controllers/job/recovery_integration_test.go)先验证 Webhook 默认化和非法策略拒绝，再从真实调度绑定开始观察。以下均以新建作业为起点。`R` 表示 `status.retryCount`，`V` 表示 `status.version`，`T` 表示 reset 中的 `RetryTime`。
 
@@ -98,12 +98,13 @@ make e2e-test-recovery FORCE_REBUILD=false TAG=vc-recovery-test
 | `local` | 1 号训练容器非零退出 | 仅 1 号换 UID，R=1、V=0、T=1 |
 | `group` | 首步为 Job，容器退出 | 三个 Pod 和 PodGroup 全换，R=1、V=1，无 reset |
 | `fallback` | 0 号失败，允许 NotApplicable | 直接整组，R=1、V=1、T=0 |
+| `plugin-only` | 只配 `ascend-recovery` 和普通 `PodFailed → RestartJob`，不配 `Recover` | 正常创建 3 个 Pod，容器失败后按普通规则整组重启，无 reset |
 | `ordinary` | 混合策略，只有 PodFailed | 窗口后普通 RestartJob，整组更换，R=1、V=1 |
 | `failure` | 1 号首次补位再次失败 | Pod 升级 Job，R=2、V=1、T=0 |
 | `timeout` | 首次补位已绑定，训练容器延迟启动，时限 4 秒 | 授权超时升级，R=2、V=1、T=0 |
 | `a3` | 模拟 Ascend910 分配和设备故障 | 故障节点可分配量从 8 降为 7，仅换 1 号，R=1、T=1 |
 | `a5` | 模拟 npu 分配，显式配置 svc 和 hcclrank | 仅换 1 号，R=1、T=1，保留两个健康容器 |
-| `mixed` | 故障先发生，PodFailed 先送达，分片后到 | 同一实例命中硬件规则，保留健康容器，R=1、V=0 |
+| `mixed` | PodFailed 先送达，分片后到。局部成功后另一次只有 PodFailed | 首次保留健康容器，R=1、V=0、T=1。第二次按普通 RestartJob 整组重启，R=2、V=1、T=0 |
 | `group-card` | 设备告警，直接 Job | 整组和 PodGroup 更换，R=1、V=1，无 reset |
 | `double` | 一份分片同时命中 1、2 号，只有一个空位 | 先检查两个旧 UID 已替换、仍有未绑定副本、T=0。只恢复一台设备容量，保留原分片，最终 R=1、V=0、T=1 |
 
@@ -114,7 +115,7 @@ make e2e-test-recovery FORCE_REBUILD=false TAG=vc-recovery-test
 **常见问题**
 
 - `operation not permitted` 或 `bind` 失败时检查回环监听权限。`fork/exec` 报错时检查 envtest 文件是否可执行且架构正确。
-- Kind 卡在镜像导入时核对 Docker context、架构和本地标签。部分 Kind 客户端不能识别 containerd 配置版本 4，脚本自动切换到 `ctr images import`。以最终导入和 11 项测试结果判断。
+- Kind 卡在镜像导入时核对 Docker context、架构和本地标签。部分 Kind 客户端不能识别 containerd 配置版本 4，脚本自动切换到 `ctr images import`。以最终导入和 12 项测试结果判断。
 - 队列未 Open、设备未注册或 JobRecovery 未生效时先解决环境问题。脚本运行期间可在另一终端用 `kind get clusters` 确认本次唯一集群名，再用 `kind get kubeconfig --name "$CLUSTER_NAME" > "$RESULTS/debug.config"` 临时取证。先设置 `umask 077`，明确传 `--kubeconfig`，结束后清除凭据，不归档证书。
 - 设备降为 7 而旧 Pod 仍占 8 时，调度器可能短暂记录负空闲量。切换 PodGroup 时曾观察到 subJob 克隆日志。核对最终绑定、成员身份、剩余资源和重试，持续错误须保留日志并判为待排查。
 
@@ -147,7 +148,7 @@ kubectl -n mindx-dl get cm -l mx-consumer-volcano=true -o json |
 kubectl create --dry-run=client -f "$WORK/demo.yaml" -o json > "$WORK/base.json"
 ```
 
-保存每个用例的起止时间、作业状态和对象身份。下面的函数在当前 Bash 会话中定义一次，参数取不同的用例名和时间点。专用命名空间只有此测试作业。空的 reset 列表在纯 Job 策略下符合预期。
+保存每个用例的起止时间、作业状态和对象身份。下面的函数在当前 Bash 会话中定义一次，参数取不同的用例名和时间点。专用命名空间只有此测试作业。空的 reset 列表在纯 Job 策略下符合预期。采用[自定义 A3 名称](../user-guide/how_to_use_job_recovery_zh.md#34-可选的-a3-设备改名)时，先将 `POD_CONFIGURATION_NAME` 设为部署所用的配置注解键，例如 `export POD_CONFIGURATION_NAME=lab.example/device-map`。
 
 ```bash
 capture_recovery_snapshot() {
@@ -157,11 +158,11 @@ capture_recovery_snapshot() {
   kubectl -n train get jobs.batch.volcano.sh demo -o json |
     jq '{uid:.metadata.uid,rv:.metadata.resourceVersion,status}' > "$out/job.json"
   kubectl -n train get pods -l volcano.sh/job-name=demo -o json |
-    jq '[.items[] | {name:.metadata.name,uid:.metadata.uid,node:.spec.nodeName,
+    jq --arg config "${POD_CONFIGURATION_NAME:-}" '[.items[] | {name:.metadata.name,uid:.metadata.uid,node:.spec.nodeName,
       phase:.status.phase,host:.status.hostIP,start:.status.startTime,
       containers:[.status.containerStatuses[]? | {name,containerID,restartCount}],
-      allocation:(.metadata.annotations | with_entries(select(.key |
-        test("^(huawei.com/|ascend.kubectl.kubernetes.io/|hccl/)"))))}] | sort_by(.name)' \
+      allocation:(.metadata.annotations | with_entries(select(.key == $config or
+        (.key | test("^(huawei[.]com/|ascend[.]kubectl[.]kubernetes[.]io/|hccl/)")))))}] | sort_by(.name)' \
     > "$out/pods.json"
   kubectl -n train get podgroups.scheduling.volcano.sh -o json |
     jq '[.items[] | {name:.metadata.name,uid:.metadata.uid,owner:.metadata.ownerReferences}]' \
@@ -240,7 +241,7 @@ kubectl create --dry-run=server -f "$WORK/$CASE.json" -o name
 kubectl create -f "$WORK/$CASE.json"
 ```
 
-等待训练稳定、首次完整检查点落盘，记录检查点 ID、各 rank 完成步数和设备分配。含 Pod 步骤时还须确认 0 号 Manager、全部 Agent 和所有节点的初始 reset 文件正常。首轮分片 LIST 只建立基线。等待本次分配确定且时间边界已过，再触发一条新的可处置故障。
+等待训练稳定、首次完整检查点落盘，记录检查点 ID、各 rank 完成步数和设备分配。含 Pod 步骤时还须确认 0 号 Manager、全部 Agent 和所有节点的初始 reset 文件正常。首轮分片 LIST 也参与归属。先排除本次分配期间已有的真实故障。等待本次分配确定且时间边界已过，再触发一条新的可处置故障。
 
 ```bash
 capture_recovery_snapshot "$CASE-before"
@@ -271,9 +272,9 @@ kubectl -n train describe jobs.batch.volcano.sh demo
 
 | 证据 | 通过条件 |
 | --- | --- |
-| 真实分配 | 以故障前快照为准。[配置注解](../../pkg/controllers/job/plugins/ascend/ascend.go)中的 `pod_name`、`server_id`、`host_ip` 分别匹配 Pod 名、UID 和 HostIP。Node Ready 为 True，InternalIP 包含这个 HostIP。`devices[].device_id` 加型号前缀后的集合、`huawei.com/kltDev`、`huawei.com/AscendReal`、PodResources 与物理卡一一对应。A5 逻辑 ID 无法证明物理映射时停止 |
+| 真实分配 | 以故障前快照为准。[配置注解](../../pkg/controllers/job/plugins/ascend/allocation.go)中的 `pod_name`、`server_id`、`host_ip` 分别匹配 Pod 名、UID 和 HostIP。Node Ready 为 True，InternalIP 包含这个 HostIP。`devices[].device_id` 加型号前缀后的集合、`huawei.com/kltDev`、`huawei.com/AscendReal`、PodResources 与物理卡一一对应。A5 逻辑 ID 无法证明物理映射时停止 |
 | 两跳上报 | 原始 CM 经 ClusterD 汇总。分片内键与 `CmName` 都是原始 CM 全名。同一卡出现在 `-Unhealthy` 和 `-Fault`，类型为 `CardUnhealthy`，有故障码及对应首次时间。处置级别一致且为 `RestartBusiness`、`RestartRequest`、`SeparateNPU`、`ManuallySeparateNPU` 之一 |
-| 当前实例 | [代码判据](../../pkg/controllers/job/plugins/ascend/source.go)要求首次时间晚于 Pod 开始和调度时间较晚值加 5 秒。已失败时不得晚于容器结束加 5 秒。分片记录与首次故障都在 360 秒有效期内，未来时间容差 5 秒。不同分片冲突、旧记录或缺失字段不能凭名称归因 |
+| 当前实例 | [代码判据](../../pkg/controllers/job/plugins/ascend/source.go)要求首次时间晚于 Pod 开始和调度时间较晚值加 5 秒。已失败时不得晚于容器结束加 5 秒。未来时间容差 5 秒，不按汇总静默时间推定过期。不同分片冲突、旧记录或缺失字段不能凭名称归因 |
 | 资源与替换 | 观察 kubelet 可分配量和真实绑定。8 卡节点少一张后无法再容纳新的 8 卡请求。`card-job` 符合 `group-card`，`card-pod` 符合 `a3` 或 `a5`。替代成员的分配也须可核实，原故障分片无需先清除 |
 
 遇到缺少字段时保存原始输出，不补写数据。若只观察到普通重启，回查实际准入规则、Job 版本、故障发生时间与控制器首次观察时间。

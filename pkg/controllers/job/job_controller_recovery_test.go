@@ -267,11 +267,11 @@ type timedFault struct {
 	start time.Time
 }
 
-func (p *timedFault) Fault(pod *v1.Pod, _ time.Time) time.Time {
+func (p *timedFault) Fault(pod *v1.Pod, _ time.Time) (time.Time, error) {
 	if pod.UID == "old-1" {
-		return p.start
+		return p.start, nil
 	}
-	return time.Time{}
+	return time.Time{}, nil
 }
 
 func TestRecoveryFailureBeforeHardware(t *testing.T) {
@@ -303,6 +303,11 @@ func TestRecoveryFailureBeforeHardware(t *testing.T) {
 // Exercise the informer, node index, real workqueue, policy resolution and
 // provider together. The old ClusterD record stays in place throughout.
 func TestRecoveryClusterDWorker(t *testing.T) {
+	t.Run("watch", func(t *testing.T) { testRecoveryClusterDWorker(t, false) })
+	t.Run("restart", func(t *testing.T) { testRecoveryClusterDWorker(t, true) })
+}
+
+func testRecoveryClusterDWorker(t *testing.T, restart bool) {
 	h := newRecoveryTest(t, batch.RecoveryStep{Scope: batch.RecoveryScopePod})
 	cc := h.cc
 	j := h.job()
@@ -324,6 +329,10 @@ func TestRecoveryClusterDWorker(t *testing.T) {
 	cc.jobLister = batchlister.NewJobLister(jobs)
 	require.NoError(t, cc.initRecovery())
 	h.now = time.Now().Truncate(time.Second)
+	if restart {
+		// No new watch event will arrive for this unchanged hour-old report.
+		h.now = h.now.Add(-time.Hour)
+	}
 	assign := func(i int, at time.Time) {
 		p := h.pod(i)
 		p.Annotations["huawei.com/kltDev"] = "Ascend910-2"
@@ -341,19 +350,24 @@ func TestRecoveryClusterDWorker(t *testing.T) {
 	}
 	stop := make(chan struct{})
 	defer close(stop)
-	go cc.runFaultSource(stop)
-	require.Eventually(t, func() bool {
-		for _, a := range h.kube.Actions() {
-			if a.Matches("watch", "configmaps") {
-				return true
+	if !restart {
+		go cc.runFaultSource(stop)
+		require.Eventually(t, func() bool {
+			for _, a := range h.kube.Actions() {
+				if a.Matches("watch", "configmaps") {
+					return true
+				}
 			}
-		}
-		return false
-	}, 3*time.Second, 10*time.Millisecond)
+			return false
+		}, 3*time.Second, 10*time.Millisecond)
+	}
 	payload := fmt.Sprintf(`{"mindx-dl-deviceinfo-n1":{"CmName":"mindx-dl-deviceinfo-n1","UpdateTime":%d,"DeviceList":{"huawei.com/Ascend910-Unhealthy":"Ascend910-2","huawei.com/Ascend910-Fault":"[{\"fault_type\":\"CardUnhealthy\",\"npu_name\":\"Ascend910-2\",\"fault_handling\":\"RestartBusiness\",\"fault_code\":\"DEAD\",\"fault_time_and_level_map\":{\"DEAD\":{\"fault_time\":%d}}}]"}}}`, h.now.Unix(), h.now.Add(-time.Second).UnixMilli())
 	cm := &v1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "cluster-info-device-0", Namespace: "mindx-dl", UID: "shard-uid", Labels: map[string]string{"mx-consumer-volcano": "true"}}, Data: map[string]string{"cluster-info-device-0": payload}}
 	_, err = h.kube.CoreV1().ConfigMaps(cm.Namespace).Create(h.ctx, cm, metav1.CreateOptions{})
 	require.NoError(t, err)
+	if restart {
+		go cc.runFaultSource(stop)
+	}
 	require.Eventually(t, func() bool { return queue.Len() > 0 }, 3*time.Second, 10*time.Millisecond)
 	require.True(t, cc.processNextReq(0))
 	require.NotNil(t, h.job().Status.Recovery)
@@ -581,11 +595,11 @@ func (p *peerProvider) Validate(_ *batch.Job, plan recovery.Plan) error {
 	return nil
 }
 
-func (p *peerProvider) Fault(pod *v1.Pod, now time.Time) time.Time {
+func (p *peerProvider) Fault(pod *v1.Pod, now time.Time) (time.Time, error) {
 	if pod.UID == p.failed {
-		return now
+		return now, nil
 	}
-	return time.Time{}
+	return time.Time{}, nil
 }
 
 func (*peerProvider) VerifyPod(*batch.Job, *v1.Pod) error          { return nil }
@@ -668,4 +682,208 @@ func TestRecoveryPeerProvider(t *testing.T) {
 			require.NotContains(t, h.pod(0).Annotations, "hccl/rankIndex")
 		})
 	}
+}
+
+func TestRecoveryPluginWithoutRules(t *testing.T) {
+	h := newRecoveryTest(t, batch.RecoveryStep{Scope: batch.RecoveryScopeJob})
+	job := h.job()
+	job.Spec.Policies = []batch.LifecyclePolicy{{Event: bus.PodFailedEvent, Action: bus.RestartJobAction}}
+	job.Status.State.Phase = batch.Pending
+	h.cc.recorder = record.NewFakeRecorder(5)
+	h.cc.workers = 1
+	queue := workqueue.NewTypedRateLimitingQueue(workqueue.DefaultTypedControllerRateLimiter[any]())
+	defer queue.ShutDown()
+	h.cc.queueList = []workqueue.TypedRateLimitingInterface[any]{queue}
+	info := &apis.JobInfo{Job: job}
+	for _, action := range []bus.Action{bus.SyncJobAction, bus.RestartJobAction} {
+		require.False(t, h.cc.handleRecovery(info, apis.Request{}, &delayAction{action: action}))
+	}
+	task := job.Spec.Tasks[0].DeepCopy()
+	task.Name = "other"
+	task.Template.Name = task.Name
+	pod := createJobPod(job, &task.Template, 0, false, h.cc.newPodGroup(job), task)
+	require.NoError(t, h.cc.pluginOnPodCreate(job, pod))
+	for _, env := range pod.Spec.Containers[0].Env {
+		require.NotEqual(t, "MINDX_TASK_ID", env.Name)
+	}
+	require.NoError(t, h.cc.recoveryProviders[ascend.Name].Cleanup(h.ctx, job))
+}
+
+func TestRecoveryLossDuringReplacement(t *testing.T) {
+	for _, what := range []string{"retained Pod", "PodGroup", "lost label", "foreign group", "no fallback"} {
+		t.Run(what, func(t *testing.T) {
+			steps := []batch.RecoveryStep{{Scope: batch.RecoveryScopePod}}
+			if what != "no fallback" {
+				steps = append(steps, batch.RecoveryStep{Scope: batch.RecoveryScopeJob})
+			}
+			h := newRecoveryTest(t, steps...)
+			h.phase(1, v1.PodFailed)
+			h.step()
+			h.step()
+			h.step()
+			pods := h.kube.CoreV1().Pods("train")
+			groups := h.vc.SchedulingV1beta1().PodGroups("train")
+			switch what {
+			case "retained Pod":
+				require.NoError(t, pods.Delete(h.ctx, h.pod(2).Name, metav1.DeleteOptions{}))
+			case "PodGroup", "no fallback":
+				require.NoError(t, groups.Delete(h.ctx, "demo-job", metav1.DeleteOptions{}))
+			case "lost label":
+				p := h.pod(2)
+				delete(p.Labels, batch.JobNameKey)
+				_, err := pods.Update(h.ctx, p, metav1.UpdateOptions{})
+				require.NoError(t, err)
+			case "foreign group":
+				pg, err := groups.Get(h.ctx, "demo-job", metav1.GetOptions{})
+				require.NoError(t, err)
+				pg.UID = "different"
+				_, err = groups.Update(h.ctx, pg, metav1.UpdateOptions{})
+				require.NoError(t, err)
+			}
+			if what == "lost label" || what == "foreign group" || what == "no fallback" {
+				_, err := h.cc.reconcileRecovery(h.ctx, h.job(), apis.Request{}, h.now)
+				require.Error(t, err)
+				require.Equal(t, batch.RecoveryScopePod, h.job().Status.Recovery.Scope)
+				return
+			}
+			h.step()
+			require.Equal(t, &batch.RecoveryStatus{Scope: batch.RecoveryScopeJob, PodGroupUID: "group"}, h.job().Status.Recovery)
+			require.Equal(t, types.UID("old-0"), h.pod(0).UID)
+			for range 4 {
+				h.step()
+			}
+			for i := range 3 {
+				h.phase(i, v1.PodRunning)
+			}
+			h.step()
+			require.Nil(t, h.job().Status.Recovery)
+			require.Equal(t, int32(2), h.job().Status.RetryCount)
+		})
+	}
+}
+
+func TestRecoveryCompletionTimeout(t *testing.T) {
+	for _, what := range []string{"allocation", "notification", "lost response", "no timeout", "foreign reset"} {
+		t.Run(what, func(t *testing.T) {
+			step := batch.RecoveryStep{Scope: batch.RecoveryScopePod}
+			if what != "no timeout" {
+				step.TimeoutSeconds = ptr.To(int32(10))
+				step.FallbackOn = []batch.RecoveryFallbackReason{batch.RecoveryTimeout}
+			}
+			h := newRecoveryTest(t, step, batch.RecoveryStep{Scope: batch.RecoveryScopeJob})
+			if what == "allocation" {
+				j := h.job()
+				j.Spec.Policies[0].Event = ""
+				j.Spec.Policies[0].Events = []bus.Event{bus.PodFailedEvent, bus.PodFaultDetectedEvent}
+				_, err := h.vc.BatchV1alpha1().Jobs("train").Update(h.ctx, j, metav1.UpdateOptions{})
+				require.NoError(t, err)
+			}
+			h.phase(1, v1.PodFailed)
+			h.step()
+			h.step()
+			h.step()
+			h.phase(1, v1.PodRunning)
+			if what == "foreign reset" {
+				cms := h.kube.CoreV1().ConfigMaps("train")
+				cm, err := cms.Get(h.ctx, "reset-config-demo", metav1.GetOptions{})
+				require.NoError(t, err)
+				cm.OwnerReferences[0].UID = "other"
+				_, err = cms.Update(h.ctx, cm, metav1.UpdateOptions{})
+				require.NoError(t, err)
+			}
+			h.kube.PrependReactor("update", "configmaps", func(a clienttesting.Action) (bool, runtime.Object, error) {
+				if what == "lost response" {
+					require.NoError(t, h.kube.Tracker().Update(a.GetResource(), a.(clienttesting.UpdateAction).GetObject(), a.GetNamespace()))
+					return true, nil, context.DeadlineExceeded
+				}
+				return true, nil, fmt.Errorf("notification failed")
+			})
+			_, err := h.cc.reconcileRecovery(h.ctx, h.job(), apis.Request{}, h.now)
+			require.Error(t, err)
+			require.Equal(t, batch.RecoveryScopePod, h.job().Status.Recovery.Scope)
+			h.now = h.now.Add(10 * time.Minute)
+			_, err = h.cc.reconcileRecovery(h.ctx, h.job(), apis.Request{}, h.now)
+			switch what {
+			case "no timeout", "foreign reset":
+				require.Error(t, err)
+				require.Equal(t, batch.RecoveryScopePod, h.job().Status.Recovery.Scope)
+			case "lost response":
+				require.NoError(t, err)
+				require.Nil(t, h.job().Status.Recovery)
+				require.Contains(t, h.reset(), `"RetryTime":1`)
+			default:
+				require.NoError(t, err)
+				require.Equal(t, batch.RecoveryScopeJob, h.job().Status.Recovery.Scope)
+				require.Equal(t, int32(2), h.job().Status.RetryCount)
+			}
+		})
+	}
+}
+
+func TestRecoveryOrdinaryRestartReset(t *testing.T) {
+	h := newRecoveryTest(t, batch.RecoveryStep{Scope: batch.RecoveryScopePod})
+	h.phase(1, v1.PodFailed)
+	h.step()
+	h.step()
+	h.step()
+	h.phase(1, v1.PodRunning)
+	h.step()
+	require.Contains(t, h.reset(), `"RetryTime":1`)
+	j := h.job()
+	j.Status.Version++
+	j.Status.RetryCount++
+	j.Status.State.Phase = batch.Restarting
+	_, err := h.vc.BatchV1alpha1().Jobs("train").UpdateStatus(h.ctx, j, metav1.UpdateOptions{})
+	require.NoError(t, err)
+	pods := h.kube.CoreV1().Pods("train")
+	for i := range 3 {
+		p := h.pod(i)
+		when := metav1.NewTime(h.now)
+		p.DeletionTimestamp = &when
+		_, err = pods.Update(h.ctx, p, metav1.UpdateOptions{})
+		require.NoError(t, err)
+	}
+	require.NoError(t, pods.Delete(h.ctx, h.pod(1).Name, metav1.DeleteOptions{}))
+	require.True(t, h.step().handled, "normal sync must not create any new worker while old workers remain")
+	require.Contains(t, h.reset(), `"RetryTime":1`)
+	for _, i := range []int{0, 2} {
+		require.NoError(t, pods.Delete(h.ctx, h.pod(i).Name, metav1.DeleteOptions{}))
+	}
+	require.False(t, h.step().handled)
+	require.Contains(t, h.reset(), `"RetryTime":0`)
+}
+
+func TestRecoveryAttributionPendingPreservesPolicy(t *testing.T) {
+	h := newRecoveryTest(t, batch.RecoveryStep{Scope: batch.RecoveryScopePod})
+	j := h.job()
+	j.Spec.Policies[0].Event = bus.PodFaultDetectedEvent
+	j.Spec.Policies = append(j.Spec.Policies, batch.LifecyclePolicy{Event: bus.PodFailedEvent, Action: bus.RestartJobAction})
+	_, err := h.vc.BatchV1alpha1().Jobs("train").Update(h.ctx, j, metav1.UpdateOptions{})
+	require.NoError(t, err)
+	rec := record.NewFakeRecorder(10)
+	h.cc.recorder = rec
+	h.phase(1, v1.PodFailed)
+	require.Equal(t, correlationWindow, h.step().after)
+	require.Len(t, rec.Events, 1)
+	require.Contains(t, <-rec.Events, "AttributionPending")
+	h.now = h.now.Add(correlationWindow)
+	require.True(t, h.step().restart)
+	require.Nil(t, h.job().Status.Recovery)
+}
+
+func TestRecoveryCustomResourceTemplate(t *testing.T) {
+	h := newRecoveryTest(t, batch.RecoveryStep{Scope: batch.RecoveryScopePod})
+	job := h.job()
+	plan, err := recovery.Resolve(job)
+	require.NoError(t, err)
+	tpl := &job.Spec.Tasks[0].Template
+	tpl.Spec.Containers[0].Resources.Limits = v1.ResourceList{"lab.example/accelerator": resource.MustParse("1")}
+	require.Error(t, h.cc.recoveryProviders[ascend.Name].Validate(job, plan))
+	t.Setenv("ASCEND_DEVICE_NAME_CUSTOMIZATION", `[{"ResourceType":"Ascend910","DevicePublicType":"lab.example/accelerator","DevicePublicNamePre":"Chip-","PodConfigurationName":"lab.example/device-map"}]`)
+	source, err := ascend.NewSource(h.kube, func(string) {})
+	require.NoError(t, err)
+	p := &ascend.Provider{Source: source}
+	require.NoError(t, p.Validate(job, plan))
+	tpl.Annotations = map[string]string{"lab.example/device-map": "untrusted"}
+	require.ErrorContains(t, p.Validate(job, plan), "reserved")
 }

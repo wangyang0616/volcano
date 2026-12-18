@@ -2,7 +2,7 @@
 
 | 项目 | 说明 |
 | --- | --- |
-| 状态 | 中文讨论稿，分支原型 `87ecaeaf9`。尚未合入上游 |
+| 状态 | 中文讨论稿，分支原型。尚未合入上游 |
 | 涉及模块 | Batch API、VCJob controller、作业插件、Job 准入、安装清单 |
 | 启用方式 | `JobRecovery`，Alpha，默认关闭。准入和控制器同时启用 |
 | 首个接入 | 昇腾。以 MindCluster v26.2.1 普通训练重调度为参照，优先验证 A3、A5 |
@@ -68,7 +68,7 @@ policies:
 
 ![Volcano 作业控制面、调度器、Kubernetes 和外部组件的边界](./images/job-recovery/02-controller-architecture.svg)
 
-1. **准入**校验开关和规则形状。检测到 `ascend-recovery` 时补齐 `svc` 和 `hcclrank`，保留用户参数。训练组、角色、挂载及有效策略由 Job worker 校验。
+1. **准入**校验开关和规则形状。检测到 `ascend-recovery` 时补齐 `svc` 和 `hcclrank`，保留用户参数。仅配置插件的普通作业仍按原流程建 Pod。配置 `Recover` 后由 Job worker 校验训练组、角色、挂载及有效策略。
 2. **故障归属**使用分片事件唤醒相关 Job。worker 重读实际对象，按作业 owner、版本、Pod UID、节点、设备和时间范围核实。故障源不删除 Pod。独立的 Pod 失败策略不依赖 ClusterD 可用。
 3. **唯一执行者**在既有 Job 工作队列中先处理活动恢复，再进入普通同步。通过带资源版本的 Job 状态更新提交本次范围和预算。删除使用 UID 前置条件。显式终止和中止仍可打断恢复。
 4. **资源调度**按原模板和插件链补建。调度器遵守队列、Gang、亲和性和显式禁调条件。容量不足时正常排队。没有隐式避让、预留检查或无条件抢占。
@@ -78,7 +78,7 @@ policies:
 
 `status.recovery` 仅保存当前动作。共同字段为 `scope`、原 `podGroupUID`。局部动作额外保存目标 `name/uid`，只有允许超时升级时才保存 `startedAt`。已提交的目标集合保持不变。升级以一次状态更新替换当前动作，清理含已补位实例在内的所有旧版本成员。完成后清空活动字段。
 
-厂商通知使用 `JobUID/version/retryCount` 区分动作。昇腾把动作键和原生数据放在同一次 ConfigMap 更新中，重复处理同一动作不再次增加 `RetryTime`。这只约束管理面的写入次数。TaskD 自主触发和文件触发可能重叠。首次 LIST 的旧故障作为基线，控制面重启期间只出现于基线的故障可能漏触发。
+厂商通知使用 `JobUID/version/retryCount` 区分动作。昇腾把动作键和原生数据放在同一次 ConfigMap 更新中，重复处理同一动作不再次增加 `RetryTime`。这只约束管理面的写入次数。TaskD 自主触发和文件触发可能重叠。重启后，首次 LIST 也按可信发生时间和当前分配区间判断。汇总 `UpdateTime` 用来排序，静默不会让故障失效。归属不明发 `AttributionPending`，保留独立的 `PodFailed` 策略。
 
 ### 首接与扩展
 
