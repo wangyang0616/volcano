@@ -8,6 +8,8 @@
 | 安装外部组件 | 按[用户手册第 3 节](../../docs/user-guide/how_to_use_job_recovery_zh.md#3-平台管理员准备昇腾侧)获取固定版本的官方清单和镜像，再渲染[两组件补丁](./mindcluster/kustomization.yaml.in) |
 | 限制 reset 写入 | [准入策略](./reset-writer.yaml)仅保护 `train/reset-config-demo`。部署前核对控制器和垃圾回收身份 |
 | 创建训练作业 | 用[训练补丁](./training/kustomization.yaml.in)和[基础 VCJob](./ascend.yaml)生成清单。按[用户手册第 4 节](../../docs/user-guide/how_to_use_job_recovery_zh.md#4-作业用户提交训练作业)核实训练入口、TaskD、共享检查点和插件 |
+| A3 使用自定义 Kubernetes 资源名 | 按[资源别名说明](../../docs/user-guide/how_to_use_job_recovery_zh.md#34-可选的-a3-资源别名)配置控制器。作业按实际资源名申请，设备分配注解与故障键沿用 Ascend910 标准 |
+| 按分区替换成员 | 使用[分区示例](../../docs/user-guide/how_to_use_job_recovery_zh.md#按分区恢复)将默认清单改为 8 个 worker、每区 2 个 Pod。3 号故障同时替换 2、3 号 |
 | 确认真机续训 | 按[昇腾测试手册](../../docs/development/job-recovery-testing-zh.md#2-真实昇腾集群)分项核对编排、分配、文件与训练进度 |
 
 请勿直接对目录执行 `kubectl apply -f`。基础文件包含占位镜像，`.in` 文件需要先渲染。原厂要求 ClusterD 启动前部署 Ascend Operator，本方案省去 Operator 的组合尚待真机验证。

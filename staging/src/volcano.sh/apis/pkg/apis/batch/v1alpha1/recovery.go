@@ -22,12 +22,13 @@ import (
 )
 
 // RecoveryScope identifies the set of replicas to replace.
-// +kubebuilder:validation:Enum=Pod;Job
+// +kubebuilder:validation:Enum=Pod;Partition;Job
 type RecoveryScope string
 
 const (
-	RecoveryScopePod RecoveryScope = "Pod"
-	RecoveryScopeJob RecoveryScope = "Job"
+	RecoveryScopePod       RecoveryScope = "Pod"
+	RecoveryScopePartition RecoveryScope = "Partition"
+	RecoveryScopeJob       RecoveryScope = "Job"
 )
 
 // RecoveryFallbackReason authorizes the next step of a recovery policy.
@@ -42,7 +43,7 @@ const (
 
 // RecoveryPolicy applies to a single lifecycle rule.
 type RecoveryPolicy struct {
-	// Steps start with either scope. Only Pod can fall back to Job.
+	// Pod and Partition may each fall back to Job. Job must be the final step.
 	// +listType=atomic
 	// +kubebuilder:validation:MinItems=1
 	// +kubebuilder:validation:MaxItems=2

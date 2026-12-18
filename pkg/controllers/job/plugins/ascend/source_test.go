@@ -37,7 +37,7 @@ func allocated(name v1.ResourceName, now time.Time) *v1.Pod {
 	return &v1.Pod{
 		ObjectMeta: metav1.ObjectMeta{Name: "demo-worker-1", Namespace: "train", UID: "pod-a", Annotations: map[string]string{
 			kubeKey: prefix + "3," + prefix + "2", realKey: prefix + "2," + prefix + "3",
-			defaultDevices[name].annotation: `{"pod_name":"demo-worker-1","server_id":"pod-a","host_ip":"10.0.0.3","devices":[{"device_id":"2"},{"device_id":"3"}]}`,
+			standardDevices[name].annotation: `{"pod_name":"demo-worker-1","server_id":"pod-a","host_ip":"10.0.0.3","devices":[{"device_id":"2"},{"device_id":"3"}]}`,
 		}},
 		Spec:   v1.PodSpec{NodeName: "npu-03", Containers: []v1.Container{{Resources: v1.ResourceRequirements{Limits: v1.ResourceList{name: resource.MustParse("2")}}}}},
 		Status: v1.PodStatus{HostIP: "10.0.0.3", StartTime: &start},
@@ -81,7 +81,7 @@ func TestRecoveryDeviceAttribution(t *testing.T) {
 			next := pod.DeepCopy()
 			next.UID = "pod-b"
 			require.Error(t, p.VerifyAllocation(next))
-			next.Annotations[defaultDevices[name].annotation] = strings.ReplaceAll(next.Annotations[defaultDevices[name].annotation], "pod-a", "pod-b")
+			next.Annotations[standardDevices[name].annotation] = strings.ReplaceAll(next.Annotations[standardDevices[name].annotation], "pod-a", "pod-b")
 			start := metav1.NewTime(now.Add(time.Second))
 			next.Status.StartTime = &start
 			require.NoError(t, p.VerifyAllocation(next)) // no ClusterD clear required
@@ -163,40 +163,28 @@ func TestRecoveryRestartWithCurrentFault(t *testing.T) {
 	require.True(t, at.IsZero())
 }
 
-func TestRecoveryDeviceNameDefaults(t *testing.T) {
-	devices, err := deviceMapping("")
-	require.NoError(t, err)
-	require.Equal(t, defaultDevices, devices)
-
-	devices, err = deviceMapping(`[{"ResourceType":"Ascend910","DevicePublicType":"lab.example/accelerator"}]`)
-	require.NoError(t, err)
-	require.Equal(t, defaultDevices[a3], devices["lab.example/accelerator"])
-	require.Equal(t, defaultDevices[a3], devices[a3])
-	require.Equal(t, defaultDevices[a5], devices[a5])
-
-	devices, err = deviceMapping(`[{"ResourceType":"Ascend910","DevicePublicNamePre":"Chip-"}]`)
-	require.NoError(t, err)
-	require.Equal(t, deviceNames{"Chip-", defaultDevices[a3].annotation}, devices[a3])
-	require.Equal(t, "Ascend910-", defaultDevices[a3].prefix)
-
-	devices, err = deviceMapping(`[{"ResourceType":"Ascend910","PodConfigurationName":"lab.example/device-map"}]`)
-	require.NoError(t, err)
-	require.Equal(t, deviceNames{defaultDevices[a3].prefix, "lab.example/device-map"}, devices[a3])
+func TestRecoveryResourceAliasValidation(t *testing.T) {
+	for _, alias := range []string{"test-npu", "lab.example/", "lab.example/a/b", "kubernetes.io/npu", "requests.lab.example/npu", a5} {
+		t.Setenv("ASCEND_910_RESOURCE_NAME", alias)
+		_, err := NewSource(fake.NewSimpleClientset(), func(string) {})
+		require.ErrorContains(t, err, "ASCEND_910_RESOURCE_NAME", alias)
+	}
 }
 
-func TestRecoveryCustomDeviceNames(t *testing.T) {
-	const mapping = `[{"ResourceType":"Ascend910","DevicePublicType":"lab.example/accelerator","DevicePublicNamePre":"Chip-","PodConfigurationName":"lab.example/device-map"}]`
-	t.Setenv("ASCEND_DEVICE_NAME_CUSTOMIZATION", mapping)
+func TestRecoveryResourceAlias(t *testing.T) {
+	const alias = "lab.example/test-npu"
+	t.Setenv("ASCEND_910_RESOURCE_NAME", alias)
 	now := time.Unix(1800000000, 0)
 	pod := allocated(a3, now)
-	names := defaultDevices[a3]
-	replace := strings.NewReplacer(a3, "lab.example/accelerator", names.prefix, "Chip-", names.annotation, "lab.example/device-map")
-	raw, err := json.Marshal(pod)
-	require.NoError(t, err)
-	var custom v1.Pod
-	require.NoError(t, json.Unmarshal([]byte(replace.Replace(string(raw))), &custom))
+	limits := pod.Spec.Containers[0].Resources.Limits
+	limits[alias] = limits[a3]
+	delete(limits, a3)
+	require.Error(t, (&Provider{}).VerifyAllocation(pod))
+
+	// An alias changes only the limit. Alias-prefixed reports must not match,
+	// even if they contain the correct Ascend910 physical device IDs.
 	cm := summary(a3, now, now.Unix(), "SeparateNPU")
-	cm.Data[cm.Name] = replace.Replace(cm.Data[cm.Name])
+	cm.Data[cm.Name] = strings.ReplaceAll(cm.Data[cm.Name], a3, alias)
 	s, err := NewSource(fake.NewSimpleClientset(cm), func(string) {})
 	require.NoError(t, err)
 	stop := make(chan struct{})
@@ -204,17 +192,25 @@ func TestRecoveryCustomDeviceNames(t *testing.T) {
 	go s.Run(stop)
 	require.True(t, cache.WaitForCacheSync(stop, s.registration.HasSynced))
 	p := &Provider{Source: s}
-	require.NoError(t, p.VerifyAllocation(&custom))
-	at, err := p.Fault(&custom, now)
+	require.NoError(t, p.VerifyAllocation(pod))
+	require.NoError(t, p.VerifyAllocation(allocated(a3, now)))
+	require.NoError(t, p.VerifyAllocation(allocated(a5, now)))
+	at, err := p.Fault(pod, now)
+	require.ErrorContains(t, err, a3)
+	require.True(t, at.IsZero())
+
+	s.update(summary(a3, now.Add(time.Second), now.Unix(), "SeparateNPU"), false, false)
+	at, err = p.Fault(pod, now.Add(time.Second))
 	require.NoError(t, err)
 	require.Equal(t, now, at)
-	require.Error(t, (&Provider{}).VerifyAllocation(&custom))
-	delete(custom.Annotations, realKey)
-	require.Error(t, p.VerifyAllocation(&custom))
-	for _, bad := range []string{"invalid", "[]", strings.ReplaceAll(mapping, "lab.example/accelerator", a5), strings.ReplaceAll(mapping, "Chip-", ""), strings.ReplaceAll(mapping, "lab.example/device-map", kubeKey)} {
-		_, err := deviceMapping(bad)
-		require.Error(t, err)
-	}
+	require.Contains(t, limits, v1.ResourceName(alias))
+	require.NotContains(t, limits, v1.ResourceName(a3))
+
+	pod.Annotations[realKey] = "Chip-2,Chip-3"
+	require.Error(t, p.VerifyAllocation(pod))
+	pod.Annotations[realKey] = pod.Annotations[kubeKey]
+	delete(pod.Annotations, standardDevices[a3].annotation)
+	require.Error(t, p.VerifyAllocation(pod))
 }
 
 func TestRecoveryUncertainFaultEvidence(t *testing.T) {

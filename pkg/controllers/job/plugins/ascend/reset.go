@@ -101,8 +101,8 @@ func (p *Provider) Cleanup(ctx context.Context, job *batch.Job) error {
 }
 
 func (p *Provider) Notify(ctx context.Context, job *batch.Job) error {
-	if job.Status.Recovery == nil || job.Status.Recovery.Scope != batch.RecoveryScopePod {
-		return fmt.Errorf("no active Pod recovery")
+	if job.Status.Recovery == nil || !recovery.IsLocal(job.Status.Recovery.Scope) {
+		return fmt.Errorf("no active local recovery")
 	}
 	return p.writeReset(ctx, job, true)
 }

@@ -78,3 +78,39 @@ func TestRecoveryInvalidRules(t *testing.T) {
 		})
 	}
 }
+
+func TestRecoveryPartitionPolicy(t *testing.T) {
+	const pod, part, job = batch.RecoveryScopePod, batch.RecoveryScopePartition, batch.RecoveryScopeJob
+	rule := func(scopes ...batch.RecoveryScope) batch.LifecyclePolicy {
+		p := batch.LifecyclePolicy{Action: bus.RecoverAction, Event: bus.PodFailedEvent, Recovery: &batch.RecoveryPolicy{}}
+		for _, scope := range scopes {
+			p.Recovery.Steps = append(p.Recovery.Steps, batch.RecoveryStep{Scope: scope})
+		}
+		return p
+	}
+	for _, p := range []batch.LifecyclePolicy{rule(pod), rule(part), rule(job), rule(pod, job), rule(part, job)} {
+		require.NoError(t, ValidatePolicy(p))
+	}
+	for _, p := range []batch.LifecyclePolicy{rule(pod, part), rule(part, pod), rule(job, part), rule(part, part), rule(pod, part, job), rule("Unknown")} {
+		require.Error(t, ValidatePolicy(p))
+	}
+	j := &batch.Job{Spec: batch.JobSpec{MaxRetry: 3, Tasks: []batch.TaskSpec{{Name: "worker", Replicas: 8}}, Policies: []batch.LifecyclePolicy{rule(part, job)}}}
+	task := &j.Spec.Tasks[0]
+	for _, invalid := range []*batch.PartitionPolicySpec{nil, {}, {TotalPartitions: 3, PartitionSize: 2}, {TotalPartitions: 2, PartitionSize: -1}} {
+		task.PartitionPolicy = invalid
+		_, err := Resolve(j)
+		require.ErrorContains(t, err, "partitionPolicy")
+	}
+	task.PartitionPolicy = &batch.PartitionPolicySpec{TotalPartitions: 4, PartitionSize: 2}
+	plan, err := Resolve(j)
+	require.NoError(t, err)
+	require.True(t, plan.Local() && plan.Fallback && plan.Failure && !plan.NotApplicable)
+	require.Equal(t, part, plan.First)
+	task.Policies = []batch.LifecyclePolicy{rule(pod)}
+	plan, err = Resolve(j)
+	require.NoError(t, err)
+	require.Equal(t, pod, plan.First)
+	j.Spec.Policies[0].Event = bus.PodFaultDetectedEvent
+	_, err = Resolve(j)
+	require.ErrorContains(t, err, "conflict")
+}

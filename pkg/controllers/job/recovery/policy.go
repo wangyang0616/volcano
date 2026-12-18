@@ -72,8 +72,8 @@ func ValidatePolicy(p batch.LifecyclePolicy) error {
 		return fmt.Errorf("recovery.steps must contain one or two steps")
 	}
 	for i, s := range steps {
-		if (s.Scope != batch.RecoveryScopePod && s.Scope != batch.RecoveryScopeJob) || (len(steps) == 2 && (i == 0) != (s.Scope == batch.RecoveryScopePod)) {
-			return fmt.Errorf("recovery.steps[%d].scope must follow Pod, Job order", i)
+		if !(i == 0 && IsLocal(s.Scope)) && !(i == len(steps)-1 && s.Scope == batch.RecoveryScopeJob) {
+			return fmt.Errorf("recovery.steps[%d].scope must be Pod or Partition first, or Job last", i)
 		}
 		if i == len(steps)-1 && (s.FallbackOn != nil || s.TimeoutSeconds != nil) {
 			return fmt.Errorf("recovery.steps[%d] is final and cannot fall back", i)
@@ -102,7 +102,12 @@ type Plan struct {
 	Hardware               bool
 }
 
-func (p Plan) Local() bool { return p.First == batch.RecoveryScopePod }
+// IsLocal reports whether a step replaces members within the original PodGroup.
+func IsLocal(scope batch.RecoveryScope) bool {
+	return scope == batch.RecoveryScopePod || scope == batch.RecoveryScopePartition
+}
+
+func (p Plan) Local() bool { return IsLocal(p.First) }
 
 func planFor(p batch.LifecyclePolicy) Plan {
 	steps := p.Recovery.Steps
@@ -169,6 +174,13 @@ func Resolve(job *batch.Job) (Plan, error) {
 	}
 	if plan.First == "" {
 		return plan, fmt.Errorf("no effective Recover policy")
+	}
+	if plan.First == batch.RecoveryScopePartition {
+		pp := task.PartitionPolicy
+		if pp == nil || pp.PartitionSize <= 0 || pp.TotalPartitions <= 0 ||
+			int64(pp.PartitionSize)*int64(pp.TotalPartitions) != int64(task.Replicas) {
+			return plan, fmt.Errorf("Partition recovery requires task %q partitionPolicy with positive partitionSize * totalPartitions equal to replicas", task.Name)
+		}
 	}
 	if job.Spec.MaxRetry < 2 || (plan.Fallback && job.Spec.MaxRetry < 3) {
 		return plan, fmt.Errorf("spec.maxRetry must exceed the number of recovery steps")

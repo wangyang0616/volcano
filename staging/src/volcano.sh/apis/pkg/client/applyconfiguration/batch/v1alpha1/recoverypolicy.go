@@ -22,7 +22,7 @@ package v1alpha1
 //
 // RecoveryPolicy applies to a single lifecycle rule.
 type RecoveryPolicyApplyConfiguration struct {
-	// Steps start with either scope. Only Pod can fall back to Job.
+	// Pod and Partition may each fall back to Job. Job must be the final step.
 	Steps []RecoveryStepApplyConfiguration `json:"steps,omitempty"`
 }
 

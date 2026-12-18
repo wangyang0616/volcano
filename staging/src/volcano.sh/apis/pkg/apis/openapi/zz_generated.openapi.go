@@ -3102,7 +3102,7 @@ func schema_pkg_apis_batch_v1alpha1_RecoveryPolicy(ref common.ReferenceCallback)
 							},
 						},
 						SchemaProps: spec.SchemaProps{
-							Description: "Steps start with either scope. Only Pod can fall back to Job.",
+							Description: "Pod and Partition may each fall back to Job. Job must be the final step.",
 							Type:        []string{"array"},
 							Items: &spec.SchemaOrArray{
 								Schema: &spec.Schema{

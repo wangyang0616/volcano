@@ -19,54 +19,20 @@ package ascend
 import (
 	"encoding/json"
 	"fmt"
-	"maps"
-	"regexp"
 	"strconv"
 	"strings"
 
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/util/sets"
-	"k8s.io/apimachinery/pkg/util/validation"
-	"k8s.io/utils/ptr"
 )
 
-type deviceNames struct {
+// Device Plugin annotations and ClusterD keys use the standard names even
+// when Kubernetes advertises Ascend910 under an alias.
+var standardDevices = map[v1.ResourceName]struct {
 	prefix, annotation string
-}
-
-var defaultDevices = map[v1.ResourceName]deviceNames{
+}{
 	a3: {"Ascend910-", "ascend.kubectl.kubernetes.io/ascend-910-configuration"},
 	a5: {"npu-", "ascend.kubectl.kubernetes.io/ascend-npu-configuration"},
-}
-
-// Use the Device Plugin's field names and inherit omitted values from Ascend.
-// Only the administrator can name an allocation annotation, never a Job.
-func deviceMapping(raw string) (map[v1.ResourceName]deviceNames, error) {
-	if raw == "" {
-		return defaultDevices, nil
-	}
-	var entries []struct {
-		ResourceType         string
-		DevicePublicType     *string
-		DevicePublicNamePre  *string
-		PodConfigurationName *string
-	}
-	if err := json.Unmarshal([]byte(raw), &entries); err != nil || len(entries) != 1 {
-		return nil, fmt.Errorf("ASCEND_DEVICE_NAME_CUSTOMIZATION requires one Ascend910 entry")
-	}
-	e := entries[0]
-	resource := ptr.Deref(e.DevicePublicType, a3)
-	prefix := ptr.Deref(e.DevicePublicNamePre, defaultDevices[a3].prefix)
-	annotation := ptr.Deref(e.PodConfigurationName, defaultDevices[a3].annotation)
-	if e.ResourceType != "Ascend910" || resource == a5 || !strings.Contains(resource, "/") ||
-		len(validation.IsQualifiedName(resource)) != 0 || !regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9-]{1,15}$`).MatchString(prefix) ||
-		len(validation.IsQualifiedName(annotation)) != 0 || annotation == realKey ||
-		annotation == kubeKey || annotation == defaultDevices[a5].annotation {
-		return nil, fmt.Errorf("invalid Ascend910 device name customization")
-	}
-	devices := maps.Clone(defaultDevices)
-	devices[v1.ResourceName(resource)] = deviceNames{prefix, annotation}
-	return devices, nil
 }
 
 type allocation struct {
@@ -82,7 +48,7 @@ func (p *Provider) assigned(pod *v1.Pod) (allocation, error) {
 		return allocation{}, invalid
 	}
 	name, count := p.deviceResource(pod.Spec.Containers[0])
-	names := p.devices()[name]
+	names := standardDevices[name]
 	var config struct {
 		Pod     string `json:"pod_name"`
 		UID     string `json:"server_id"`

@@ -89,24 +89,23 @@ func (*Provider) CanReplace(pod *v1.Pod) bool {
 	return rank != "" && rank != "0" && rank == pod.Annotations[hcclrank.HCCLRankKey]
 }
 
-func (p *Provider) devices() map[v1.ResourceName]deviceNames {
-	if p.Source == nil {
-		return defaultDevices
-	}
-	return p.Source.devices
-}
-
+// deviceResource resolves only the Kubernetes limit. All downstream checks
+// use the canonical resource, including when matching ClusterD reports.
 func (p *Provider) deviceResource(c v1.Container) (v1.ResourceName, int64) {
 	var name v1.ResourceName
 	var count int64
-	for k := range p.devices() {
-		if q, ok := c.Resources.Limits[k]; ok {
-			n, exact := q.AsInt64()
-			if !exact || n < 1 || name != "" {
-				return "", 0
-			}
-			name, count = k, n
+	for resource, q := range c.Resources.Limits {
+		if p.Source != nil && p.Source.a3Alias != "" && resource == p.Source.a3Alias {
+			resource = a3
 		}
+		if _, ok := standardDevices[resource]; !ok {
+			continue
+		}
+		n, exact := q.AsInt64()
+		if !exact || n < 1 || name != "" {
+			return "", 0
+		}
+		name, count = resource, n
 	}
 	return name, count
 }
@@ -136,7 +135,7 @@ func checkPlugins(job *batch.Job, local bool) error {
 			return fmt.Errorf("invalid spec.plugins.%s arguments", name)
 		}
 		if name == "svc" && local && !publish {
-			return fmt.Errorf("Pod recovery requires svc --publish-not-ready-addresses=true")
+			return fmt.Errorf("local recovery requires svc --publish-not-ready-addresses=true")
 		}
 		if name == "hcclrank" && (worker != "worker" || master == worker) {
 			return fmt.Errorf("invalid hcclrank worker mapping")
@@ -155,14 +154,14 @@ func (p *Provider) Validate(job *batch.Job, plan recovery.Plan) error {
 	}
 	t := &job.Spec.Tasks[0]
 	spec := &t.Template.Spec
-	if t.Name != "worker" || len(spec.Containers) != 1 || spec.RestartPolicy != v1.RestartPolicyNever || spec.NodeName != "" || t.PartitionPolicy != nil || t.DependsOn != nil {
-		return fmt.Errorf("%s requires a fixed worker task with one container, restartPolicy Never and no prebinding or partition", Name)
+	if t.Name != "worker" || len(spec.Containers) != 1 || spec.RestartPolicy != v1.RestartPolicyNever || spec.NodeName != "" || t.DependsOn != nil {
+		return fmt.Errorf("%s requires a fixed worker task with one container, restartPolicy Never and no prebinding or dependencies", Name)
 	}
 	if n, _ := p.deviceResource(spec.Containers[0]); n == "" {
 		return fmt.Errorf("%s requires one supported whole-device resource", Name)
 	}
 	reserved := []string{realKey, kubeKey, hcclrank.HCCLRankKey}
-	for _, names := range p.devices() {
+	for _, names := range standardDevices {
 		reserved = append(reserved, names.annotation)
 	}
 	for _, k := range reserved {
@@ -188,13 +187,13 @@ func (p *Provider) Validate(job *batch.Job, plan recovery.Plan) error {
 		return nil
 	}
 	if t.Replicas < 2 || job.Spec.MinAvailable != t.Replicas || t.MinAvailable == nil || *t.MinAvailable != t.Replicas {
-		return fmt.Errorf("Pod recovery requires at least two workers and full job/task minAvailable")
+		return fmt.Errorf("local recovery requires at least two workers and full job/task minAvailable")
 	}
 	if !hasResetMount(job, spec) {
-		return fmt.Errorf("Pod recovery requires the job's own read-only TaskD reset directory at /user/restore/reset/config")
+		return fmt.Errorf("local recovery requires the job's own read-only TaskD reset directory at /user/restore/reset/config")
 	}
 	if !spreadByHost(job, t) {
-		return fmt.Errorf("Pod recovery requires worker podAntiAffinity by hostname")
+		return fmt.Errorf("local recovery requires worker podAntiAffinity by hostname")
 	}
 	return nil
 }

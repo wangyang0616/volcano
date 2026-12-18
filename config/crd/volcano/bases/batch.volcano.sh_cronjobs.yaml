@@ -157,6 +157,7 @@ spec:
                                       scope:
                                         enum:
                                         - Pod
+                                        - Partition
                                         - Job
                                         type: string
                                       timeoutSeconds:
@@ -307,6 +308,7 @@ spec:
                                             scope:
                                               enum:
                                               - Pod
+                                              - Partition
                                               - Job
                                               type: string
                                             timeoutSeconds:

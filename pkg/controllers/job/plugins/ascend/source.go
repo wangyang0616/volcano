@@ -33,6 +33,7 @@ import (
 	coreinformers "k8s.io/client-go/informers/core/v1"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/cache"
+	"k8s.io/kubernetes/pkg/apis/core/v1/helper"
 )
 
 const (
@@ -78,7 +79,7 @@ type nodeView struct {
 type Source struct {
 	informer     cache.SharedIndexInformer
 	registration cache.ResourceEventHandlerRegistration
-	devices      map[v1.ResourceName]deviceNames
+	a3Alias      v1.ResourceName
 	mu           sync.RWMutex
 	shards       map[string]map[string]report
 	owners       map[string]types.UID
@@ -87,12 +88,13 @@ type Source struct {
 }
 
 func NewSource(client kubernetes.Interface, wake func(string)) (*Source, error) {
-	devices, err := deviceMapping(os.Getenv("ASCEND_DEVICE_NAME_CUSTOMIZATION"))
-	if err != nil {
-		return nil, err
+	alias := v1.ResourceName(os.Getenv("ASCEND_910_RESOURCE_NAME"))
+	if alias != "" && (alias == a5 || !helper.IsExtendedResourceName(alias)) {
+		return nil, fmt.Errorf("ASCEND_910_RESOURCE_NAME must be an extended resource name other than %s, got %q", a5, alias)
 	}
-	s := &Source{devices: devices, owners: map[string]types.UID{}, shards: map[string]map[string]report{}, nodes: map[string]*nodeView{}, wake: wake}
+	s := &Source{a3Alias: alias, owners: map[string]types.UID{}, shards: map[string]map[string]report{}, nodes: map[string]*nodeView{}, wake: wake}
 	s.informer = coreinformers.NewFilteredConfigMapInformer(client, "mindx-dl", 0, cache.Indexers{}, func(o *metav1.ListOptions) { o.LabelSelector = "mx-consumer-volcano=true" })
+	var err error
 	s.registration, err = s.informer.AddEventHandler(cache.ResourceEventHandlerDetailedFuncs{
 		AddFunc:    func(obj any, initial bool) { s.update(obj.(*v1.ConfigMap), initial, false) },
 		UpdateFunc: func(_, obj any) { s.update(obj.(*v1.ConfigMap), false, false) },
@@ -189,7 +191,7 @@ func (s *Source) update(cm *v1.ConfigMap, baseline, deleted bool) {
 			sample = r
 		}
 		if !conflict && sample.UpdateTime > 0 {
-			view.observe(sample, s.devices)
+			view.observe(sample)
 		}
 	}
 	s.mu.Unlock()
@@ -205,13 +207,13 @@ func (s *Source) update(cm *v1.ConfigMap, baseline, deleted bool) {
 
 func containsDevice(raw, device string) bool { return slices.Contains(strings.Split(raw, ","), device) }
 
-func (v *nodeView) observe(r report, devices map[v1.ResourceName]deviceNames) {
+func (v *nodeView) observe(r report) {
 	if r.UpdateTime < v.last.UpdateTime || r.UpdateTime == v.last.UpdateTime && !equality.Semantic.DeepEqual(v.last, r) {
 		return
 	}
 	v.active = map[faultKey]time.Time{}
 	v.valid = make(map[v1.ResourceName]bool)
-	for resource := range devices {
+	for resource := range standardDevices {
 		name := string(resource)
 		unhealthy, ok := r.DeviceList[name+"-Unhealthy"]
 		var faults []cardFault

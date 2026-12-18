@@ -11,9 +11,9 @@
 | Kind | 上述控制面、真实 kubelet、设备插件注册与 Allocate、CPU 容器进程退出 | 模拟 NPU，测试组装分配注解和 ClusterD 分片。无 TaskD、HCCL 和真实训练 |
 | A3 / A5 联调 | 原版四组件、真实 NPU、现有训练镜像和检查点 | 每个型号和版本组合分别验证，不能由另一型号推断 |
 
-**无卡验证记录**　2026-12-18 在 macOS arm64、Go 1.26.3 上验证，独立控制面与 Kubernetes 1.36.1 Kind 各通过 12/12 个场景。Kind 在隔离的 Colima 实例中运行，使用当前源码构建的控制器、调度器、Webhook 和模拟设备插件。自定义设备名称另用合成分片和 Pod 注解验证。真机列仍未验收。以下命令在仓库根目录用 Bash 运行。
+**无卡验证记录**　2026-12-18 在 macOS arm64、Go 1.26.3 上，独立控制面通过 18/18 个场景，包含使用标准分配注解和故障分片的 A3 资源别名专测。此前的分区版本在 Kubernetes 1.36.1 Kind 通过 17/17 个共用场景，使用隔离的 Colima 实例和本地构建镜像，串行运行耗时 477 秒。Kind 不覆盖资源别名，整套测试的总时限已从 8 分钟调整为 12 分钟，各场景的断言时限和恢复策略超时不变。真机列仍未验收。以下命令在仓库根目录用 Bash 运行。
 
-**示例验证记录**　使用固定版本的外部清单渲染了 Device Plugin 和 ClusterD，在允许特权工作负载的临时 API Server 中通过服务端 dry-run。单写保护允许控制器创建和删除，拒绝两个厂商组件修改及删除受保护的 CM。两种资源名各验证默认作业、退出演练、单独设备信号的 Job 和 Pod 四种输入。共 8 份作业通过真实准入和控制器模板校验，24 个生成的 Pod 通过服务端 dry-run。此项检查未启动厂商镜像或训练进程。
+**示例验证记录**　使用固定版本的外部清单渲染了 Device Plugin 和 ClusterD，在允许特权工作负载的临时 API Server 中通过服务端 dry-run。单写保护允许控制器创建和删除，拒绝两个厂商组件修改及删除受保护的 CM。A3、A5 各验证默认作业、退出演练、单独设备信号的 Job 与 Pod 策略，以及 8 副本分区策略。10 份作业通过准入和控制器模板校验，生成的 40 个 Pod 通过服务端 dry-run。两份分区示例均按每 2 个副本一组生成了 4 个分区的标签。此项检查未启动厂商镜像或训练进程。
 
 ## 1. CPU 环境
 
@@ -38,10 +38,12 @@ go test -count=1 -race ./pkg/controllers/apis ./pkg/controllers/cache \
 go test -count=1 -v ./pkg/controllers/job \
   -run '^TestRecovery(LostCommitResponse|ConcurrentFailure|OldDeletesAndCommands|PeerProvider|LossDuringReplacement|CompletionTimeout|OrdinaryRestartReset|AttributionPendingPreservesPolicy|ClusterDWorker|CustomResourceTemplate)$'
 go test -count=1 -v ./pkg/controllers/job/plugins/ascend \
-  -run '^TestRecovery(DeviceAttribution|FaultBaselineAndConflicts|ResetProtocol|UncertainFaultEvidence|RestartWithCurrentFault|DeviceNameDefaults|CustomDeviceNames)$'
+  -run '^TestRecovery(DeviceAttribution|FaultBaselineAndConflicts|ResetProtocol|UncertainFaultEvidence|RestartWithCurrentFault|ResourceAliasValidation|ResourceAlias)$'
 ```
 
-第一组覆盖保留 Pod 和 PodGroup 丢失、超时授权、响应丢失、普通重启归零、连续故障和第二厂商。第二组覆盖 A3/A5 分配、A3 自定义名称、重启重列、一小时静默、畸形分片、reset 原始字节和通知重放。旧的 Python 模型可作为补充，不能单独用于验收当前控制器。
+另可运行 `go test -count=1 -v ./pkg/controllers/job ./pkg/controllers/job/recovery -run '^TestRecoveryPartition'`，检查 8 副本多分区、角色限制、身份冲突、重放及模拟厂商行为。
+
+第一组覆盖保留 Pod 和 PodGroup 丢失、超时授权、响应丢失、普通重启归零、连续故障和第二厂商。第二组覆盖 A3/A5 分配、A3 资源别名与标准故障键匹配、别名故障键拒绝、重启重列、一小时静默、畸形分片、reset 原始字节和通知重放。旧的 Python 模型可作为补充，不能单独用于验收当前控制器。
 
 ### 1.2 独立控制面联测
 
@@ -59,7 +61,7 @@ make test-recovery-integration 2>&1 | tee "$RESULTS/control-plane.log"
 grep -c -- '--- PASS: TestRecoveryControlPlane/' "$RESULTS/control-plane.log"
 ```
 
-结果应为 12，并以 `PASS` 和包级 `ok` 结束。下面单独重跑混合事件与双故障，使用相同用例代码开启竞态检测。若只想运行子集，必须保留测试名后的 `/`。
+结果应为 18，包含独立控制面专测的 `a3-alias`，并以 `PASS` 和包级 `ok` 结束。下面单独重跑混合事件与双故障，使用相同用例代码开启竞态检测。若只想运行子集，必须保留测试名后的 `/`。
 
 ```bash
 go test -race -tags=recovery_integration -timeout=5m -count=1 -v \
@@ -89,7 +91,7 @@ grep -c -- '--- PASS: TestRecoveryKind/' "$RESULTS/kind.log"
 make e2e-test-recovery FORCE_REBUILD=false TAG=vc-recovery-test
 ```
 
-### 1.4 两级联测的 12 个场景
+### 1.4 两级联测的 17 个共用场景及资源别名专测
 
 [共享测试实现](../../pkg/controllers/job/recovery_integration_test.go)先验证 Webhook 默认化和非法策略拒绝，再从真实调度绑定开始观察。以下均以新建作业为起点。`R` 表示 `status.retryCount`，`V` 表示 `status.version`，`T` 表示 reset 中的 `RetryTime`。
 
@@ -108,14 +110,26 @@ make e2e-test-recovery FORCE_REBUILD=false TAG=vc-recovery-test
 | `group-card` | 设备告警，直接 Job | 整组和 PodGroup 更换，R=1、V=1，无 reset |
 | `double` | 一份分片同时命中 1、2 号，只有一个空位 | 先检查两个旧 UID 已替换、仍有未绑定副本、T=0。只恢复一台设备容量，保留原分片，最终 R=1、V=0、T=1 |
 
-局部成功必须保留健康 Pod UID、容器 ID、重启次数和 PodGroup UID。硬件场景完成后重放同一分片，确认未立即开启新动作。短时重放通过不代表长时间故障风暴已验证。
+分区用例使用同一集群的 4 个 worker，每区 2 个，对应 `{0,1}` 和 `{2,3}`。
+
+| 子用例 | 输入 | 必须观察到 |
+| --- | --- | --- |
+| `partition-local` | 3 号容器退出 | 2、3 换 UID，0、1 保留，分区编号不变，R=1、V=0、T=1 |
+| `partition-card` | 3 号设备故障，暂时没有备用位置 | 目标包含健康的 2 号，补位未齐时 T=0。恢复容量并重放旧分片后 R=1、V=0、T=1 |
+| `partition-fallback` | 1 号退出，同区 0 号仍健康 | 确认 Manager 不能替换，直接整组重建，R=1、V=1、T=0 |
+| `partition-failure` | 局部替代容器启动失败 | 按 Failure 转 Job，R=2、V=1、T=0 |
+| `partition-timeout` | 替代容器延迟启动，首步时限 4 秒 | 按 Timeout 转 Job，R=2、V=1、T=0 |
+
+**独立控制面专测 `a3-alias`。** 节点和作业使用 `lab.example/test-npu`，分配注解和 ClusterD 仍使用 Ascend910 协议。降低故障节点上别名资源的可分配量，确认只替换 1 号成员、保留原 PodGroup、替代 Pod 仍申请别名并调度到其他节点。Kind 的模拟设备插件仅注册两种默认资源，不执行这个场景。
+
+局部成功必须保留目标外的 Pod UID、容器 ID、重启次数和原 PodGroup UID。硬件场景完成后重放同一分片，确认未立即开启新动作。短时重放通过不代表长时间故障风暴已验证。
 
 ![双故障容量不足时的三种处理结果](../design/images/job-recovery/05-capacity-fallback.svg)
 
 **常见问题**
 
 - `operation not permitted` 或 `bind` 失败时检查回环监听权限。`fork/exec` 报错时检查 envtest 文件是否可执行且架构正确。
-- Kind 卡在镜像导入时核对 Docker context、架构和本地标签。部分 Kind 客户端不能识别 containerd 配置版本 4，脚本自动切换到 `ctr images import`。以最终导入和 12 项测试结果判断。
+- Kind 卡在镜像导入时核对 Docker context、架构和本地标签。部分 Kind 客户端不能识别 containerd 配置版本 4，脚本自动切换到 `ctr images import`。以最终导入和 17 项测试结果判断。
 - 队列未 Open、设备未注册或 JobRecovery 未生效时先解决环境问题。脚本运行期间可在另一终端用 `kind get clusters` 确认本次唯一集群名，再用 `kind get kubeconfig --name "$CLUSTER_NAME" > "$RESULTS/debug.config"` 临时取证。先设置 `umask 077`，明确传 `--kubeconfig`，结束后清除凭据，不归档证书。
 - 设备降为 7 而旧 Pod 仍占 8 时，调度器可能短暂记录负空闲量。切换 PodGroup 时曾观察到 subJob 克隆日志。核对最终绑定、成员身份、剩余资源和重试，持续错误须保留日志并判为待排查。
 
@@ -148,7 +162,7 @@ kubectl -n mindx-dl get cm -l mx-consumer-volcano=true -o json |
 kubectl create --dry-run=client -f "$WORK/demo.yaml" -o json > "$WORK/base.json"
 ```
 
-保存每个用例的起止时间、作业状态和对象身份。下面的函数在当前 Bash 会话中定义一次，参数取不同的用例名和时间点。专用命名空间只有此测试作业。空的 reset 列表在纯 Job 策略下符合预期。采用[自定义 A3 名称](../user-guide/how_to_use_job_recovery_zh.md#34-可选的-a3-设备改名)时，先将 `POD_CONFIGURATION_NAME` 设为部署所用的配置注解键，例如 `export POD_CONFIGURATION_NAME=lab.example/device-map`。
+保存每个用例的起止时间、作业状态和对象身份。下面的函数在当前 Bash 会话中定义一次，参数取不同的用例名和时间点。专用命名空间只有此测试作业。空的 reset 列表在纯 Job 策略下符合预期。使用 [A3 资源别名](../user-guide/how_to_use_job_recovery_zh.md#34-可选的-a3-资源别名)时，节点容量与 Pod 申请按 `NPU_RESOURCE` 检查，分配注解、卡名和故障键仍按 Ascend910 检查。
 
 ```bash
 capture_recovery_snapshot() {
@@ -158,11 +172,11 @@ capture_recovery_snapshot() {
   kubectl -n train get jobs.batch.volcano.sh demo -o json |
     jq '{uid:.metadata.uid,rv:.metadata.resourceVersion,status}' > "$out/job.json"
   kubectl -n train get pods -l volcano.sh/job-name=demo -o json |
-    jq --arg config "${POD_CONFIGURATION_NAME:-}" '[.items[] | {name:.metadata.name,uid:.metadata.uid,node:.spec.nodeName,
+    jq '[.items[] | {name:.metadata.name,uid:.metadata.uid,node:.spec.nodeName,
       phase:.status.phase,host:.status.hostIP,start:.status.startTime,
       containers:[.status.containerStatuses[]? | {name,containerID,restartCount}],
-      allocation:(.metadata.annotations | with_entries(select(.key == $config or
-        (.key | test("^(huawei[.]com/|ascend[.]kubectl[.]kubernetes[.]io/|hccl/)")))))}] | sort_by(.name)' \
+      allocation:(.metadata.annotations | with_entries(select(.key |
+        test("^(huawei[.]com/|ascend[.]kubectl[.]kubernetes[.]io/|hccl/)"))))}] | sort_by(.name)' \
     > "$out/pods.json"
   kubectl -n train get podgroups.scheduling.volcano.sh -o json |
     jq '[.items[] | {name:.metadata.name,uid:.metadata.uid,owner:.metadata.ownerReferences}]' \
@@ -250,10 +264,14 @@ test -n "$TARGET_NODE"
 jq '.[] | select(.name=="demo-worker-1")' "$RESULTS/$CASE-before/pods.json"
 inspect_recovery_report() {
   local nodekey="mindx-dl-deviceinfo-$TARGET_NODE"
+  local report_resource=huawei.com/Ascend910
+  if [[ "$NPU_RESOURCE" == huawei.com/npu ]]; then
+    report_resource=huawei.com/npu
+  fi
   kubectl -n kube-system get cm "$nodekey" -o json |
     jq '.data.DeviceInfoCfg | fromjson | .DeviceInfo'
   kubectl -n mindx-dl get cm -l mx-consumer-volcano=true -o json |
-    jq --arg key "$nodekey" --arg r "$NPU_RESOURCE" '
+    jq --arg key "$nodekey" --arg r "$report_resource" '
       .items[] | .metadata.name as $s | select($s|test("^cluster-info-device-[0-9]+$"))
       | .data[$s] | fromjson | .[$key] | select(.!=null)
       | {shard:$s,CmName,UpdateTime,unhealthy:.DeviceList[$r+"-Unhealthy"],
@@ -261,6 +279,8 @@ inspect_recovery_report() {
 }
 inspect_recovery_report | tee "$RESULTS/$CASE-healthy.jsonstream"
 ```
+
+若节点 CM 只发布 `lab.example/test-npu-Fault` 等别名键，或 ClusterD 中缺少标准键，先核对 Device Plugin 与 ClusterD 的接口。即使标准键存在，也要确认真实故障能从节点记录传到汇总。不能用 `PodFailed` 成功代替硬件故障验收。
 
 **由实验室管理员执行已批准的单卡故障演练。** 把目标节点、物理卡号、Pod UID 和窗口交给拥有对应 SKU 诊断工具的管理员。选择能经过原版 Device Plugin、ClusterD 且可逆的厂商演练方式，记录工具版本、事件编号、故障码、原始时间和恢复动作。无受支持的注入工具时，在隔离测试负载中捕获真实故障，或将该项标为未执行。禁止伪造分片、修改选卡注解、直接写 reset、复位共享节点或用杀进程代替硬件验收。
 

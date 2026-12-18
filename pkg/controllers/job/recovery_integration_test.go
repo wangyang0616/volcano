@@ -63,9 +63,12 @@ import (
 	"volcano.sh/volcano/pkg/webhooks/router"
 )
 
+const a3ResourceAlias = "lab.example/test-npu"
+
 // Use a private API server, real Job webhooks, controller informers and
 // scheduler. Only kubelet and vendor reports are simulated by this test.
 func TestRecoveryControlPlane(t *testing.T) {
+	t.Setenv("ASCEND_910_RESOURCE_NAME", a3ResourceAlias)
 	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultFeatureGate, features.JobRecovery, true)
 	ctx, cancel := context.WithCancel(context.Background())
 	cluster := envtest.Environment{UseExistingCluster: ptr.To(false), CRDDirectoryPaths: []string{"../../../config/crd/volcano/bases"}, ErrorIfCRDPathMissing: true}
@@ -90,6 +93,7 @@ func TestRecoveryControlPlane(t *testing.T) {
 		n, err := kube.CoreV1().Nodes().Create(ctx, &v1.Node{ObjectMeta: metav1.ObjectMeta{Name: name, Labels: map[string]string{v1.LabelHostname: name}}}, metav1.CreateOptions{})
 		require.NoError(t, err)
 		cap := v1.ResourceList{v1.ResourceCPU: resource.MustParse("8"), v1.ResourceMemory: resource.MustParse("16Gi"), v1.ResourcePods: resource.MustParse("100"), "huawei.com/Ascend910": resource.MustParse("8"), "huawei.com/npu": resource.MustParse("8")}
+		cap[a3ResourceAlias] = resource.MustParse("8")
 		n.Status = v1.NodeStatus{Conditions: []v1.NodeCondition{{Type: v1.NodeReady, Status: v1.ConditionTrue}}, Capacity: cap, Allocatable: cap, Addresses: []v1.NodeAddress{{Type: v1.NodeInternalIP, Address: fmt.Sprintf("10.2.0.%d", i)}}}
 		n, err = kube.CoreV1().Nodes().UpdateStatus(ctx, n, metav1.UpdateOptions{})
 		require.NoError(t, err)
@@ -171,12 +175,26 @@ func runRecoveryScenarios(t *testing.T, ctx context.Context, kube kubernetes.Int
 	invalid.Spec.Policies[0].Recovery = nil
 	_, err = jobs.Create(ctx, invalid, metav1.CreateOptions{DryRun: []string{metav1.DryRunAll}})
 	require.ErrorContains(t, err, "Recover")
-	for _, scenario := range []string{"local", "group", "fallback", "ordinary", "plugin-only", "failure", "timeout", "a3", "a5", "mixed", "group-card", "double"} {
+	scenarios := []string{
+		"local", "group", "fallback", "ordinary", "plugin-only", "failure", "timeout", "a3", "a5", "mixed", "group-card", "double",
+		"partition-local", "partition-card", "partition-fallback", "partition-failure", "partition-timeout",
+	}
+	if !kind { // The Kind device plugin advertises only the two standard names.
+		scenarios = append(scenarios, "a3-alias")
+	}
+	for _, scenario := range scenarios {
 		t.Run(scenario, func(t *testing.T) {
 			// Each case uses its own namespace and Job-specific reset path.
 			job := sample.DeepCopy()
+			mode, partition := strings.CutPrefix(scenario, "partition-")
+			if partition {
+				task := &job.Spec.Tasks[0]
+				job.Spec.MinAvailable, task.Replicas, task.MinAvailable = 4, 4, ptr.To(int32(4))
+				task.PartitionPolicy = &batch.PartitionPolicySpec{TotalPartitions: 2, PartitionSize: 2, MinPartitions: 2}
+				job.Spec.Policies[0].Recovery.Steps[0].Scope = batch.RecoveryScopePartition
+			}
 			if kind {
-				configureCPUTrainer(job, scenario)
+				configureCPUTrainer(job, mode)
 			}
 			job.Namespace = scenario
 			_, err := kube.CoreV1().Namespaces().Create(ctx, &v1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: scenario}}, metav1.CreateOptions{})
@@ -189,8 +207,12 @@ func runRecoveryScenarios(t *testing.T, ctx context.Context, kube kubernetes.Int
 			if groupOnly {
 				policy.Recovery.Steps = policy.Recovery.Steps[1:]
 			}
-			hardware := scenario == "a3" || scenario == "a5" || scenario == "mixed" || scenario == "group-card" || scenario == "double"
-			local := scenario == "local" || hardware && !groupOnly
+			hardware := scenario == "a3" || scenario == "a5" || scenario == "mixed" || scenario == "group-card" || scenario == "double" || scenario == "partition-card"
+			if scenario == "a3-alias" {
+				hardware = true
+				job.Spec.Tasks[0].Template.Spec.Containers[0].Resources.Limits = v1.ResourceList{a3ResourceAlias: resource.MustParse("8")}
+			}
+			local := mode == "local" || hardware && !groupOnly
 			if hardware {
 				policy.Event = bus.PodFaultDetectedEvent
 			}
@@ -199,7 +221,7 @@ func runRecoveryScenarios(t *testing.T, ctx context.Context, kube kubernetes.Int
 				job.Spec.Plugins["hcclrank"] = []string{"--worker=worker"}
 				job.Spec.Tasks[0].Template.Spec.Containers[0].Resources.Limits = v1.ResourceList{"huawei.com/npu": resource.MustParse("8")}
 			}
-			if scenario == "timeout" {
+			if mode == "timeout" {
 				policy.Recovery.Steps[0].TimeoutSeconds = ptr.To(int32(4))
 			}
 			if scenario == "ordinary" || scenario == "mixed" {
@@ -247,7 +269,7 @@ func runRecoveryScenarios(t *testing.T, ctx context.Context, kube kubernetes.Int
 								continue
 							}
 						} else if p.Status.Phase != v1.PodRunning {
-							if scenario == "timeout" && p.Annotations[batch.JobRetryCountKey] == "1" {
+							if mode == "timeout" && p.Annotations[batch.JobRetryCountKey] == "1" {
 								continue
 							}
 							if hardware {
@@ -260,7 +282,7 @@ func runRecoveryScenarios(t *testing.T, ctx context.Context, kube kubernetes.Int
 							p.Status.Phase = v1.PodRunning
 							p.Status.StartTime = ptr.To(metav1.Now())
 							p.Status.ContainerStatuses = []v1.ContainerStatus{{Name: "trainer", Image: "example.invalid/trainer:taskd", ImageID: "test", ContainerID: "test://" + string(p.UID), Ready: true, State: v1.ContainerState{Running: &v1.ContainerStateRunning{StartedAt: metav1.Now()}}}}
-							if scenario == "failure" && p.Annotations[batch.JobRetryCountKey] == "1" {
+							if mode == "failure" && p.Annotations[batch.JobRetryCountKey] == "1" {
 								setTestFailure(p)
 							}
 							if p, err = pods.UpdateStatus(ctx, p, metav1.UpdateOptions{}); err != nil {
@@ -270,7 +292,7 @@ func runRecoveryScenarios(t *testing.T, ctx context.Context, kube kubernetes.Int
 						current[p.Name] = p
 					}
 					cur, err := jobs.Get(ctx, job.Name, metav1.GetOptions{})
-					if err != nil || len(current) != 3 || cur.Status.Recovery != nil || cur.Status.RetryCount != retry || cur.Status.State.Phase != batch.Running {
+					if err != nil || len(current) != int(job.Spec.Tasks[0].Replicas) || cur.Status.Recovery != nil || cur.Status.RetryCount != retry || cur.Status.State.Phase != batch.Running {
 						return false
 					}
 					found = current
@@ -283,6 +305,9 @@ func runRecoveryScenarios(t *testing.T, ctx context.Context, kube kubernetes.Int
 			target := "demo-worker-1"
 			if scenario == "fallback" {
 				target = "demo-worker-0"
+			} else if partition && mode != "fallback" {
+				// Worker 1 shares its partition with the healthy Manager.
+				target = "demo-worker-3"
 			}
 			bad := original[target]
 			faulted := []*v1.Pod{bad}
@@ -326,16 +351,19 @@ func runRecoveryScenarios(t *testing.T, ctx context.Context, kube kubernetes.Int
 					require.Zero(t, waiting.Status.RetryCount)
 				}
 				shard = reportCardFault(t, ctx, kube, faulted, scenario, occurrence)
-				if scenario == "double" {
-					// Two targets, one spare node. Neither a partial binding nor
-					// a stale summary authorizes notifying or restarting the group.
+				if scenario == "double" || partition {
+					// Leave one replacement pending until capacity is restored.
+					expected := faulted
+					if partition {
+						expected = []*v1.Pod{original["demo-worker-2"], bad}
+					}
 					require.Eventually(t, func() bool {
 						cur, e := jobs.Get(ctx, job.Name, metav1.GetOptions{})
-						if e != nil || cur.Status.Recovery == nil || len(cur.Status.Recovery.Targets) != 2 || cur.Status.RetryCount != 1 {
+						if e != nil || cur.Status.Recovery == nil || cur.Status.Recovery.Scope != policy.Recovery.Steps[0].Scope || len(cur.Status.Recovery.Targets) != 2 || cur.Status.RetryCount != 1 {
 							return false
 						}
 						pending := false
-						for i, old := range faulted {
+						for i, old := range expected {
 							p, err := pods.Get(ctx, old.Name, metav1.GetOptions{})
 							if err != nil || p.UID == old.UID || cur.Status.Recovery.Targets[i].UID != old.UID {
 								return false
@@ -347,16 +375,18 @@ func runRecoveryScenarios(t *testing.T, ctx context.Context, kube kubernetes.Int
 					cm, err := kube.CoreV1().ConfigMaps(scenario).Get(ctx, "reset-config-demo", metav1.GetOptions{})
 					require.NoError(t, err)
 					require.Contains(t, cm.Data["reset.json"], `"RetryTime":0`)
-					setCardHealth(t, ctx, kube, faulted[1], scenario, kind, true)
+					setCardHealth(t, ctx, kube, faulted[len(faulted)-1], scenario, kind, true)
 				}
 			}
 			retry := int32(1)
-			if scenario == "failure" || scenario == "timeout" {
+			if mode == "failure" || mode == "timeout" {
 				retry = 2
 			}
 			next := waitFor(retry)
 			if hardware {
-				require.NotEqual(t, bad.Spec.NodeName, next[target].Spec.NodeName)
+				if !partition {
+					require.NotEqual(t, bad.Spec.NodeName, next[target].Spec.NodeName)
+				}
 				// Replay the unchanged fault after replacement. No clear is sent.
 				shard.Annotations = map[string]string{"test-replay": "true"}
 				_, err = kube.CoreV1().ConfigMaps("mindx-dl").Update(ctx, shard, metav1.UpdateOptions{})
@@ -370,7 +400,14 @@ func runRecoveryScenarios(t *testing.T, ctx context.Context, kube kubernetes.Int
 			require.NoError(t, err)
 			require.Equal(t, job.UID, cur.UID)
 			for name, p := range original {
-				if local && name != target && !(scenario == "double" && name == "demo-worker-2") {
+				if scenario == "a3-alias" {
+					require.Contains(t, next[name].Spec.Containers[0].Resources.Limits, v1.ResourceName(a3ResourceAlias))
+				}
+				if partition {
+					require.NotEmpty(t, p.Labels[batch.TaskPartitionID])
+					require.Equal(t, p.Labels[batch.TaskPartitionID], next[name].Labels[batch.TaskPartitionID])
+				}
+				if local && name != target && !((scenario == "double" || partition) && name == "demo-worker-2") {
 					require.Equal(t, p.UID, next[name].UID)
 					require.Equal(t, p.Status.ContainerStatuses[0].ContainerID, next[name].Status.ContainerStatuses[0].ContainerID)
 					require.Equal(t, p.Status.ContainerStatuses[0].RestartCount, next[name].Status.ContainerStatuses[0].RestartCount)
@@ -491,7 +528,11 @@ func setCardHealth(t *testing.T, ctx context.Context, kube kubernetes.Interface,
 	if healthy {
 		count = "8"
 	}
-	node.Status.Allocatable[v1.ResourceName("huawei.com/"+prefix)] = resource.MustParse(count)
+	name := v1.ResourceName("huawei.com/" + prefix)
+	if scenario == "a3-alias" {
+		name = a3ResourceAlias
+	}
+	node.Status.Allocatable[name] = resource.MustParse(count)
 	_, err = kube.CoreV1().Nodes().UpdateStatus(ctx, node, metav1.UpdateOptions{})
 	require.NoError(t, err)
 }

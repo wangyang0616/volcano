@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1160" viewBox="0 0 1600 1160" role="img" aria-labelledby="title desc" font-family="Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, WenQuanYi Micro Hei, sans-serif">
-  <title id="title">Volcano 作业级与 Pod 级故障快恢整体架构</title>
-  <desc id="desc">对照 MindCluster v26.2.1 断点续训整体架构的八个编号。1 昇腾设备插件和 5 ClusterD 提供设备故障，2 NodeD 不部署。3 社区调度器和 VCJob 控制器接管专用调度、重调度与通知，4 作业插件接管 Ascend Operator 的部分身份和组网职责。局部补位后由设备插件同步 reset 文件，6 TaskD 管理训练进程。7 本例使用 MindIO ACP，8 复用原有训练代码和检查点存储。</desc>
+  <title id="title">Volcano 的 Pod、Partition 与 Job 级故障快恢整体架构</title>
+  <desc id="desc">对照 MindCluster v26.2.1 断点续训整体架构的八个编号。1 昇腾设备插件和 5 ClusterD 提供设备故障，2 不引入 NodeD。3 社区调度器和 VCJob 控制器接管专用调度、重调度与通知，4 作业插件接管 Ascend Operator 的部分身份和组网职责。按 Pod 或 Partition 完成局部补位后由设备插件同步 reset 文件，6 TaskD 管理训练进程。7 本例使用 MindIO ACP，8 复用原有训练代码和检查点存储。</desc>
   <defs>
     <marker id="gray-end" markerWidth="13" markerHeight="12" refX="12" refY="6" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 L13 6 L0 12Z" fill="#626B78"/></marker>
     <marker id="gray-start" markerWidth="13" markerHeight="12" refX="1" refY="6" markerUnits="userSpaceOnUse" orient="auto"><path d="M13 0 L0 6 L13 12Z" fill="#626B78"/></marker>
@@ -20,11 +20,11 @@
     <rect x="38" y="182" width="35" height="29" rx="3" fill="#FFFFFF" stroke="#525E70" stroke-width="1.55"/>
     <text x="87" y="204" font-size="21" font-weight="400" text-anchor="start" fill="#171D28">训练环境与硬件</text>
     <rect x="348" y="182" width="35" height="29" rx="3" fill="#FFFFFF" stroke="#626B78" stroke-width="1.55" stroke-dasharray="6 4"/>
-    <text x="397" y="204" font-size="21" font-weight="400" text-anchor="start" fill="#171D28">未引入</text>
+    <text x="397" y="204" font-size="21" font-weight="400" text-anchor="start" fill="#171D28">不引入</text>
     <path d="M38 246 H104" fill="none" stroke="#626B78" stroke-width="2" stroke-linejoin="round" marker-end="url(#gray-end)"/>
     <text x="119" y="253" font-size="20" font-weight="400" text-anchor="start" fill="#394452">控制与上报</text>
     <path d="M348 246 H414" fill="none" stroke="#626B78" stroke-width="2" stroke-linejoin="round" stroke-dasharray="8 5" marker-end="url(#gray-end)"/>
-    <text x="429" y="253" font-size="20" font-weight="400" text-anchor="start" fill="#394452">Pod 级通知</text>
+    <text x="429" y="253" font-size="20" font-weight="400" text-anchor="start" fill="#394452">局部恢复通知</text>
     <path d="M640 246 H706" fill="none" stroke="#1944B2" stroke-width="2.25" stroke-linejoin="round" marker-end="url(#storage-end)"/>
     <text x="721" y="253" font-size="20" font-weight="400" text-anchor="start" fill="#394452">存储读写</text>
   </g>
@@ -66,7 +66,7 @@
       <text x="273" y="646" font-size="24" font-weight="600" text-anchor="middle" fill="#171D28">VCJob controller / Job worker</text>
       <text x="273" y="681" font-size="21" font-weight="400" text-anchor="middle" fill="#171D28">接管 rescheduler 决策和 reset 写入</text>
       <rect x="80" y="702" width="386" height="55" rx="4" fill="#FFFFFF" stroke="#525E70" stroke-width="1.55"/>
-      <text x="273" y="738" font-size="22" font-weight="500" text-anchor="middle" fill="#171D28">Pod 级　只替换故障副本</text>
+      <text x="273" y="738" font-size="22" font-weight="500" text-anchor="middle" fill="#171D28">局部　替换故障 Pod 或受影响分区</text>
       <rect x="80" y="799" width="386" height="55" rx="4" fill="#FFFFFF" stroke="#525E70" stroke-width="1.55"/>
       <text x="273" y="835" font-size="21" font-weight="500" text-anchor="middle" fill="#171D28">Job 级　重建全组 Pod 和 PodGroup</text>
       <path d="M171 757 V799" fill="none" stroke="#626B78" stroke-width="2" stroke-linejoin="round" marker-end="url(#gray-end)"/>
@@ -78,7 +78,7 @@
       <rect x="61" y="948" width="424" height="137" rx="5" fill="#C3D6FE" stroke="none" stroke-width="1.55"/>
       <text x="273" y="987" font-size="25" font-weight="600" text-anchor="middle" fill="#171D28">ClusterD</text>
       <text x="273" y="1025" font-size="21" font-weight="400" text-anchor="middle" fill="#171D28">聚合设备上报，判定故障级别</text>
-      <text x="273" y="1061" font-size="20" font-weight="400" text-anchor="middle" fill="#394452">无 Operator 的部署组合待验证</text>
+      <text x="273" y="1061" font-size="20" font-weight="400" text-anchor="middle" fill="#394452">无 Operator 时的上报待验证</text>
       <circle cx="479" cy="948" r="19" fill="#5175F7" stroke="white" stroke-width="2.5"/>
       <text x="479" y="955.6" font-size="22" font-weight="600" text-anchor="middle" fill="#FFFFFF">5</text>
     </g>
@@ -148,7 +148,7 @@
     <circle cx="1527" cy="878" r="19" fill="#5175F7" stroke="white" stroke-width="2.5"/>
     <text x="1527" y="885.6" font-size="22" font-weight="600" text-anchor="middle" fill="#FFFFFF">1</text>
     <rect x="1013" y="1019" width="228" height="106" rx="5" fill="#FFFFFF" stroke="#626B78" stroke-width="1.55" stroke-dasharray="8 5"/>
-    <text x="1127" y="1061" font-size="22" font-weight="500" text-anchor="middle" fill="#171D28">NodeD 未引入</text>
+    <text x="1127" y="1061" font-size="22" font-weight="500" text-anchor="middle" fill="#171D28">不引入 NodeD</text>
     <text x="1127" y="1097" font-size="19" font-weight="400" text-anchor="middle" fill="#394452">节点隔离由平台负责</text>
     <circle cx="1239" cy="1019" r="19" fill="#5175F7" stroke="white" stroke-width="2.5"/>
     <text x="1239" y="1026.6" font-size="22" font-weight="600" text-anchor="middle" fill="#FFFFFF">2</text>

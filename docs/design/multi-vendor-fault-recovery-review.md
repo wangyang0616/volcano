@@ -73,6 +73,16 @@
 
 社区 PR 先通过无卡编排测试。厂商联调优先验证 C07、C08、C16。若原版组件无法稳定通知或重新组网，记录失败组合，不能要求客户补脚本。功能、能力对照和性能收益分别验收。只有 Job 成功、Pod 全部升级时，不能发布为两种粒度均已支持。
 
+## 分区恢复增量复核
+
+[本次设计](./multi-vendor-fault-recovery.md#43-partition-级路径)新增 `Partition`，保持一个局部动作和至多一次向 Job 回退。下方 v10 记录及原厂 C01–C16 是原有对照基线。新增范围单独按 [Q01–Q09](./multi-vendor-fault-recovery-acceptance.md#q--分区恢复)验证，不能复用 Pod 成功结论。
+
+| 核查位置 | 分区恢复约束 |
+| --- | --- |
+| [恢复枚举](../../staging/src/volcano.sh/apis/pkg/apis/batch/v1alpha1/recovery.go#L25)和[策略校验](../../pkg/controllers/job/recovery/policy.go) | 增加 Partition 和 Partition → Job，保留最多两步。控制器按有效规则核实 Task 分区定义，公共 API 无设备或训练框架专属字段 |
+| [提交与重放](../../pkg/controllers/job/job_controller_recovery_actions.go) | 先计算分区并集再检查全部目标。保留旧 UID，写实际范围。重放、原组缺失、到期复核与通知均复用局部路径 |
+| [插件](../../pkg/controllers/job/plugins/ascend/ascend.go)和[通知](../../pkg/controllers/job/plugins/ascend/reset.go#L103) | 支持有效布局，展开后判断 Manager 限制。分区级恢复整批只通知一次，无需修改厂商组件 |
+
 ## v10 公共 API 复核
 
 评审目标是让用户从一条规则读出触发事实、允许重建的范围和进入下一步的条件。下列拼写是 Volcano 提案。Kubernetes 和其他编排系统的接口用作语义参考，厂商故障码不进入公共枚举。
@@ -131,7 +141,7 @@ MindCluster 的 VCJob 整卡静态组网流程中，Volcano 创建 PodGroup 和 
 
 ### 4. 训练运行时的协作边界
 
-普通重调度只替换故障 Pod 也可能重新拉起全部训练进程。保留健康 Pod、容器和网络资源由 Volcano 保证，进程重组由原版 TaskD 管理。测试对照 Pod UID、容器重启次数、训练进程和实际进度。
+普通重调度只替换故障 Pod 也可能重新拉起全部训练进程。保留目标外 Pod、容器和共享网络资源由 Volcano 保证，进程重组由原版 TaskD 管理。测试对照 Pod UID、容器重启次数、训练进程和实际进度。
 
 原方案有多个路径写入 `reset-config-<job>`。新方案排除了昇腾调度插件的写入，仍需核对 Device Plugin 热复位、ClusterD 进程恢复与 Volcano Job worker的写入边界。应按模式和阶段逐项定义创建、更新和清理权限。所核代码中 `restartType` 是与 `reset.json` 并列的 data 键，另有校验字段。TaskD 会观察 `RetryTime` 变化，Device Plugin 存在将 ConfigMap 写入节点文件的路径。API 更新成功不能证明各进程已经读到新值。不得将 Volcano 的重试计数直接当成 `RetryTime`。若不能可靠隔离其他写入者，先关闭冲突模式。进程模式还要区分 PodGroup 上 `ProcessRecoverStrategy` 键缺失与空值，ClusterD 会按键是否存在判断平台模式。
 
@@ -177,7 +187,7 @@ MindCluster 的 VCJob 整卡静态组网流程中，Volcano 创建 PodGroup 和 
 | [退出码校验分支](../../pkg/webhooks/admission/jobs/validate/util.go#L65) 与 [Command 请求](../../pkg/controllers/job/job_controller_handler.go#L437) | 动作与 recovery 参数的联合校验应在事件和退出码分支之前。显式命令会预填 Action，不能凭该字符串启动快恢。硬件事实由受信来源归属后交给策略匹配，禁止预填动作 |
 | [Pod 延迟动作清理](../../pkg/controllers/job/job_controller.go#L415) 和 [动作类型推断](../../pkg/controllers/job/job_controller_util.go#L463) | 不能把 Running 视为外部故障已消失。新事件按 Pod UID 重新检查故障证据。Recover 不能因未知动作默认归为 Job 就直接整组处理，必须先解析步骤 |
 | [GetStateAction](../../pkg/controllers/job/job_controller_util.go#L440) 与 [worker 分发](../../pkg/controllers/job/job_controller.go#L374) | 匹配时读取步骤，在普通动作前分流 Recover。首接同组步骤唯一，按当前 scope 可重新定位。延时回调仅唤醒 worker |
-| [Task 分区定义](../../staging/src/volcano.sh/apis/pkg/apis/batch/v1alpha1/job.go#L285)、[分区标签](../../pkg/controllers/job/job_controller_util.go#L176)和[分区目标查找](../../pkg/controllers/job/job_controller_actions.go#L122) | 既有分区按 Task 和分区 ID 定位，普通分区重启无法证明训练已恢复。后续开放 Partition 需补齐成员 UID 快照、整分区隔离与恢复验证。首期对该新 scope 报错，既有 RestartPartition 不变 |
+| [Task 分区定义](../../staging/src/volcano.sh/apis/pkg/apis/batch/v1alpha1/job.go#L285)、[分区标签](../../pkg/controllers/job/job_controller_util.go#L176)和[分区目标查找](../../pkg/controllers/job/job_controller_actions.go#L122) | 既有分区按 Task 和分区 ID 定位，普通分区重启无法证明训练已恢复。本次 `scope: Partition` 复用 Task 分区映射。展开全部命中分区，冻结每个目标的旧 UID，整批核实退出后才补位。既有 `RestartPartition` 不变 |
 
 ### 6. 连续故障只用一条调和路径
 
@@ -200,7 +210,7 @@ MindCluster 的 VCJob 整卡静态组网流程中，Volcano 创建 PodGroup 和 
 | 故障源和设备关联模块 | 有效期、涉及的资源及其实际占用者、对现有作业的影响、对未来分配的限制 | 可来自 ClusterD、其他厂商事件或集群健康服务。厂商码不进入核心策略 |
 | 现有 Job worker | 控制范围、预算、终止与回退 | 不解析设备故障码或训练进程状态 |
 | VCJob 插件及厂商接入 | 核验环境，按需补齐原生训练身份、同步原生通知 | 不需要训练侧通知的厂商可跳过，公共状态不携带厂商字段 |
-| 社区调度器和节点 Device Manager | 社区调度器按约束绑定节点，kubelet 和 Device Plugin 执行设备分配 | 仅当已有约束无法满足通用场景时另提调度能力。首期不引入新的厂商算法 |
+| 社区调度器和节点 Device Manager | 社区调度器按约束绑定节点，kubelet 和 Device Plugin 执行设备分配 | 仅当已有约束无法满足通用场景时另提调度能力。故障恢复不引入厂商专用调度算法 |
 
 按资源变化找到受影响 Job，再核对当前快照。避免按作业轮询或另建处理训练程序的公共框架。
 

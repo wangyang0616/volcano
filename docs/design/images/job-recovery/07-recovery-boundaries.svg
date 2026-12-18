@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="738" viewBox="0 0 1440 738" role="img" aria-labelledby="title description" font-family="Inter, -apple-system, BlinkMacSystemFont, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif">
+  <title id="title">VCJob 分级故障恢复的公共职责与插件边界</title>
+  <desc id="description">左侧是所有平台复用的 VCJob 恢复流程。右侧是每个作业选择的一个恢复插件。插件核实外部故障归属和成员能否替换，Job worker 根据用户策略选择并执行恢复范围，必要时通过插件通知训练运行时。</desc>
+  <defs>
+    <marker id="green" markerWidth="11" markerHeight="11" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0 L10 5 L0 10Z" fill="#00776F"/>
+    </marker>
+    <marker id="blue" markerWidth="11" markerHeight="11" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0 L10 5 L0 10Z" fill="#2458BD"/>
+    </marker>
+  </defs>
+  <rect width="1440" height="738" fill="#FFFFFF"/>
+  <rect width="1440" height="7" fill="#2458BD"/>
+  <text x="42" y="61" font-size="33" font-weight="740" fill="#102847">VCJob 分级故障恢复的公共职责与插件边界</text>
+  <text x="1396" y="56" text-anchor="end" font-size="18" font-weight="720" fill="#2458BD">VOLCANO   /   VCJOB     07</text>
+  <path d="M42 87 H1398" stroke="#D5DFEC" stroke-width="1.6"/>
+  <g font-size="21" font-weight="500" fill="#475D77">
+    <text x="44" y="129">用户在 spec.policies 中声明恢复范围和回退条件，在 spec.plugins 中选择一个恢复实现。</text>
+  </g>
+  <rect x="42" y="160" width="618" height="486" rx="14" fill="#F1F6FF" stroke="#B1C9F3" stroke-width="1.6"/>
+  <rect x="862" y="160" width="536" height="486" rx="14" fill="#EFFAF7" stroke="#9CCFC6" stroke-width="1.6"/>
+  <g font-size="25" font-weight="700">
+    <text x="69" y="203" fill="#2458BD">Volcano  /  Job worker</text>
+    <text x="890" y="203" fill="#00776F">恢复插件  /  Provider</text>
+  </g>
+  <g fill="#FFFFFF" stroke-width="1.5">
+    <g stroke="#B1C9F3">
+      <rect x="66" y="227" width="570" height="108" rx="9"/>
+      <rect x="66" y="370" width="570" height="108" rx="9"/>
+      <rect x="66" y="513" width="570" height="108" rx="9"/>
+    </g>
+    <g stroke="#9CCFC6">
+      <rect x="886" y="227" width="488" height="108" rx="9"/>
+      <rect x="886" y="370" width="488" height="108" rx="9"/>
+      <rect x="886" y="513" width="488" height="108" rx="9"/>
+    </g>
+  </g>
+  <g fill="#102847" font-size="24" font-weight="680">
+    <text x="90" y="270">1　匹配作业与事件</text>
+    <text x="90" y="413">2　决定恢复范围</text>
+    <text x="90" y="556">3　执行恢复动作</text>
+    <text x="910" y="270">设备与故障信息</text>
+    <text x="910" y="413">成员角色与运行时能力</text>
+    <text x="910" y="556">训练运行时协同</text>
+  </g>
+  <g fill="#394F69" font-size="20">
+    <text x="90" y="308">核对 Pod UID，处理 PodFailed 或 PodFaultDetected</text>
+    <text x="90" y="451">按策略选择 Pod、Partition 或 Job，记录动作和预算</text>
+    <text x="90" y="594">按范围管理 Pod 与 PodGroup，复核恢复结果</text>
+    <text x="910" y="308">核实故障影响的实例和实际设备分配</text>
+    <text x="910" y="451">逐一判断目标成员能否替换</text>
+    <text x="910" y="594">按原有协议通知，支持自行发现时可省略</text>
+  </g>
+  <g fill="none" stroke-width="2.6">
+    <path d="M351 335 V368" stroke="#2458BD" marker-end="url(#blue)"/>
+    <path d="M351 478 V511" stroke="#2458BD" marker-end="url(#blue)"/>
+    <path d="M883 296 H639" stroke="#00776F" marker-end="url(#green)"/>
+    <path d="M883 439 H639" stroke="#00776F" marker-end="url(#green)"/>
+    <path d="M639 582 H883" stroke="#2458BD" marker-end="url(#blue)"/>
+  </g>
+  <g text-anchor="middle" font-size="20" font-weight="650">
+    <text x="761" y="278" fill="#00776F">故障归属</text>
+    <text x="761" y="421" fill="#00776F">能否替换</text>
+    <text x="761" y="564" fill="#2458BD">按需通知</text>
+  </g>
+  <text x="720" y="701" text-anchor="middle" font-size="21" font-weight="600" fill="#475D77">只有 Job worker 可以提交恢复动作。新 Pod 由现有调度器按队列和资源约束调度。</text>
+</svg>

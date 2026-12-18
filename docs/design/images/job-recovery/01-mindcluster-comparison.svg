@@ -47,7 +47,7 @@
 <text x="344" y="509.5" text-anchor="middle" font-size="19" font-weight="500" fill="#102847">依策略选出待删成员，部分拓扑可扩大故障域</text>
 <rect x="796" y="440" width="600" height="91" rx="10" stroke="#2458BD" stroke-width="1.8" fill="#EAF1FF" />
 <text x="1096" y="481.5" text-anchor="middle" font-size="24" font-weight="700" fill="#2458BD">VCJob controller  ·  Job worker</text>
-<text x="1096" y="509.5" text-anchor="middle" font-size="19" font-weight="500" fill="#102847">按 policies 选 Pod 或 Job，统一计数并执行删除</text>
+<text x="1096" y="509.5" text-anchor="middle" font-size="19" font-weight="500" fill="#102847">按策略选择 Pod、Partition 或 Job，统一执行</text>
 <text x="720" y="478" text-anchor="middle" font-size="20" font-weight="700" fill="#2458BD">接管</text>
 <path d="M662 497 L777 497" fill="none" stroke="#2458BD" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a2458BD)" />
 <rect x="44" y="551" width="600" height="91" rx="10" stroke="#A64516" stroke-width="1.8" fill="#FFF2E3" />
@@ -67,5 +67,5 @@
 <text x="720" y="700" text-anchor="middle" font-size="20" font-weight="700" fill="#00776F">复用</text>
 <path d="M662 719 L777 719" fill="none" stroke="#00776F" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a00776F)" />
 <rect x="44" y="781" width="1352" height="61" rx="8" stroke="none" stroke-width="1.6" fill="#F5F8FC" />
-<text x="720" y="820" text-anchor="middle" font-size="21" font-weight="600" fill="#475D77">本期不引入 NodeD、AscendJob CRD、专用拓扑升级和进程级恢复。节点隔离由集群负责。</text>
+<text x="720" y="820" text-anchor="middle" font-size="21" font-weight="600" fill="#475D77">不引入 NodeD、Ascend Operator、AscendJob CRD 或厂商专用调度栈。节点隔离由集群负责。</text>
 </svg>

@@ -60,6 +60,13 @@ func (g *recoveryGroup) add(p *v1.Pod) error {
 		p.Annotations[scheduling.KubeGroupNameAnnotationKey] != g.job.Name+"-"+string(g.job.UID) {
 		return fmt.Errorf("inconsistent training identity on Pod %s", p.Name)
 	}
+	if g.plan.First == batch.RecoveryScopePartition {
+		// Match createJobPod's logical partition, including on replacement Pods.
+		want := strconv.Itoa(i / int(t.PartitionPolicy.PartitionSize))
+		if p.Labels[batch.TaskPartitionID] != want || p.Labels[batch.TaskSpecKey] != t.Name {
+			return fmt.Errorf("inconsistent partition identity on Pod %s: expected task %s partition %s", p.Name, t.Name, want)
+		}
+	}
 	version, err := strconv.ParseInt(p.Annotations[batch.JobVersion], 10, 32)
 	if err != nil || version < 0 || version > int64(g.job.Status.Version) || strconv.FormatInt(version, 10) != p.Annotations[batch.JobVersion] {
 		return fmt.Errorf("invalid job version on %s", p.Name)
@@ -69,6 +76,26 @@ func (g *recoveryGroup) add(p *v1.Pod) error {
 	}
 	g.pods[p.Name] = p
 	return nil
+}
+
+// Expand only once, before committing the action. add verified each partition
+// label against its logical index. Replays use the frozen member UIDs.
+func (g *recoveryGroup) partitionTargets(sources []batch.RecoveryTarget) ([]batch.RecoveryTarget, error) {
+	partitions := make(map[string]bool)
+	for _, source := range sources {
+		p := g.pods[source.Name]
+		if p == nil || p.UID != source.UID {
+			return nil, fmt.Errorf("unverified recovery source %s", source.Name)
+		}
+		partitions[p.Labels[batch.TaskPartitionID]] = true
+	}
+	var targets []batch.RecoveryTarget
+	for _, p := range g.pods {
+		if partitions[p.Labels[batch.TaskPartitionID]] {
+			targets = append(targets, batch.RecoveryTarget{Name: p.Name, UID: p.UID})
+		}
+	}
+	return targets, nil
 }
 
 func (cc *jobcontroller) recoveryPodGroup(ctx context.Context, job *batch.Job) (*scheduling.PodGroup, error) {
@@ -130,6 +157,13 @@ func (cc *jobcontroller) commitRecovery(ctx context.Context, g *recoveryGroup, p
 				return fmt.Errorf("unstable training member %s", p.Name)
 			}
 		}
+		if g.plan.First == batch.RecoveryScopePartition {
+			var err error
+			targets, err = g.partitionTargets(targets)
+			if err != nil {
+				return err
+			}
+		}
 		canReplace := len(targets) > 0 && len(targets) < len(g.pods) && (!g.plan.Fallback || remaining >= 2)
 		for _, target := range targets {
 			p := g.pods[target.Name]
@@ -142,14 +176,14 @@ func (cc *jobcontroller) commitRecovery(ctx context.Context, g *recoveryGroup, p
 		}
 		if canReplace {
 			slices.SortFunc(targets, func(a, b batch.RecoveryTarget) int { return strings.Compare(a.Name, b.Name) })
-			action.Scope = batch.RecoveryScopePod
+			action.Scope = g.plan.First
 			action.Targets = targets
 			if g.plan.Timeout > 0 {
 				t := metav1.NewTime(g.now)
 				action.StartedAt = &t
 			}
 		} else if !g.plan.NotApplicable {
-			return fmt.Errorf("NotApplicable: Pod recovery unavailable and Job fallback not authorized")
+			return fmt.Errorf("NotApplicable: %s recovery unavailable and Job fallback not authorized", g.plan.First)
 		}
 	}
 	if action.Scope == batch.RecoveryScopeJob {
@@ -218,9 +252,9 @@ func (cc *jobcontroller) continueRecovery(ctx context.Context, g *recoveryGroup,
 		}
 		return cc.rebuildGroup(ctx, g, pg)
 	}
-	if !g.plan.Local() || a.Scope != batch.RecoveryScopePod || (pg != nil && pg.UID != a.PodGroupUID) ||
+	if !g.plan.Local() || a.Scope != g.plan.First || (pg != nil && pg.UID != a.PodGroupUID) ||
 		len(a.Targets) == 0 || len(a.Targets) >= int(job.Spec.Tasks[0].Replicas) || (a.StartedAt != nil) != (g.plan.Timeout > 0) {
-		return fmt.Errorf("inconsistent Pod recovery status or PodGroup")
+		return fmt.Errorf("inconsistent local recovery status or PodGroup")
 	}
 	return cc.reconcileMembers(ctx, g, pg)
 }
@@ -280,7 +314,7 @@ func (cc *jobcontroller) rebuildGroup(ctx context.Context, g *recoveryGroup, pg 
 func (cc *jobcontroller) reconcileMembers(ctx context.Context, g *recoveryGroup, pg *scheduling.PodGroup) error {
 	job := g.job
 	a := job.Status.Recovery
-	local := a.Scope == batch.RecoveryScopePod
+	local := recovery.IsLocal(a.Scope)
 	targets := map[string]types.UID{}
 	for _, t := range a.Targets {
 		if t.UID == "" || targets[t.Name] != "" {
@@ -296,9 +330,17 @@ func (cc *jobcontroller) reconcileMembers(ctx context.Context, g *recoveryGroup,
 		failed = "lost original PodGroup"
 	}
 	bound, running := true, true
+	var partitionTarget bool
 	for i := 0; i < int(task.Replicas); i++ {
 		name := MakePodName(job.Name, task.Name, i)
 		uid, target := targets[name]
+		if a.Scope == batch.RecoveryScopePartition {
+			if i%int(task.PartitionPolicy.PartitionSize) == 0 {
+				partitionTarget = target
+			} else if target != partitionTarget {
+				return fmt.Errorf("incomplete partition in recovery targets at %s", name)
+			}
+		}
 		delete(targets, name)
 		p := g.pods[name]
 		if p == nil {

@@ -14,6 +14,8 @@
 
 **先做最小联调**　用两台训练节点和一台备用节点。对接最容易卡在三个地方。第 3.2 节检验同名 Pod 的设备归属，第 4.3 节检验无选卡注解时首次文件同步，第 4.4 节说明 TaskD 的进程管理边界。第 6 节给出 Volcano 改动位置，第 7 节给出两条执行链和交接条件。
 
+**分区恢复的实现进度。** [Job worker](../../pkg/controllers/job/job_controller_recovery_actions.go)依据 VCJob 的逻辑分区展开目标，[插件校验](../../pkg/controllers/job/plugins/ascend/ascend.go)允许分区布局，[通知入口](../../pkg/controllers/job/plugins/ascend/reset.go#L103)处理两种局部动作。原厂对照仍按原生 Pod、Job 记录。A3、A5 真机续训待验收。
+
 ## 1. 版本、责任和替代关系
 
 | 核查对象 | 固定版本 | 用途 |
@@ -37,7 +39,7 @@ A3 和 A5 并列验收，下表采用 v26.2.1 的默认公开资源名。代码�
 
 **A5 的设备归属必须单独核实。** 原版[物理设备命名](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/ascend-device-plugin/pkg/device/ascendcommon.go#L532)使用物理 ID。[普通分配映射](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/ascend-device-plugin/pkg/server/plugin.go#L563)可直接返回 kubelet ID。在不使用选卡注解时，[容器可见设备](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/ascend-device-plugin/pkg/server/plugin.go#L1304)可转为逻辑 ID。[生成配置](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/ascend-device-plugin/pkg/device/ascendcommon.go#L938)时又会按逻辑 ID 查物理 ID，且 [GetDeviceIP](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/ascend-device-plugin/pkg/device/ascendcommon.go#L873) 对 A5 可返回空字符串。不能用设备 IP 或数字后缀相同证明归属。逐次对照 PodResources、`kltDev`、`AscendReal`、配置中的 `server_id` 与 `devices[]`、容器实际可见设备及 ClusterD 的 `npu_name`。用受信设备清单证明本轮映射，无法唯一归属则 `AttributionPending`，拒绝据此删除。禁止按数字碰巧相同猜测，或要求训练脚本补报映射。
 
-**拓扑差异单列。** A3 普通路径和 A5 普通路径先对照 Job 与 Pod 的直接效果。原生超节点可能扩大到同一故障域。[A5 专用判断](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/ascend-for-volcano/internal/rescheduling/job_v2.go#L33)还要求调度策略为 `chip8-node8-ra64-sp`，不能按代际一概套用。满足对应注解和升级条件时，原生[计数分支](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/ascend-for-volcano/internal/rescheduling/reschedule_v2.go#L51)配合[成员选择](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/ascend-for-volcano/internal/rescheduling/job_v2.go#L258)可分阶段扩大到 TP 块、逻辑超节点和整组。首接不引入这些调度算法，不能据普通路径通过宣布同等拓扑能力。
+**拓扑差异单列。** A3 普通路径和 A5 普通路径先对照 Job 与 Pod 的直接效果。原生超节点可能扩大到同一故障域。[A5 专用判断](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/ascend-for-volcano/internal/rescheduling/job_v2.go#L33)还要求调度策略为 `chip8-node8-ra64-sp`，不能按代际一概套用。满足对应注解和升级条件时，原生[计数分支](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/ascend-for-volcano/internal/rescheduling/reschedule_v2.go#L51)配合[成员选择](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/ascend-for-volcano/internal/rescheduling/job_v2.go#L258)可分阶段扩大到 TP 块、逻辑超节点和整组。Volcano 不引入这些专用调度算法。普通路径验收通过也无法证明具备相同的拓扑恢复能力。
 
 ### 与原图编号的对应关系
 
@@ -48,7 +50,7 @@ A3 和 A5 并列验收，下表采用 v26.2.1 的默认公开资源名。代码�
 | 原图编号 | Volcano 方案如何处理 |
 | --- | --- |
 | ① Ascend Device Plugin | 集成原版节点插件，向 kubelet 注册设备，上报设备状态，提供分配信息并同步 reset 文件。关闭定制选卡 |
-| ② NodeD | 不部署。节点隔离与解除由集群负责，NodeD 的硬件、网络和存储诊断不在本次接入范围 |
+| ② NodeD | 不引入。节点隔离与解除、节点硬件、网络和存储诊断由集群平台负责 |
 | ③ Volcano | 原图包含控制器和调度器。现由 VCJob 的 Job worker 接管专项 rescheduler 的范围选择、重建和通知，社区 Scheduler 沿用标准调度，kubelet 在绑定节点分配设备 |
 | ④ Ascend Operator | 不部署。含局部步骤时 `ascend-recovery` 提供作业身份，`svc` 与 `hcclrank` 提供网络和 rank 注解。未接管完整 RankTable 生成 |
 | ⑤ ClusterD | 只读取其设备故障分片。原版在无 Operator 时能否稳定运行仍待验证 |
@@ -76,7 +78,9 @@ A3 和 A5 并列验收，下表采用 v26.2.1 的默认公开资源名。代码�
 | 选择删除对象、升级范围、调度后更新重置计数 | [原重调度器](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/ascend-for-volcano/internal/rescheduling/job.go#L157)、[调度会话关闭](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/ascend-for-volcano/plugin/factory.go#L557)、[更新重置对象](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/ascend-for-volcano/plugin/job.go#L453) | 只参考外部行为。生命周期策略决定范围，Job worker 独占操作。标准队列、Gang、NodeAffinity 决定节点，不复制拓扑树、选卡、强删或会话钩子 |
 | 退出、拉起和加载 | [TaskD Agent](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/taskd/taskd/python/framework/agent/pt_agent/pt_agent.py#L60)、[MindIO ACP](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/mindio/acp/python_whl/mindio_acp/mindio_acp/acc_io/acc_io.py#L36) | 原版 TaskD 和既有训练环境处理。Volcano 不操作容器中的进程和检查点 |
 
-不安装 AscendJob CRD、Ascend Operator、NodeD、定制 scheduler 或 rescheduler。`DeviceUnhealthy`、进程级在线恢复、热切、弹性、虚拟卡及 Partition 均不作为本次前提或验收结果。
+**长期架构边界。** 不引入 NodeD、Ascend Operator、AscendJob CRD、Ascend-for-Volcano 及其专用重调度器。
+
+`DeviceUnhealthy`、进程级在线恢复、热切、弹性、虚拟卡均不作为本次前提或验收结果。
 
 ![替代后的模块和对象交互](./images/job-recovery/02-controller-architecture.svg)
 
@@ -89,7 +93,7 @@ A3 和 A5 并列验收，下表采用 v26.2.1 的默认公开资源名。代码�
 
    在模拟 API 对 AscendJob LIST 返回 404 时，VCJob informer 仍完成同步并收到 Add。原版 CM informer、校验、设备故障中心处理、还原、分片和写入函数也可工作。实验同步驱动处理函数，跳过周期调度、选主及真实部署。上线应分别检查健康→故障→恢复的内容变化、VCJob/PodGroup 缓存及 404 重试开销，不能以容器存活或聚合时间是否周期推进为唯一就绪判据。若实际启动强依赖该 CRD，登记此版本不兼容，不追加 Operator。
 3. [addJobFunc](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/clusterd/main.go#L139) 将 VCJob 接给统计逻辑，作业信息主要经 [PodGroup 与 Pod 收集](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/clusterd/pkg/application/jobv2/collector.go#L25) 进入。[PodGroup](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/clusterd/pkg/domain/podgroup/pg_util.go#L33) 和 [Pod](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/clusterd/pkg/domain/pod/pod_util.go#L30) 都读取控制属主 UID。两者的 controller owner 必须是同一个 VCJob。重建 PodGroup 时 Job UID 不变，旧组和新组由 Volcano 自己定界。
-4. 不部署 NodeD 时只依赖设备通路。节点缺报、网络异常和公共故障均不可推断为全节点设备故障。首接不订阅 ClusterD 的进程控制服务，不要求它回调 Volcano。
+4. ClusterD 的故障归属只使用设备报告。节点缺报、网络异常和公共故障均不可推断为全节点设备故障。首接不订阅 ClusterD 的进程控制服务，不要求它回调 Volcano。
 
 ### 2.2 节点配置
 
@@ -123,7 +127,9 @@ volumes:
 | ClusterD → Volcano | [处理后的设备信息](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/clusterd/pkg/application/faultmanager/fault_process_center.go#L125) 经[还原与故障码合并](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/clusterd/pkg/domain/faultdomain/fault_utils.go#L262)、[约 800 KB 分片](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/clusterd/pkg/domain/device/device_util.go#L68)、[写入](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/clusterd/pkg/application/resource/report.go#L176) | 在 `mindx-dl` 用 `mx-consumer-volcano=true` 列举并监听，严格匹配 `^cluster-info-device-[0-9]+$`。读 `cm.data[cm.metadata.name]`，不要读 `DeviceInfoCfg` |
 | 分片 → 节点 → 物理卡 | 第一层 JSON 是以**原始 CM 全名**为键的 map。值是嵌入了 `DeviceInfoNoName` 的 [DeviceInfo](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/clusterd/pkg/common/constant/type.go#L61)。[DeviceList 是 map[string]string](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/clusterd/pkg/common/constant/type.go#L108) | 校验外层键与 `CmName` 一致，再去掉固定前缀得到完整节点名。按产品选取 `DeviceList[resourceName + "-Fault"]` **再次解 JSON** 为 [DeviceFault 数组](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/clusterd/pkg/common/constant/type.go#L22) |
 
-管理员可按[设备改名说明](../user-guide/how_to_use_job_recovery_zh.md#34-可选的-a3-设备改名)按需覆盖 A3 的公开资源名、卡名前缀和配置注解。省略的字段沿用昇腾默认值。作业按实际请求的资源名选择映射，汇总字段按该资源名查找。保留 [ClusterD 分片协议](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/clusterd/pkg/common/constant/configmap.go)约定的命名空间、分片名、节点键前缀和标签，以及分配身份核验。原版 ClusterD 能否输出改名后的完整字段需按部署验证。
+**A3 的 Kubernetes 资源别名。** 平台可以[为控制器指定一个额外资源名](../user-guide/how_to_use_job_recovery_zh.md#34-可选的-a3-资源别名)。[昇腾插件](../../pkg/controllers/job/plugins/ascend/ascend.go)只在识别容器 limits 时把别名映射到 `huawei.com/Ascend910`。保留 Pod 模板和实际调度资源名，按上表的标准协议校验分配并匹配 ClusterD。默认 A3 和 A5 继续有效，同一容器同时申请默认名和别名时拒绝恢复。公共策略、Webhook 和调度器无需感知别名。
+
+**上游约束。** v26.2.1 的 [Device Plugin](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/ascend-device-plugin/pkg/next/devicefactory/customname/public_name_config.go#L204) 会改写节点设备表中的键和值。[ClusterD](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/clusterd/pkg/domain/faultdomain/fault_utils.go#L377) 按内置名称查找设备记录。用两者的原版转换函数串联模拟同一张故障卡，默认 A3 输出包含 1 张故障卡，仅将资源名改为 `lab.example/accelerator` 时输出为 0 张。定制设备插件须保留标准故障键、物理卡前缀和分配注解。Volcano 不扫描其他注解或直接消费节点 CM。上游已丢失的故障无法靠资源别名恢复，独立的 `PodFailed` 规则仍按实际 Pod 状态执行。
 
 以下缩减样本使用 A3 资源名。A5 另按第 1 节键名回放，检查 `npu` 前缀及该节点的实际映射。名称、UID、时间和故障码为合成数据，`DEAD` 只用于演示字段关联。外层 YAML 的块标量保留内层 JSON 转义。
 
@@ -244,7 +250,7 @@ spec:
 **Job worker 在创建资源前检查一次有效配置。** 复用现有规则匹配顺序，结合 Task 覆盖关系核实步骤和预算。将生效范围和 Job 声明交给选定的厂商实现检查，入口放在 [syncJob](../../pkg/controllers/job/job_controller_actions.go#L379) 确认队列后、转发或分发 Add / Update 插件回调前，避免其他插件先创建资源。配置冲突发出包含字段位置的 Job Event，停止创建，不扣预算，不能用 `NotApplicable` 跳过。检查可随调和重复执行，无需持久化结果。
 
 - 启用插件要有有效的 `Recover` 规则，每组只选一个支持所声明范围的实现。首接 `ascend-recovery` 参数为空，固定一个 `worker` Task。检查依赖参数和可见的模板冲突，包括角色名、保留字段和不合法的 flag。其他厂商不继承昇腾依赖。
-- 纯 Job 不要求 TaskD、未就绪地址发布或局部 reset。含 Pod 步骤时要求发布未就绪地址、至少两个副本、Job 和 worker 的 `minAvailable` 均等于副本数，模板已有按主机的硬反亲和。0 号承载 Manager。约束依据见第 4.2 节。回退到 Job 后保留原作业的插件配置。
+- 纯 Job 不要求 TaskD、未就绪地址发布或局部 reset。含 Pod 或 Partition 步骤时要求发布未就绪地址、至少两个副本、Job 和 worker 的 `minAvailable` 均等于副本数，模板已有按主机的硬反亲和。0 号承载 Manager。约束依据见第 4.2 节。回退到 Job 后保留原作业的插件配置。
 - 部署和端到端验收确认原有镜像、TaskD 进程、挂载权限、DNS、连通性和续训能力。Volcano 不探测这些运行条件，也不为缺失条件改写训练程序。
 
 **回调边界**
@@ -252,7 +258,7 @@ spec:
 | 现有入口 | `ascend-recovery` 的工作 | 不在回调中做的事 |
 | --- | --- | --- |
 | [OnJobAdd](https://github.com/volcano-sh/volcano/blob/ad94316f0c420614c3e0108453148d271d79407e/pkg/controllers/job/job_controller_actions.go#L317) / [OnJobUpdate](https://github.com/volcano-sh/volcano/blob/ad94316f0c420614c3e0108453148d271d79407e/pkg/controllers/job/job_controller_actions.go#L342) | 配置已在分发前检查，两个回调直接返回，不依赖 map 顺序 | 不假定 svc 已执行，不等待 Service、实际分配或训练回报，不创建独立 watch |
-| [OnPodCreate](https://github.com/volcano-sh/volcano/blob/ad94316f0c420614c3e0108453148d271d79407e/pkg/controllers/job/job_controller_actions.go#L522) | 含 Pod 步骤时给每个 worker 的训练容器补齐 `MINDX_TASK_ID`，只从已持久化的 VCJob 取 UID | 不查故障或选择节点，不改亲和性、容忍、command、args、卷、镜像或进程，不更新 reset、Job status 或 PodGroup |
+| [OnPodCreate](https://github.com/volcano-sh/volcano/blob/ad94316f0c420614c3e0108453148d271d79407e/pkg/controllers/job/job_controller_actions.go#L522) | 含 Pod 或 Partition 步骤时给每个 worker 的训练容器补齐 `MINDX_TASK_ID`，只从已持久化的 VCJob 取 UID | 不查故障或选择节点，不改亲和性、容忍、command、args、卷、镜像或进程，不更新 reset、Job status 或 PodGroup |
 | [OnJobDelete](https://github.com/volcano-sh/volcano/blob/ad94316f0c420614c3e0108453148d271d79407e/pkg/controllers/job/job_controller_actions.go#L263) | 插件本身不持有外部对象，回调幂等返回。终态由 worker 核对 UID 后清理受管协议对象，svc 清理自己的网络资源 | 不把一次回调等同于作业终止，不删 Pod，不触发重启。两种 Recover 均避开会拆除共享网络资源的通用删除钩子 |
 
 **执行顺序。** [pluginOnPodCreate](https://github.com/volcano-sh/volcano/blob/ad94316f0c420614c3e0108453148d271d79407e/pkg/controllers/job/job_controller_plugins.go#L30) 遍历 map，回调时重新构造插件。`ascend-recovery` 不在内部调用另外两个插件。`svc` 会[追加环境变量](https://github.com/volcano-sh/volcano/blob/ad94316f0c420614c3e0108453148d271d79407e/pkg/controllers/job/plugins/svc/svc.go#L120)和[追加挂载卷](https://github.com/volcano-sh/volcano/blob/ad94316f0c420614c3e0108453148d271d79407e/pkg/controllers/job/plugins/svc/svc.go#L204)，因此不能对同一个已装配的 Pod 重跑整个插件链。重试时从原始模板重新构造 Pod，再调用一次各插件。所有回调结束后，只读校验最终 Pod 中的 rank、主机名、子域和插件写入的保留字段，再沿用原流程创建 Pod。普通创建与恢复使用相同的模板标识和调度约束。冲突返回插件和字段路径。原模板与保留成员均不修改。
@@ -264,7 +270,7 @@ spec:
 | 配置或资源 | 生成方与联调条件 | 原版消费点与限制 |
 | --- | --- | --- |
 | `volcano.sh/job-name`、`volcano.sh/job-version`、Pod name/UID | [createJobPod](https://github.com/volcano-sh/volcano/blob/ad94316f0c420614c3e0108453148d271d79407e/pkg/controllers/job/job_controller_util.go#L47) 生成元数据，UID 由 API Server 分配 | 前者由 [Device Plugin 按标签读取](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/ascend-device-plugin/pkg/common/common.go#L670)。Job 版本为整组代际，局部重建不变 |
-| `MINDX_TASK_ID` | 含 Pod 步骤时由 `ascend-recovery` 自动设置为 `string(job.UID)`。只设 Job 时不要求也不新增此变量 | 核对实际传给 `init_taskd_manager` 的 `job_id` 与 ClusterD 使用的控制属主 UID 一致。不能拿 PodGroup UID、Pod UID 或名字代替 |
+| `MINDX_TASK_ID` | 含 Pod 或 Partition 步骤时由 `ascend-recovery` 自动设置为 `string(job.UID)`。只设 Job 时不要求也不新增此变量 | 核对实际传给 `init_taskd_manager` 的 `job_id` 与 ClusterD 使用的控制属主 UID 一致。不能拿 PodGroup UID、Pod UID 或名字代替 |
 | `NODE_RANK`、`NNODES`、`NPROC_PER_NODE` | 既有环境中的逻辑序号 0…7、成员数 8、每节点进程数 P | 逐个核对原生 Agent 的注册身份，重建后相同 rank 对应新 UID |
 | `POD_IP`、`MASTER_ADDR`、`MASTER_PORT` | Downward API 取当前 Pod IP。首接 [svc](https://github.com/volcano-sh/volcano/blob/ad94316f0c420614c3e0108453148d271d79407e/pkg/controllers/job/plugins/svc/svc.go#L76) 设置 hostname/subdomain，启用 [publish-not-ready-addresses](https://github.com/volcano-sh/volcano/blob/ad94316f0c420614c3e0108453148d271d79407e/pkg/controllers/job/plugins/svc/svc.go#L65)。按 `demo-worker-0.demo.train.svc` 解析并核对当前 rank 0 IP，核对现有环境使用的地址和 rendezvous 端口 | [Manager 监听](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/taskd/taskd/go/framework_backend/manager/application/msghandler.go#L102) 用 `POD_IP:9601`。TaskD Proxy 从 `MASTER_ADDR` 找上游。旧 DNS 或地址不符时等待。端口不能与 rendezvous 冲突 |
 | `MINDX_SERVER_IP`、`LOCAL_PROXY_ENABLE` | 配置可解析的 ClusterD 服务主机，不含端口。实际目标为 `<MINDX_SERVER_IP>:8899`。不启用本地代理 | [GetClusterdAddr](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/taskd/taskd/go/common/utils/utils.go#L261) 追加 [8899](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/taskd/taskd/go/common/constant/const.go#L271)。限制网络访问，原版拨号使用 insecure credentials |
@@ -287,7 +293,7 @@ spec:
 - 仅 `NODE_RANK=0` 的容器在 torchrun 之外启动并监管独立 Manager 子进程。调用 [taskd.api](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/taskd/taskd/api/taskd_manager_api.py#L24) 的 `init_taskd_manager({"job_id": UID, "node_nums": 8, "proc_per_node": P})`，返回 false 立即报错。成功再调 `start_taskd_manager()`。[Go 入口](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/taskd/taskd/go/backend_api.go#L115) 进入 [长期运行循环](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/taskd/taskd/go/framework_backend/manager/manager.go#L128)，不能同步等待其返回才启动 torchrun。Manager 退出视为局部能力丢失。
 - [patch_invoke_run](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/taskd/taskd/python/adaptor/patch/torch_patch.py#L278) 拉起 Proxy、注册 Agent 与进程回调。[Agent](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/taskd/taskd/python/framework/agent/pt_agent/pt_agent.py#L174) 上报剩余次数并等 StartAgentCode，[Manager](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/taskd/taskd/go/framework_backend/manager/application/msghandler.go#L187) 返回剩余次数。当 Manager 记录为 0 时会采用 Agent 上报值，必须实测临界次数，不能把 0 作为可靠的全局熔断。
 
-含 Pod 步骤时，Job worker 在初建 Pod 之前创建原生 reset 对象，初值为 0。随后按标准队列与 PodGroup 流程执行。原生启动和文件同步顺序需真机验证。
+含 Pod 或 Partition 步骤时，Job worker 在初建 Pod 之前创建原生 reset 对象，初值为 0。随后按标准队列与 PodGroup 流程执行。原生启动和文件同步顺序需真机验证。
 
 ### 4.2 重置 ConfigMap 的逐字节协议
 
@@ -339,7 +345,7 @@ data:
 | Manager 所见 | 原版行为 | Volcano 约定 |
 | --- | --- | --- |
 | FaultRecover 已设置 | 转向 ClusterD 的 ProcessExit 指令分支 | 首接排除该模式，不能同时按普通文件协议推进 |
-| Agent 0 报故障 rank | Pod 插件不选中，[Job 插件](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/taskd/taskd/go/framework_backend/manager/plugins/job/job_rescheduling.go#L104) 可令 Agent 0 退出 | Volcano 不订阅 Agent 的内部指令。只有确认 rank 0 对应 Pod 发生策略覆盖的故障时，才按提交前 NotApplicable 或局部执行中 Failure 评估 |
+| Agent 0 报故障 rank | Pod 插件不选中，[Job 插件](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/taskd/taskd/go/framework_backend/manager/plugins/job/job_rescheduling.go#L104) 可令 Agent 0 退出 | Volcano 不订阅 Agent 的内部指令。提交前，若局部目标包含 0 号（含同区扩展），按 NotApplicable 处理。提交后若保留的 0 号发生已确认故障，按 Failure 评估 |
 | 非零 Agent 上报故障 rank | 可在文件变化前发 ExitAgentCode 给故障 Agent、RestartAgentCode 给其余 Agent。[PyTorch Agent](https://gitcode.com/Ascend/mind-cluster/blob/9f1e8da40f4c77b6f6ed50fc48d5f86cbc1485eb/component/taskd/taskd/python/framework/agent/pt_agent/pt_agent.py#L137) 可杀掉原进程再拉起全部本地 worker | 原有行为保持不变。随后同一源 UID 的失败不再启动新的控制面动作 |
 | 无故障 rank 且 RetryTime 变化 | 可按计数变化触发重启并扣运行时余量 | 按 4.2 的原生通知点处理。无 Agent 报告时，仍验证原版 TaskD 能否完成全组重组 |
 
@@ -405,25 +411,34 @@ Volcano 不选择检查点、不指定路径、不要求新增提交清单。沿
 
 ### 6.3 提交与重放
 
-具体字段和连续故障裁决见[公共设计 3.2–3.3](./multi-vendor-fault-recovery.md#32-公共状态只保留当前动作)。`status.recovery` 共用 `scope`、`podGroupUID`。只有 Pod 动作固定 `targets`，且仅授权超时升级才记录 `startedAt`。动作键复用 Job UID、版本和已有重试计数。更新冲突先读当前状态。不能再次调用会增加版本或扣预算的普通重启回调。
+具体字段和连续故障裁决见[公共设计 3.2–3.3](./multi-vendor-fault-recovery.md#32-公共状态只保留当前动作)。`status.recovery` 共用 `scope`、`podGroupUID`。Pod 和 Partition 动作都固定展开后的 `targets`，且仅授权超时升级才记录 `startedAt`。动作键复用 Job UID、版本和已有重试计数。更新冲突先读当前状态。不能再次调用会增加版本或扣预算的普通重启回调。
 
 **删除门控要早于通用同步。** [syncJob 发现失同步 Pod](https://github.com/volcano-sh/volcano/blob/ad94316f0c420614c3e0108453148d271d79407e/pkg/controllers/job/job_controller_actions.go#L535) 后会将其列入待删集合并[执行删除](https://github.com/volcano-sh/volcano/blob/ad94316f0c420614c3e0108453148d271d79407e/pkg/controllers/job/job_controller_actions.go#L615)。不得用该注解表达“正在等进程退出”。新增恢复调和分支在通用 Execute、Restarting、延迟命令、补建和所有删除副作用前查询同一持久化意图。按 Job 串行后仍须在实际写入前复查 UID、版本和当前动作键，防止已排队的旧 sync 继续运行。
 
 **重放时复用对象身份。** [创建 Pod](../../pkg/controllers/job/job_controller_util.go#L112) 已设置 Task、index、Job 版本及创建时的重试计数。结合 controller owner UID、目标旧 UID 和确定的 Pod 名称确认补位。不能用创建计数过滤全部健康 Pod。用户模板及非受信更新不得伪造这些字段。旧 UID 未消失则继续核实，新的同名对象与本次身份不符则报告冲突，不接管也不按名字重删。
 
-[创建 PodGroup](../../pkg/controllers/job/job_controller_actions.go#L840) 复用 Job 名和 UID 生成名称，原版直接使用 Job 的 annotations。整组恢复时复制 map 后只在新组写入受保护的 `volcano.sh/recovery-action`，禁止修改 Job 自身注解。重放检查属主、原组 UID 和新组动作键，旧组删除请求必须带旧 UID。Pod 路径保持原组不变。失联节点即使对象消失也仍需独立隔离证据。
+[创建 PodGroup](../../pkg/controllers/job/job_controller_actions.go#L840) 复用 Job 名和 UID 生成名称，原版直接使用 Job 的 annotations。整组恢复时复制 map 后只在新组写入受保护的 `volcano.sh/recovery-action`，禁止修改 Job 自身注解。重放检查属主、原组 UID 和新组动作键，旧组删除请求必须带旧 UID。两种局部路径保持原组不变。失联节点即使对象消失也仍需独立隔离证据。
 
-## 7. 两种粒度的执行时序
+## 7. 三种恢复范围的执行时序
 
-| 步骤 | Job 级 | Pod 级 |
+### 分区如何复用原生通知
+
+- **布局。** 复用 [VCJob 分区规则](./multi-vendor-fault-recovery.md#43-partition-级路径)。在固定规模、满员启动条件下接入分区 Task。Job 和 Task 的 `minAvailable` 仍等于副本数。`minPartitions` 按已有规则处理，显式设置为正时须与满员布局一致。仅声明分区不启用 TaskD 局部协议。
+- **目标。** ClusterD 和设备插件只提供故障与分配证据。Volcano 计算分区成员并逐一调用 `CanReplace`。8 个 worker 每区 2 个时，3 号故障替换 2、3。1 号故障会包含健康的 0 号 Manager，必须在删除前按 `NotApplicable` 判定。不得排除 0 号后只删除 1 号。
+- **协同。** 保持作业 UID、全局 rank、原 PodGroup 和原有网络。所有目标旧实例退出并完成补位，全组满足绑定与分配核验条件后，用同一动作键将原有 `RetryTime` 递增一次。即使跨多个分区，也不按区创建 reset、Manager 或分配新的 rank。原版 TaskD 仍可能重启全组训练进程。
+- **边界。** 逻辑分区不推断 TP 分组、超节点或设备故障域。用户负责让 `partitionPolicy` 与训练运行时可以共同替换的成员集合一致。无新增训练协议或专用调度逻辑。真机验收应证明区外容器保留且训练继续，不能据此宣称原厂专用拓扑重调度已对齐。
+
+### 共用执行流程
+
+| 步骤 | Job 级 | Pod 与 Partition 级 |
 | --- | --- | --- |
-| 提交 | 只保留 Job 范围、旧 PodGroup UID，同步更新版本和预算 | 固定源 UID 集合并扣一次预算，版本不变 |
-| 旧成员 | 按控制属主 UID 和旧版本找齐全组，逐个按实读 UID 优雅删除。确认退出或可靠隔离，按旧 UID 清理 PodGroup | 仅对目标原 UID 优雅终止，保留共享网络、健康容器和 PodGroup |
+| 提交 | 只保留 Job 范围、旧 PodGroup UID，同步更新版本和预算 | 固定所有目标旧 UID 并扣一次预算，版本不变 |
+| 旧成员 | 按控制属主 UID 和旧版本找齐全组，逐个按实读 UID 优雅删除。确认退出或可靠隔离，按旧 UID 清理 PodGroup | 仅对目标原 UID 优雅终止，保留共享网络、目标外容器和 PodGroup |
 | 重建 | 有局部协议时在旧 Manager 退出后归零。建新组并按新版补齐全部 Pod | 以原名、原逻辑 rank 补位，调度按既有队列与优先级执行 |
-| 调度 | 新组和升级后的新组均遵守 Node 上的显式禁调标记、模板与队列策略 | 补位与首次创建共用调度约束，保留健康 Pod，实际分配冲突时不报成功 |
+| 调度 | 新组和升级后的新组均遵守 Node 上的显式禁调标记、模板与队列策略 | 补位与首次创建共用调度约束，保留目标外 Pod，实际分配冲突时不报成功 |
 | 原生通知 | 整组新启，不再加一 | 所有应调度成员已绑定时按 4.2 更新一次，Device Plugin 和 TaskD 按原版处理 |
-| 编排完成 | 新组、版本与运行状态正确，启用设备来源时核验新组分配 | 目标 UID 已更换、健康成员保留、运行状态正常、原生通知已提交。启用设备来源时核验替代 Pod 分配 |
-| 验收 | 从原有证据验证加载及持续训练 | 额外核对健康容器保留、原生通知次数、全组重组和训练进度 |
+| 编排完成 | 新组、版本与运行状态正确，启用设备来源时核验新组分配 | 目标 UID 已更换、目标外成员保留、运行状态正常、原生通知已提交。启用设备来源时核验替代 Pod 分配 |
+| 验收 | 从原有证据验证加载及持续训练 | 额外核对目标外容器保留、原生通知次数、全组重组和训练进度 |
 
 **升级。** 已清空的动作直接丢弃。活动动作先判明确失败，再检查能否完成，最后判断已授权的超时。授权与预算都满足才用一次状态更新转入 Job 步骤，同时清除局部目标和起始时间。旧实例失联且无法证明已隔离时，升级也不得绕过隔离检查。旧动作不能继续补位或重发通知。实际清理所有旧版本成员，包括刚补位的 Pod。无法确认写入结果时重读，无法确认旧执行者退出时等待隔离。没有并行的第二条恢复链。
 ## 8. 权限、运行约束和排查顺序
@@ -488,4 +503,4 @@ kubectl -n mindx-dl get cm -l mx-consumer-volcano=true -o json |
 | 故障注入 | 独立控制 ListAndWatch 设备健康变更、第 3.1 节聚合分片更新和容器退出的顺序。有效记录取自本轮实际分配和可信时间。负例保留过期时间、错误 UID 或不完整配置。测试身份仅在独立测试集群获准写对应输入，生产权限和归属检查不变 |
 | 通知与续训 | 测试只读观察 Volcano 写出的 reset 内容、校验值和动作键，区分初始化、局部递增和整组归零。社区不代写通知或模拟成功回执。文件同步、TaskD 实际消费和训练恢复由原版环境验证 |
 
-**厂商联调。** A3、A5 分别用两个 worker 加一个备用位置试跑，关闭专用分配，验证无 Operator 的设备视图、同名分配、reset 单写和首次落盘。再以 8 个 worker 对照组独立验收 Job、单 Pod、多 Pod 和回退，按场景准备备用位置。分别记录训练进度及失败组合。
+**厂商联调。** A3、A5 分别用两个 worker 加一个备用位置试跑，关闭专用分配，验证无 Operator 的设备视图、同名分配、reset 单写和首次落盘。再以 8 个 worker 对照组独立验收 Job、单 Pod、多 Pod、单分区、多分区和两类局部回退，按场景准备备用位置。分别记录训练进度及失败组合。

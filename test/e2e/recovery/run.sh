@@ -57,4 +57,4 @@ kubectl create namespace mindx-dl
 kubectl create namespace train
 kubectl apply -f test/e2e/recovery/device.yaml
 kubectl -n mindx-dl rollout status daemonset/recovery-device --timeout=2m
-go test -v -count=1 -timeout=8m -tags=recovery_integration -run '^TestRecoveryKind$' ./pkg/controllers/job
+go test -v -count=1 -timeout=12m -tags=recovery_integration -run '^TestRecoveryKind$' ./pkg/controllers/job

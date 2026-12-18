@@ -1,10 +1,10 @@
-# Volcano VCJob 作业级与 Pod 级故障快恢设计
+# Volcano VCJob 的 Pod、Partition 与 Job 级故障快恢设计
 
-开发基线 v10 · [MindCluster 26.2.1 对接详设](./multi-vendor-fault-recovery-mindcluster-26.2.1.md) · [API 复核](./multi-vendor-fault-recovery-review.md#v10-公共-api-复核) · [联合验收方案](./multi-vendor-fault-recovery-acceptance.md) · [源码核查与兼容风险](./multi-vendor-fault-recovery-review.md)
+v10 基线与分区恢复设计 · [MindCluster 26.2.1 对接详设](./multi-vendor-fault-recovery-mindcluster-26.2.1.md) · [API 复核](./multi-vendor-fault-recovery-review.md#v10-公共-api-复核) · [联合验收方案](./multi-vendor-fault-recovery-acceptance.md) · [源码核查与兼容风险](./multi-vendor-fault-recovery-review.md)
 
 [社区提案](./vcjob-recovery-proposal-zh.md) · [用户手册](../user-guide/how_to_use_job_recovery_zh.md) · [CPU 与昇腾测试手册](../development/job-recovery-testing-zh.md)
 
-**状态　分支实现，Alpha，默认关闭。** 独立控制面和 Kind 复用同一套 12 个无卡场景。本文保留设计目标与安全要求，具体可执行范围以两份手册为准。尚未验证 A3、A5 真机续训、原版四组件完整协同或恢复时延。
+**实现进度。** 分支已实现 Pod、Partition 和 Job，Alpha 默认关闭。两级无卡联测共用 17 个场景，覆盖单区恢复和向 Job 回退。独立控制面还验证 [A3 资源别名](../user-guide/how_to_use_job_recovery_zh.md#34-可选的-a3-资源别名)与标准故障键的匹配。多分区目标选择、成员校验和换主重放另有单元测试。详见[实现位置](#6-开发拆分与合入条件)与[分区验收要求](./multi-vendor-fault-recovery-acceptance.md#q--分区恢复)。真机续训与时延尚待 A3、A5 分别验证。
 
 **读图时区分分支能力与验收目标。** 当前 [Job worker](../../pkg/controllers/job/job_controller_recovery.go) 对同组采用一套有效步骤。昇腾[故障源](../../pkg/controllers/job/plugins/ascend/source.go)在分片同步后复核首次 LIST 和后续变化。时间、分片、分配证据或节点身份无法核实时，Job worker 发出 `AttributionPending`，独立的 `PodFailed` 规则仍按原窗口执行。动作受阻时查 `RecoveryBlocked`。下文的 `AllocationConflict`、`IsolationUnconfirmed` 属于设计中的风险分类，当前没有对应的独立事件或外部隔离回执接口。节点不可达时不要从对象消失推断进程已退出。
 
@@ -16,32 +16,32 @@
 
 | 分类 | 范围与边界 | 怎么确认 |
 | --- | --- | --- |
-| 必须交付 | 同一版本支持直接 Job、单个及多个故障 Pod 局部恢复、一次授权的 Pod → Job 回退。保留现有 Job 和 Task 生命周期策略 | J01、P01、P06、F01、T01、T07，A3 和 A5 分开验收 |
-| 社区自验证 | 在普通 CPU 环境中验证 Job、单 Pod、多 Pod、授权升级和重复故障。合入测试不依赖 NPU、昇腾镜像或外部模拟器 | 运行 `make test-recovery`、`make test-recovery-integration` 和 `make e2e-test-recovery` |
+| 必须交付 | Job 整组重建、单个或多个故障 Pod 替换、一个或多个分区重建。Pod 或 Partition 均可按授权回退到 Job 一次 | J01、P01、P06、Q01–Q09、F01、T01、T07，A3 和 A5 分开验收 |
+| 社区自验证 | 在普通 CPU 环境中验证 Job、单 Pod、多 Pod、单分区、多分区、授权升级和重复故障。合入测试不依赖 NPU、昇腾镜像或外部模拟器 | 运行 `make test-recovery`、`make test-recovery-integration` 和 `make e2e-test-recovery` |
 | 有条件支持 | 已归属的在用设备故障，显式订阅的训练 Pod 失败。节点故障只有在启用可信来源且旧实例能安全退出或隔离时才能自动恢复 | I01–I13、F03、E01–E07。证据不足不按名称猜测或强删 |
 | 依赖现有环境 | 集群能显式隔离故障节点和设备，调度器有合适资源可用。原有镜像已能续训，局部模式还须能使用原版 TaskD。用户只写一个插件名即可选择昇腾接入，仍要显式声明策略 | A11–A12、P03–P05、E04、E09–E15 |
 | 首接待证 | 无 Operator 的 ClusterD 持续输出、标准分配链路下的真实设备归属、原生文件同步、重组和续训 | 逐产品、组件版本和镜像组合记录。无卡通过不等同于产品支持 |
-| 本期不支持 | Partition 快恢、同一训练组混合厂商、跨集群恢复、弹性变更、进程级原地修复或迁移、无新信号的训练卡死自动恢复 | 不提前增加枚举、策略字段或进程控制协议。既有 `RestartPartition` 不变 |
+| 本期不支持 | 同一训练组混合厂商、跨集群恢复、弹性变更、进程级原地修复或迁移、无新信号的训练卡死自动恢复 | 不提前增加枚举、策略字段或进程控制协议。既有 `RestartPartition` 不变 |
 | Volcano 不负责 | 选物理卡、设备复位、全局节点隔离与解隔离、训练进程防重、检查点保存与选择、训练进度回报 | 不增加节点代理，不改训练程序、启动命令或框架。`DeviceUnhealthy` 单独跟进 |
 
-## 1. 同一个特性，两条恢复路径
+## 1. 三种恢复范围，共用两条执行路径
 
-**编排与续训分开判定。** 控制器只处理能够从集群对象核实的事实。端到端验收还要证明作业实际继续训练。所有局部用例都回退到 Job，不能算 Pod 级能力通过。
+一个训练组可能允许单成员补位，也可能要求同一并行组内的成员共同重建。用户用 Task 已有的 `partitionPolicy` 描述后者。分区只规定 Pod 的替换集合，不意味着训练进程、通信组或检查点仅在分区内恢复。
 
-| 决策 | Job 级快恢 | Pod 级快恢 |
-| --- | --- | --- |
-| 选择条件 | 首步为 Job，或下一步为 Job 且命中前一步明示的回退条件 | 故障副本集合可独立替换，剩余成员可保留。昇腾首接要求故障集合不含承载 Manager 的 0 号副本 |
-| Kubernetes 变更 | 保留 VCJob UID，整组旧 Pod 退出，PodGroup 按整 Job 重启语义重建，Job 版本加一 | 仅替换目标集合内的 Pod，保留 Job 版本、PodGroup、健康 Pod 及依赖的服务和密钥 |
-| 训练变更 | 沿用工作负载原有的启动和断点续训能力 | 保留健康容器。进程退出、重建和重组由原版 TaskD 与既有训练环境完成 |
-| 编排完成证据 | 旧执行者已停止或被隔离，PodGroup UID 已换，新版全部预期 Pod 正常运行，按需核验新组分配 | 仅替换目标副本，原组及健康成员保留，全部逻辑副本正常运行，按需核验替代 Pod 分配，所需厂商通知已提交 |
-| 端到端验收 | 实际加载同一完整检查点，完成有效优化器更新并持续训练 | 相同要求，另外核对仅替换目标 Pod、健康容器保留、无隐式整组重建 |
-| 失败处理 | 不自动转回 Pod 路径，按失败原因结束或等待人工干预 | 只有规则列出 Job 且命中回退条件时才允许升级一次，升级后按同一 Job 路径清理，未能确认旧组已停止或已隔离时禁止拉起新组 |
+| 比较项 | Pod | Partition | Job |
+| --- | --- | --- | --- |
+| 目标 | 已确认受影响的当前 Pod | 受影响分区内的全部 Pod，包括仍健康的同区成员 | 整组 Pod 和 PodGroup |
+| 8 个 worker，每区 2 个，3 号故障 | 替换 3 | 替换 2、3 | 替换 0–7 |
+| 控制器执行 | 共用局部路径 | 展开目标后复用局部路径 | 整组路径 |
+| 保留对象 | 非目标 Pod、容器及原 PodGroup | 分区外 Pod、容器及原 PodGroup | VCJob UID 保留，组与成员换 UID |
+| 版本和重试 | 版本不变，重试 +1 | 版本不变，同批多个分区共 +1 | 版本和重试各 +1 |
+| 后续步骤 | 可授权回退到 Job | 可授权回退到 Job | 末步 |
 
-`PodFaultDetected` 是 VCJob 的策略事件，不依赖 `ResourceHealthStatus`、`allocatedResourcesStatus` 或独立的设备健康事件。`Pod` 表示替换的 Kubernetes 副本范围。昇腾局部恢复仍可能由 TaskD 重新拉起全部训练进程。
+![同一故障下按 Pod、Partition、Job 替换的成员](./images/job-recovery/08-recovery-scopes.svg)
 
-![同一次故障的局部替换与整组重建](./images/job-recovery/04-pod-vs-job.svg)
+`PodFaultDetected` 仍然只指向当前 Pod 实例。控制器收到 `PodFailed` 或 `PodFaultDetected` 后先匹配策略，再决定是否按分区扩展。无需增加分区事件、分区控制器或新的调度算法。[单个故障 Pod 与整组重建的节点示例](./images/job-recovery/04-pod-vs-job.svg)说明了绑定前后的身份变化。
 
-图中两行是从同一初始状态出发的独立试验。1 号的名字不会变，判断是否换过实例要比较 UID。Pod 路径中保留的是 0 号和 2 号的容器，TaskD 仍可能重启全部训练进程。Job 路径中旧组完全退出后才创建新组。
+**编排与续训分开判定。** 三种范围都要求 VCJob UID 保持不变、被替换的旧执行者安全退出或可靠隔离、成员运行及所需分配核验通过。局部动作还要确认目标外的容器保留、必要的通知已提交。实际续训必须从检查点加载和后续训练进度独立确认。转为 Job 后续训成功只计为回退成功。
 
 ### 1.1 首接部署约束
 
@@ -53,7 +53,7 @@
 
 [原生调用链与替代细节](./multi-vendor-fault-recovery-mindcluster-26.2.1.md#原生职责与替代关系)说明会话回调如何改为 Job worker 的有条件写入，以及哪些原生能力没有迁入。
 
-**首接只复用四个 MindCluster 组件。** 管理面仅保留 ClusterD。计算节点的设备管理使用 Ascend Device Plugin。TaskD 和 MindIO 随训练环境按能力启用，不要求将它们部署成独立 DaemonSet。优先使用原版镜像和公开协议，所需启动参数、挂载、权限与版本必须可列举。
+**昇腾接入只复用四个 MindCluster 组件。** 管理面仅保留 ClusterD。计算节点的设备管理使用 Ascend Device Plugin。TaskD 和 MindIO 随训练环境按能力启用，不要求将它们部署成独立 DaemonSet。优先使用原版镜像和公开协议，所需启动参数、挂载、权限与版本必须可列举。
 
 | 归属 | 组件或功能 | 职责 |
 | --- | --- | --- |
@@ -61,33 +61,35 @@
 | 昇腾社区，集群侧 | ClusterD | 汇聚可用故障信息，提供昇腾故障等级和作用范围。仅启用所选模式需要的协议 |
 | 昇腾社区，训练侧 | TaskD、MindIO | 按训练框架和版本提供进程协调、检查点及恢复能力。具体组合通过兼容测试后开放 |
 | Volcano 社区，管理面 | 故障监听、VCJob controller、Job 插件 | 关联故障、执行策略、管理 Pod 与 PodGroup、对接原生重置通知、控制重试和回退、记录结果 |
-| Volcano 社区，调度面 | 现有 Volcano Scheduler | 根据扩展资源数量、队列、Gang、拓扑与节点约束选择节点。首期不新增厂商调度算法 |
+| Volcano 社区，调度面 | 现有 Volcano Scheduler | 根据扩展资源数量、队列、Gang、拓扑与节点约束选择节点。不引入厂商专用调度算法 |
 | Kubernetes | kubelet、Device Manager | 在已选节点管理可用设备集合，分配设备 ID，调用 Device Plugin。将支持的设备健康状态反映到 Pod 和 Node |
 
-不部署 NodeD、Ascend Operator、Ascend-for-Volcano、其专项 rescheduler 或其他 MindCluster 管理组件。不引入其源码补丁、调度插件、外部动态库或定制 Volcano 镜像。也不把旧算法改写成社区内部的昇腾分支。现有驱动、容器设备运行环境、训练框架和检查点存储属于工作负载前提。首期不新增节点代理。
+**昇腾接入的长期边界。** 不引入 NodeD、Ascend Operator、AscendJob CRD、Ascend-for-Volcano 及其专项 rescheduler。不引入其源码补丁、调度插件、外部动态库或定制 Volcano 镜像。也不把旧算法改写成社区内部的昇腾分支。现有驱动、容器设备运行环境、训练框架和检查点存储属于工作负载前提。首期不新增节点代理。
 
-**范围取舍**　缺少 NodeD 时不承诺节点硬件、网络、存储、关联故障与亚健康的完整诊断。准入检查 API 约束，Job worker 在创建资源前检查插件与模板。实际续训能力由部署验收确认。仅在策略授权且有预算时扩大范围。
+**范围取舍**　节点硬件、网络、存储、关联故障与亚健康的诊断由集群平台负责。准入检查 API 约束，Job worker 在创建资源前检查插件与模板。实际续训能力由部署验收确认。仅在策略授权且有预算时扩大范围。
 
 首接优先验证 **Atlas A3 和 A5**，使用 PyTorch、torchrun、原生 rendezvous 和 MindIO ACP 共享持久路径。2+1 和 8+1 是联调规模，副本数按作业声明。以下限制属于昇腾首接，不进入公共 API。
 
 | 适用范围 | 运行前提 | 不满足时 |
 | --- | --- | --- |
-| 两种范围 | 单集群 VCJob，一个固定规模 `worker` Task，单训练容器，`restartPolicy: Never`，每副本一个节点 rank、进程数一致。独占整卡，现有框架能从共享存储续训 | 不把多训练组、多容器、vNPU、共享卡、依赖 Operator 生成静态 RankTable 或专用拓扑升级的组合列为已支持 |
+| 三种范围 | 单集群 VCJob，一个固定规模 `worker` Task，单训练容器，`restartPolicy: Never`，每副本一个节点 rank、进程数一致。独占整卡，现有框架能从共享存储续训 | 不把多训练组、多容器、vNPU、共享卡、依赖 Operator 生成静态 RankTable 或专用拓扑升级的组合列为已支持 |
 | 只设 Job | 原有训练环境可整组启动，旧组可安全退出或隔离。启用设备故障源时能核实分配 | 无需 TaskD 局部协议。只能冷启动时不得宣称恢复了训练进度 |
-| 含 Pod | 至少两个副本。Job 和 worker 的 `minAvailable` 均等于副本数（[首接采用此限制的依据](./multi-vendor-fault-recovery-mindcluster-26.2.1.md#42-重置-configmap-的逐字节协议)）。现有环境提供 TaskD、rank、组网和原生只读目录，0 号承载 Manager。`ascend-recovery` 补齐 `MINDX_TASK_ID`。模板按主机对同一 Job 的 worker 设置硬反亲和，避免共享重置目录。此布局独立于[故障隔离](#51-恢复沿用标准调度) | 已知缺能力时拒绝含 Pod 步骤的配置。运行时命中 0 号，只有明确授权 `NotApplicable` 才能直达 Job |
+| 含 Pod 或 Partition | 至少两个副本。Job 和 worker 的 `minAvailable` 均等于副本数（[首接采用此限制的依据](./multi-vendor-fault-recovery-mindcluster-26.2.1.md#42-重置-configmap-的逐字节协议)）。现有环境提供 TaskD、rank、组网和原生只读目录，0 号承载 Manager。`ascend-recovery` 补齐 `MINDX_TASK_ID`。模板按主机对同一 Job 的 worker 设置硬反亲和，避免共享重置目录。此布局独立于[故障隔离](#51-恢复沿用标准调度) | 已知缺能力时拒绝含 Pod 或 Partition 步骤的配置。运行时命中 0 号，只有明确授权 `NotApplicable` 才能直达 Job |
 | 资源和安全 | 调度器遵守集群禁调约束，设备分配排除不健康设备，使用原生 reset 时由 Volcano 独占写入 | 资源不足正常排队。缺少对应隔离能力或写入冲突时报告不支持的组合，不能靠重建扩大权限 |
 
 ### 1.2 后续厂商如何接入
+
+![VCJob 公共编排流程与设备及运行时插件之间的接口](./images/job-recovery/07-recovery-boundaries.svg)
 
 沿用 VCJob 插件名选择一套接入实现，每个训练组只选一家。`policies` 决定何时恢复、允许替换哪些副本及能否升级。厂商实现不能自行删除 Pod、扩大范围、修改预算或写 Job 状态。
 
 | 需要提供的能力 | 昇腾首接 | 另一家厂商的最小接法 |
 | --- | --- | --- |
-| 校验工作负载和支持的范围 | 校验单 worker Task、可见的模板约束及 0 号角色 | 只支持 Job 就拒绝 Pod 步骤。对等副本可允许替换 0 号 |
+| 校验工作负载和支持的范围 | 校验单 worker Task、可见的模板约束及 0 号角色 | 只支持 Job 就拒绝两种局部步骤。对等副本可允许替换 0 号 |
 | 识别故障和验证实际分配 | ClusterD 汇总与设备插件绑定信息求交 | 复用 `PodFailed`，或提供能去重、能定位到当前分配的故障事件。允许只上报故障，不强制实现清除协议 |
 | 按需处理原生通知 | 局部补齐后更新原生 reset，启用该协议时整组重启前安全归零 | 无需通知则跳过，不创建空 ConfigMap，不要求 TaskD、rank 或昇腾网络插件 |
 
-Job worker 共用规则匹配、身份复核、预算、删除与补建、升级和完成判定。新增厂商只需在现有二进制内注册接入代码并补测试。首期不新增 provider CRD、独立 controller、动态加载框架或统一训练 RPC。实现位置见[跨厂商边界](./multi-vendor-fault-recovery-mindcluster-26.2.1.md#62-跨厂商边界)。
+Job worker 共用规则匹配、身份复核、预算、删除与补建、升级和完成判定。新增厂商需在控制器内注册插件实现并补充测试。使用外部故障报告时还需接入对应的事件监听和作业唤醒逻辑。首期不新增 provider CRD、独立 controller、动态加载框架或统一训练 RPC。实现位置见[跨厂商边界](./multi-vendor-fault-recovery-mindcluster-26.2.1.md#62-跨厂商边界)。
 
 ## 2. 管理面职责与数据流
 
@@ -97,14 +99,14 @@ Job worker 共用规则匹配、身份复核、预算、删除与补建、升级
 
 - **故障监听**在 controller-manager 内使用带筛选条件的 ConfigMap informer，按节点查共享 Pod 索引，唤醒受影响的 Job。它不写 Job 状态，不直接删除 Pod。
 - **Job worker**串行处理用户意图、现有策略和故障证据。同一 Job 可以同时涉及多个故障，任一时刻只执行一个恢复动作。只有该入口能承诺动作、更新预算、删除和补建副本。
-- **VCJob 插件**通过 `spec.plugins.ascend-recovery` 选择昇腾接入。只按插件名补齐 `svc` 和 `hcclrank`，分别提供常规网络和 rank 注解。含 Pod 步骤时，专用插件在建 Pod 前自动补齐训练容器的 `MINDX_TASK_ID=VCJob UID`。不改调度约束、训练程序、挂载或 API 凭据。存量 svc 的常规 hosts 卷、环境变量和网络策略行为保留。
+- **VCJob 插件**通过 `spec.plugins.ascend-recovery` 选择昇腾接入。只按插件名补齐 `svc` 和 `hcclrank`，分别提供常规网络和 rank 注解。含 Pod 或 Partition 步骤时，专用插件在建 Pod 前自动补齐训练容器的 `MINDX_TASK_ID=VCJob UID`。不改调度约束、训练程序、挂载或 API 凭据。存量 svc 的常规 hosts 卷、环境变量和网络策略行为保留。
 - **社区调度器**处理扩展资源、队列、Gang、NodeAffinity 和拓扑。训练协议的更新不依赖调度器的会话结束回调。
 
 ### 2.1 两条输入都独立于设备健康事件特性
 
 | 输入 | 归属与有效性 | 行为 |
 | --- | --- | --- |
-| `PodFaultDetected` | 昇腾来源为 ClusterD 的 `mindx-dl/cluster-info-device-<i>`。从节点条目的 `<资源名>-Fault` 解析 `npu_name`、故障类型、处理级别及故障发生时间。与 Device Plugin 可信实际分配求交 | 仅为已确认受影响的当前 Pod 生成候选事件。Pod 可以仍在 Running，由匹配到的规则决定是否发起恢复 |
+| `PodFaultDetected` | 昇腾来源为 ClusterD 的 `mindx-dl/cluster-info-device-<i>`。按设备类型从 `huawei.com/Ascend910-Fault` 或 `huawei.com/npu-Fault` 解析 `npu_name`、故障类型、处理级别及故障发生时间。与 Device Plugin 可信实际分配求交 | 仅为已确认受影响的当前 Pod 生成候选事件。Pod 可以仍在 Running，由匹配到的规则决定是否发起恢复 |
 | `PodFailed` | 仅处理显式开启触发的当前训练 Pod 失败。核对控制器属主、Job 版本、Pod UID、任务与 index，排除已标记的主动删除、已过期实例与非训练容器 | 无硬件证据时也可执行。业务失败本身不构成设备隔离依据。近同时到达的硬件信号合并到同一动作 |
 | 信息不完整或过期 | 没有可信分配记录，两个同名 Pod 无法区分，或 ClusterD 分片尚未同步 | 等待可验证的新证据，不根据资源请求、同节点部署或 Pod 名称猜测受影响 Job。已确认归属的独立业务失败仍按其策略执行 |
 
@@ -173,7 +175,7 @@ plugins:
   hcclrank: []
 ```
 
-`[Job]`、`[Pod]` 和 `[Pod, Job]` 适用同一默认值。[默认化入口](../../pkg/webhooks/admission/jobs/mutate/mutate_job.go#L235) 只看 `spec.plugins`，补缺项、保留显式参数，不推导恢复范围或添加策略。`svc` 负责无头 Service、hosts ConfigMap 和默认入站 NetworkPolicy，`hcclrank` 负责 rank 注解。纯 Job 也有这些网络和注解变化，但不启用 TaskD 局部协议。显式关闭未就绪地址发布时保留原值，只有生效步骤包含 Pod 时才由 Job worker 报告冲突。`ascend-recovery` 不重复调用依赖。详见[昇腾插件分工](./multi-vendor-fault-recovery-mindcluster-26.2.1.md)。
+五种合法步骤组合适用同一插件默认值。[默认化入口](../../pkg/webhooks/admission/jobs/mutate/mutate_job.go#L235) 只看 `spec.plugins`，补缺项、保留显式参数，不推导恢复范围或添加策略。`svc` 负责无头 Service、hosts ConfigMap 和默认入站 NetworkPolicy，`hcclrank` 负责 rank 注解。纯 Job 也有这些网络和注解变化，但不启用 TaskD 局部协议。显式关闭未就绪地址发布时保留原值，只有生效步骤包含 Pod 或 Partition 时才由 Job worker 报告冲突。`ascend-recovery` 不重复调用依赖。详见[昇腾插件分工](./multi-vendor-fault-recovery-mindcluster-26.2.1.md)。
 
 **只允许整组恢复**时，用以下片段替换上例的规则。只订阅已归属的外部故障时无需同时接管普通业务失败。
 
@@ -186,20 +188,48 @@ policies:
         - scope: Job
 ```
 
+### 分区策略示例
+
+该片段与[社区提案](./vcjob-recovery-proposal-zh.md#22-按分区恢复)一致，仅展示相关字段。分区由 Task 声明，Job 级和 Task 级规则均能引用。给已有的分区作业增加 `Recover` 时无需重复填写分区大小。
+
+```yaml
+spec:
+  minAvailable: 8
+  maxRetry: 3
+  policies:
+    - events: [PodFailed, PodFaultDetected]
+      action: Recover
+      recovery:
+        steps:
+          - scope: Partition
+            fallbackOn: [NotApplicable, Failure, Timeout]
+            timeoutSeconds: 120
+          - scope: Job
+  tasks:
+    - name: worker
+      replicas: 8
+      minAvailable: 8
+      partitionPolicy:
+        totalPartitions: 4
+        partitionSize: 2
+        minPartitions: 4
+```
+
 **字段与准入约定**
 
 | 位置 | 契约 |
 | --- | --- |
 | `event` / `events` | 首期 `Recover` 选择 `event` 或非空去重的 `events` 之一，显式匹配 `PodFaultDetected`、`PodFailed` 或两者。不接受 `*`、其他事件或直接用 `exitCode` 触发新动作。新事件只搭配 Recover。原有退出码规则可继续选择普通动作 |
 | `action` / `recovery` | 保留 `RestartPod`、`RestartPartition`、`RestartJob` 的现有行为。仅 `Recover` 要求并允许 `recovery`。禁用特性时拒绝新配置，其他动作不受影响 |
-| `recovery.steps` | 有序、非空、整体更新。首期合法顺序为 `[Job]`、`[Pod]`、`[Pod, Job]`。每个范围最多出现一次，只允许扩大范围，Job 只能在末尾。没有下一步就没有扩大删除范围的授权 |
-| `steps[].scope` | 必填，首期枚举 `Pod`、`Job`，表示本步的副本重建范围。Pod 只换已确认受影响且共同获授权的逻辑副本集合，单副本是其特例，Job 重建整组 Pod 及 PodGroup，均保留 VCJob UID。训练进程的协调范围可更大 |
+| `recovery.steps` | 有序、非空、整体更新。仅接受 `[Pod]`、`[Partition]`、`[Job]`、`[Pod, Job]`、`[Partition, Job]`。Pod 和 Partition 二选一作为局部步骤，Job 只能在末尾。禁止 `Pod → Partition`、三级串联、逆序及重复 |
+| `steps[].scope` | 枚举 `Pod`、`Partition`、`Job`。只有显式选择 Partition 才能将同区健康成员纳入本次局部替换。配置了分区的 Task 仍可单独选择 Pod 或 Job |
+| `tasks[].partitionPolicy` | 复用 [Task 分区定义](../../staging/src/volcano.sh/apis/pkg/apis/batch/v1alpha1/job.go#L283)及[原有准入校验](../../pkg/webhooks/admission/jobs/validate/admit_job.go#L318)。数量和大小均为正，乘积等于副本数。`minPartitions` 控制调度最小分区数，不决定恢复目标 |
 | `steps[].timeoutSeconds` | 仅当本步 `fallbackOn` 含 `Timeout` 时可设，为正整数秒，省略取 600。自该步提交起按墙钟计时，含资源排队。没有超时回退就不启动计时器，末步沿用正常调度和失败处理 |
 | `steps[].fallbackOn` | 非末步可选，省略时仅允许 `[Failure]`。显式配置为非空、无重复的 `NotApplicable`、`Failure`、`Timeout` 子集。多个值取或，顺序无关。末步禁止配置。仅允许进入紧邻的下一步 |
 | `policies[].timeout` | 保留既有 `metav1.Duration`，例如 `30s` 表示首次动作前等待 30 秒。仅等待一次，计入端到端时延，不占用步骤时限。到期重新核对目标和故障，原信号解除且无其他有效信号则取消。首期不提供额外的步骤间等待参数 |
 | `spec.maxRetry` | 沿用 Job 预算。仅已提交的尝试扣账。在 Task 规则中选择 `Recover` 仍使用 Job 预算。`spec.tasks[].maxRetry` 继续服务于 [TaskFailed 判断](../../pkg/controllers/cache/cache.go#L309)，TaskD 进程重启上限和协议计数独立 |
 
-**API 实现边界。** 在 [LifecyclePolicy](../../staging/src/volcano.sh/apis/pkg/apis/batch/v1alpha1/job.go#L198) 中新增可选指针 `Recovery *RecoveryPolicy`，protobuf 字段号 6。在 [JobStatus](../../staging/src/volcano.sh/apis/pkg/apis/batch/v1alpha1/job.go#L426) 中新增可选指针 `Recovery *RecoveryStatus`，字段号 14。事件常量 `PodFaultDetectedEvent` 和动作常量 `RecoverAction` 分别使用已有 bus.Event、bus.Action 类型。以下摘自[恢复类型定义](../../staging/src/volcano.sh/apis/pkg/apis/batch/v1alpha1/recovery.go)，省略生成标记和序列化标签。`RecoveryPolicy` 是 Go 类型名，YAML 参数名为 `recovery`，位于单条生命周期策略内部。
+**API 实现边界。** 在 [LifecyclePolicy](../../staging/src/volcano.sh/apis/pkg/apis/batch/v1alpha1/job.go#L198) 中新增可选指针 `Recovery *RecoveryPolicy`，protobuf 字段号 6。在 [JobStatus](../../staging/src/volcano.sh/apis/pkg/apis/batch/v1alpha1/job.go#L426) 中新增可选指针 `Recovery *RecoveryStatus`，字段号 14。事件常量 `PodFaultDetectedEvent` 和动作常量 `RecoverAction` 分别使用已有 bus.Event、bus.Action 类型。以下为简化后的类型，完整实现见[恢复类型定义](../../staging/src/volcano.sh/apis/pkg/apis/batch/v1alpha1/recovery.go)，省略生成标记和序列化标签。`RecoveryPolicy` 是 Go 类型名，YAML 参数名为 `recovery`，位于单条生命周期策略内部。
 
 ```go
 type RecoveryPolicy struct {
@@ -212,7 +242,7 @@ type RecoveryStep struct {
     FallbackOn     []RecoveryFallbackReason
 }
 
-type RecoveryScope string          // Pod, Job
+type RecoveryScope string          // Pod, Partition, Job
 type RecoveryFallbackReason string // NotApplicable, Failure, Timeout
 ```
 
@@ -262,18 +292,19 @@ policies:
 
 ### 3.1 确定性选择与预算
 
-首期处理一个固定规模的训练组。每个来源仍按 Task 优先、Job 其次匹配。对同一训练组可生效的 Recover 规则要求默认化后的步骤相同（含时限及回退授权，集合顺序忽略），Job worker 发现冲突时指出具体规则，停止创建。不同事件可以有各自的首次延迟。活动期间禁止修改策略、插件、预算和副本布局。因而用当前 scope 就能找到唯一后继，无需持久化规则副本或计算多条策略的交集。不同 Task 的多组联合恢复、Partition 留待有实际用例后扩展。
+首期处理一个固定规模的训练组。每个来源仍按 Task 优先、Job 其次匹配。对同一训练组可生效的 Recover 规则要求默认化后的步骤相同（含时限及回退授权，集合顺序忽略），Job worker 发现冲突时指出具体规则，停止创建。不同事件可以有各自的首次延迟。活动期间禁止修改策略、插件、预算和副本布局。因而用当前 scope 就能找到唯一后继，无需持久化规则副本或计算多条策略的交集。Partition 在单个 Task 内计算，不跨 Task 联合恢复。若两类事件分别配置 Pod 与 Partition，同组生效步骤不一致，拒绝启动。
 
 | 判断 | 动作 | 重试增量 |
 | --- | --- | --- |
 | 首步为 Job | 提交时版本加一，按旧版本清理整组，新版本补齐全部副本 | Job +1 |
 | 首步为 Pod 且已有一个或多个可局部替换的逻辑副本 | 一次选定所有已到期且匹配的源 UID，按旧 UID 去重、按名称稳定排序 | Pod 共 +1 |
-| `NotApplicable`，如昇腾目标含 0 号 | 仅当前步明确授权时直达下一步，未执行 Pod | Job +1 |
-| `Failure`，如替代 Pod 失败、已提交后保留成员经直接 GET 确认被删、原 PodGroup 删除或进入删除中 | 核实仍为当前动作后，仅按 Failure 授权升级。明确失败不等到超时绕过授权 | 已提交 Pod +1，实际升级再 +1 |
+| 首步为 Partition | 将已到期的源 UID 展开为受影响分区内全部当前成员的并集，冻结旧 UID，按名称稳定排序 | Partition 共 +1 |
+| `NotApplicable`，如目标含不可替换成员、覆盖全组 | 仅当前步明确授权且有预算时直达 Job，未提交局部动作 | Job +1 |
+| `Failure`，如替代 Pod 失败、已提交后保留成员经直接 GET 确认被删、原 PodGroup 删除或进入删除中 | 核实仍为当前动作后，仅按 Failure 授权升级。明确失败不等到超时绕过授权 | 已提交局部动作 +1，实际升级再 +1 |
 | `Timeout`，到期仍未完成且没有明确失败 | 缺副本、未绑定、未运行、运行中分配核验未通过或确认通知未写入，按授权升级一次。已写入则幂等收尾。归属冲突、写入结果未知、旧实例未安全退出时先核验 | 同上 |
 | 证据不足、写入结果未知、预算不足或没有授权 | 先查明已有副作用。不可安全继续则保留现场和诊断，不扩大删除范围 | 不新增 |
 
-**预算约定。** 按 [Restarting 判断](../../pkg/controllers/job/state/restarting.go#L31)，`retryCount >= maxRetry` 时进入失败。快恢承诺动作前计算 `remaining = max(0, maxRetry - 1 - retryCount)`，使用[默认化](../../pkg/webhooks/admission/jobs/mutate/mutate_job.go#L161)后的上限。Job worker 要求 `maxRetry >= 1 + len(steps)`，仅计算生效的步骤。初始计数为 0 时，`maxRetry: 3` 可执行一次 Pod 和一次 Job，`2` 允许单步，`1` 无可用重建机会。若双步骤仅余一次预算，只有显式配置 `NotApplicable` 才能将最后一次用于 Job。仅配置 `[Pod]` 时仍可将最后一次用于 Pod。预算为零时报告 `RetryLimitReached`，不删除、不发通知。失败或超时不退还已消耗的次数。未启用快恢的作业保持原有行为。
+**预算约定。** 按 [Restarting 判断](../../pkg/controllers/job/state/restarting.go#L31)，`retryCount >= maxRetry` 时进入失败。快恢承诺动作前计算 `remaining = max(0, maxRetry - 1 - retryCount)`，使用[默认化](../../pkg/webhooks/admission/jobs/mutate/mutate_job.go#L161)后的上限。Job worker 要求 `maxRetry >= 1 + len(steps)`，仅计算生效的步骤。初始计数为 0 时，`maxRetry: 3` 可执行一次局部动作和一次 Job，`2` 允许单步，`1` 无可用重建机会。若双步骤仅余一次预算，只有显式配置 `NotApplicable` 才能将最后一次用于 Job。仅配置 `[Pod]` 或 `[Partition]` 时仍可将最后一次用于相应局部动作。预算为零时报告 `RetryLimitReached`，不删除、不发通知。失败或超时不退还已消耗的次数。未启用快恢的作业保持原有行为。
 
 工作队列重试、状态冲突和 TaskD 内部重启不消耗 Job 预算。禁止通过普通同步或延迟的 RestartJob 绕过本次裁决。终止和删除命令优先。
 
@@ -281,27 +312,31 @@ policies:
 
 `status.recovery` 是可选字段。空值表示无活动恢复。编排完成时以动作键和资源版本为条件清空，不保存历史、不引入新的 JobPhase、条件集合或每个 Pod 的子状态。用户通过原有 Job 状态、Event 和日志定位原因。
 
+以下为每区两个副本、3 号故障时的分区动作示例。同区 2 号即使仍然健康，也要固定其旧 UID。若选择 Pod 范围，`targets` 则只有 3 号。
+
 ```yaml
 status:
   version: 7
   retryCount: 1
   recovery:
-    scope: Pod
+    scope: Partition
     startedAt: "2026-12-17T02:00:00Z"
     podGroupUID: pg-a
     targets:
+      - name: train-worker-2
+        uid: pod-2-old
       - name: train-worker-3
-        uid: pod-a
+        uid: pod-3-old
 ```
 
 | 当前动作按需保存的字段 | 换主时为什么需要 |
 | --- | --- |
 | `scope` | 区分局部补位与整组重建，决定允许操作的对象 |
-| `startedAt` | 仅允许 `Timeout` 升级的 Pod 步骤写入。换主从原提交时刻计算，缺失时报告异常，不重新起算或据此升级 |
-| `podGroupUID` | Pod 路径验证原组仍在。Job 路径只删除原组，不能误删新组 |
-| `targets` | 仅 Pod 步骤保存源 Pod 的 `name` 和旧 `uid`，限定删除范围 |
+| `startedAt` | 仅允许 `Timeout` 升级的局部步骤写入。换主从原提交时刻计算，缺失时报告异常，不重新起算或据此升级 |
+| `podGroupUID` | 两种局部路径都验证原组仍在。Job 路径只删除原组，不能误删新组 |
+| `targets` | Pod 和 Partition 都保存每个目标的 `name` 和旧 `uid`。分区展开后包含同区健康成员，不另存分区列表或故障源副本 |
 
-复用 `metadata.uid / status.version / status.retryCount` 标识一次已提交动作，下面简称动作键。它由现有值推导，不再增加 ID。Pod 动作保留版本，目标集在提交后固定，超限不得截断执行。直接整组、跳过局部和升级后的 Job 动作都只留 `scope: Job` 和 `podGroupUID`。升级时在递增版本和扣账的同一次更新中移除 `targets` 和 `startedAt`。
+复用 `metadata.uid / status.version / status.retryCount` 标识一次已提交动作，下面简称动作键。它由现有值推导，不再增加 ID。两种局部动作保留版本，目标集在提交后固定，超限不得截断执行。直接整组、跳过局部和升级后的 Job 动作都只留 `scope: Job` 和 `podGroupUID`。升级时在递增版本和扣账的同一次更新中移除 `targets` 和 `startedAt`。
 
 ### 3.3 连续故障与幂等
 
@@ -309,9 +344,9 @@ status:
 
 | 观测顺序 | 调和结果 |
 | --- | --- |
-| 3 号的 PodFailed、同因硬件告警、重复 watch 同时或乱序抵达 | 最多提交一次。提交时 3、6 同时受影响就一次换两者，扣一次 |
+| 3 号的 PodFailed、同因硬件告警、重复 watch 同时或乱序抵达 | 最多提交一次。3、6 同批受影响时，Pod 替换两者，Partition 按分区并集替换，均扣一次 |
 | 旧 3 号 A 已换为同名 B，又收到 A 的失败或旧芯片记录 | 丢弃旧 UID。持续告警不能映射成 B 的新故障 |
-| 局部执行中 6 号新坏，或 B 自身明确失败 | 不开启第二个 Pod 动作。若本步尚未完成，按 Failure 及预算判断是否转 Job。无授权就停在当前范围并报告，不能改用超时升级 |
+| 局部执行中 6 号新坏，或 B 自身明确失败 | 不开启第二个局部动作。若本步尚未完成，按 Failure 及预算判断是否转 Job。无授权就停在当前范围并报告，不能改用超时升级 |
 | 上一步已清空后，B 或 6 号发生独立新故障 | 重新匹配并检查剩余预算。仅写入通知还不能认定上一步已完成 |
 | Job 重建期间收到旧版本故障 | 旧事件直接过滤。新版本明确失败按末步失败报告，不循环扩大或自动重开 |
 | Pod 仍 Running，训练无进展，无可信新事件 | 不触发第二次动作。ClusterD 不保证再次报告，外部监控提示排查 |
@@ -328,12 +363,12 @@ status:
 
 **幂等边界。** 上述保护防止重放同一次控制面操作。多个 Kubernetes 对象没有跨对象事务。对象被外部强删、写结果未知或新旧身份冲突时先核实，不能凭超时宣称失败后再写一次。TaskD 内部的进程重启次数不参与 Volcano 的幂等判定。
 
-## 4. 两条路径与安全回退
+## 4. 两条执行路径与安全回退
 
 ### 4.1 Job 级路径
 
 1. 先核实故障归属、授权和预算。原子提交 `scope: Job`、新版号和预算。与普通重启共用删除、创建函数，跳过其重复计数和递增版本的逻辑。
-2. 逐个核实 VCJob 控制属主 UID 和旧版本，按实读 Pod UID 条件删除，包括升级前刚补位的成员。确认旧执行者已经退出或被可靠隔离。再清理旧 PodGroup，保留 VCJob。若需原生初始化，在旧执行者失效后执行。昇腾含 Pod 步骤的作业此时安全归零，纯 Job 无需局部协议。
+2. 逐个核实 VCJob 控制属主 UID 和旧版本，按实读 Pod UID 条件删除，包括升级前刚补位的成员。确认旧执行者已经退出或被可靠隔离。再清理旧 PodGroup，保留 VCJob。若需原生初始化，在旧执行者失效后执行。昇腾含局部步骤的作业此时安全归零，纯 Job 无需局部协议。
 3. 重建 PodGroup 与整组 Pod。全组按原模板参与调度。核实全组版本、逻辑成员、调度、运行状态和适用的分配证据后清空当前动作。框架沿用原先的恢复行为。
 
 ### 4.2 Pod 级路径
@@ -342,7 +377,22 @@ status:
 2. 在通用 `syncJob` 删除和补建之前进入同一调和分支，不写失同步注解。对可达节点使用正常优雅终止，核实旧实例停止再补建。失联节点按 5.2 处理。没有自建进程退出应答。
 3. 按原模板和逻辑名称补位。所有预期成员均已绑定、身份正确、未终止且无已确认的分配冲突时，按需完成原生通知，不等 ClusterD 更新。昇腾保留原 rank 并更新一次 reset。核实成员运行状态、适用的分配证据及必要通知后清空动作，不等训练步数。
 
-### 4.3 从 Pod 升级到 Job
+### 4.3 Partition 级路径
+
+**分区只改变局部动作提交前的目标选择。** [Pod 创建逻辑](../../pkg/controllers/job/job_controller_util.go#L176)按从 0 开始的 Task 副本序号整除 `partitionSize`，写入 [`volcano.sh/partition-id`](../../staging/src/volcano.sh/apis/pkg/apis/batch/v1alpha1/labels.go#L27)。恢复沿用此映射。逻辑序号来自预期副本名与 Task 布局，不能用设备 ID、训练进程 rank、节点、HyperNode 或可变标签替代。
+
+1. **先校验配置。** Webhook 复用分区字段及步骤格式校验。Job worker 在创建资源前解析有效策略，确认 Partition 有有效的 `partitionPolicy`，插件接受该布局。缺失、矛盾或不支持按配置错误处理，不能靠 `NotApplicable` 回避。未开启 `Recover` 的作业沿用原逻辑。
+2. **确定源成员。** 只收集已到期、归属可信、命中同一有效策略的故障实例。先核对属主 UID、版本、Task、预期逻辑名和当前 UID。事件始终来自故障 Pod。同区健康成员无需伪造故障，用户选择 Partition 已授权整区替换。
+3. **展开并核实。** 取每个源成员的分区编号，对分区去重，枚举各区的全部预期序号。按当前完整成员视图核对身份及分区标签。成员缺失、正在退出、标签缺失或不符、同名 UID 冲突时重读并报告原因，不扣账、不删除、不升级。不能仅凭标签选择器决定删除对象。
+4. **判定适用性。** 用 `Provider.CanReplace` 逐一检查展开后的所有成员。包含不可替换成员、覆盖全组或双步预算不足时，整个局部动作按 `NotApplicable` 处理，不跳过某个成员或仅执行部分分区。`partitionSize: 1` 时目标等同单成员分区，`totalPartitions: 1` 时命中即覆盖全组。
+5. **提交一次，执行一次。** 以一次带资源版本的 Job 状态更新写入 `scope: Partition`、原 PodGroup UID、按名称排序的全部旧成员身份，按需写入 `startedAt`，同时扣一次预算。提交后复用 4.2 的删除、补建、通知和完成逻辑。保留原 PodGroup、[子组配置](../../pkg/controllers/job/job_controller_actions.go#L1178)和目标外成员。按旧 UID 逐个删除，全部目标旧实例安全退出后才补建，替代 Pod 沿用原序号、分区标签和模板，通知和完成前再次核对分区身份。调度器原有的子组与资源约束继续生效。
+6. **重放与并发。** 持久化的是整批目标，删除和补建不是跨 Pod 事务。部分删除后换主只按已存 `targets` 继续，旧 UID 已被替换时核实新实例，不能再按分区标签重新圈选。旧目标重复报错不追加动作。替代实例或区外保留成员发生新失败，按本次 `Failure` 判断，不追加分区。整批共用一个时限和一个通知动作键。
+
+例中 3 号故障时目标为 `{2,3}`。2、3 同时报错仍为 `{2,3}`，3、6 同时报错为 `{2,3,6,7}`。同批多区只要一个分区含不可替换成员，整个局部动作都不能提交。证据不足与明确不可替换须分别处理。
+
+[普通 `RestartPartition`](../../pkg/controllers/job/job_controller_actions.go#L122) 按 Task 与分区查找目标。`Recover` 复用其分区定义，沿用自己的动作提交和 UID 校验流程，不额外发出 `RestartPartition` 命令。无需增加分区级状态、计数器、CRD 或专用调度器。
+
+### 4.4 从 Pod 或 Partition 回退到 Job
 
 ![同批双故障的资源等待、授权升级和无授权分支](./images/job-recovery/05-capacity-fallback.svg)
 
@@ -356,7 +406,7 @@ status:
 
 - **恢复控制器不预判空闲容量。** 核实身份与旧成员退出或隔离后，按正常路径提交 PodGroup 或替代 Pod。沿用原队列、优先级、Gang 和拓扑条件。无额外容量计时器，也不设置阻止调度的 scheduling gate。若先等到资源空闲才创建 Pod，[preempt](../../pkg/scheduler/actions/preempt/preempt.go#L113) 就看不到此次补位所需的 Pending task。
 - **资源由现有调度器获取。** 先按正常调度争取空闲资源。按集群配置，同队列可由 `preempt` 抢占，跨队列可由 [reclaim](../../pkg/scheduler/actions/reclaim/reclaim.go#L191) 回收。二者受队列策略、作业准入、可抢占性、优先级及 Gang 保护等限制，不保证成功。控制器不主动驱逐其他作业，不改变集群调度配置。
-- **只在策略允许超时升级时计时。** 到期执行 4.3 的复查，其余纯调度等待由现有队列处理。全部排队时间计入端到端时延。
+- **只在策略允许超时升级时计时。** 到期执行 4.4 的复查，其余纯调度等待由现有队列处理。全部排队时间计入端到端时延。
 
 ### 5.1 恢复沿用标准调度
 
@@ -375,7 +425,7 @@ status:
 
 **实际分配冲突的设计目标。** 只有可信证据表明本次分配违反仍生效且适用于该 Pod 的明确隔离约束，才在 VCJob 上报告 `AllocationConflict` Warning。记录 Pod UID、节点、设备和证据时间。旧告警、汇总时间、资源总数或绑定后才施加的禁调标记均不能独立证明这一点。控制器不新增设备健康查询链路。
 
-发生冲突时保留现场，Pod 可能仍在运行。暂缓尚未发送的通知，不重复发送、不报完成、不按同一告警循环删除。根据原隔离来源复核，冲突消除后重读当前动作继续执行。真实冲突下仍遵循[原回退规则](#43-从-pod-升级到-job)和[现场处置](./multi-vendor-fault-recovery-mindcluster-26.2.1.md#分配冲突长时间未解除)。超时不能替代隔离证明。
+发生冲突时保留现场，Pod 可能仍在运行。暂缓尚未发送的通知，不重复发送、不报完成、不按同一告警循环删除。根据原隔离来源复核，冲突消除后重读当前动作继续执行。真实冲突下仍遵循[原回退规则](#44-从-pod-或-partition-回退到-job)和[现场处置](./multi-vendor-fault-recovery-mindcluster-26.2.1.md#分配冲突长时间未解除)。超时不能替代隔离证明。
 
 昇腾局部模式要求模板用主机硬反亲和分开同作业 worker，以保护同机共享的 reset 目录。该布局从初建起生效，与节点故障标记无关。
 
@@ -407,6 +457,15 @@ Volcano 只记录编排事实。独立验收通过现有训练日志、指标或
 
 ## 6. 开发拆分与合入条件
 
-**社区合入。** 策略、单一 Job worker、两种恢复范围及授权回退与测试一并开发。昇腾接入同时交付分配和故障样本、插件与 reset 协议断言。快恢相关 PR 必须通过[无卡编排验收](./multi-vendor-fault-recovery-acceptance.md#社区无卡自验证)。生产代码不提供测试开关、故障注入接口或跳过校验的路径。
+**Partition 实现位置。** 对应[分区验收](./multi-vendor-fault-recovery-acceptance.md#q--分区恢复)。
+
+| 位置 | 实现要点 |
+| --- | --- |
+| [API 类型](../../staging/src/volcano.sh/apis/pkg/apis/batch/v1alpha1/recovery.go) | 增加 `RecoveryScopePartition`，同步规则及状态的枚举、API 注释、VCJob 与 CronJob CRD 及生成产物。保持最多两步 |
+| [规则解析](../../pkg/controllers/job/recovery/policy.go) | 扩展 `ValidatePolicy` 和 `Plan.Local()`，`Resolve` 校验分区布局。局部步骤限 Pod 或 Partition，回退只到 Job |
+| [Job worker](../../pkg/controllers/job/job_controller_recovery_actions.go) | `commitRecovery` 提交前展开目标，写入实际首步范围。重放、原组缺失处理、超时与通知分支识别两种局部范围，活跃范围必须匹配生效策略 |
+| [昇腾插件](../../pkg/controllers/job/plugins/ascend/ascend.go)及[通知](../../pkg/controllers/job/plugins/ascend/reset.go) | 解除对有效分区配置的一律拒绝，保留满员及角色约束。局部通知允许 Partition，动作键和原生字节协议不变 |
+
+**社区合入。** 策略、单一 Job worker、三种恢复范围及授权回退与测试一并开发。昇腾接入同时交付分配和故障样本、插件与 reset 协议断言。快恢相关 PR 必须通过[无卡编排验收](./multi-vendor-fault-recovery-acceptance.md#社区无卡自验证)。生产代码不提供测试开关、故障注入接口或跳过校验的路径。
 
 **厂商兼容性。** 在 A3、A5 分别验证无定制调度器的实际分配、无 Operator 的设备视图、原生文件同步、进程恢复与持续训练。按[联合验收](./multi-vendor-fault-recovery-acceptance.md#1-验收结论如何判定)单列通过的产品组合。没有真机证据时只能声明编排验证结果，不能宣布产品已支持、与原生等价或有性能收益。
