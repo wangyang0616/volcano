@@ -59,7 +59,7 @@ VCJob 已有 `RestartPod`、`RestartPartition`、`RestartTask` 和 `RestartJob`�
 
 | 支持 | 边界 |
 | --- | --- |
-| 一个固定规模训练组，支持替换故障 Pod、重建受影响分区、整组重建，以及局部向整组回退一次 | 首版限一个 Task。多训练组、弹性扩缩、跨集群和混合厂商训练留待后续讨论 |
+| 一个固定规模训练组，支持替换故障 Pod、重建受影响分区、整组重建，以及局部向整组回退一次 | 支持一个 Task 模板创建多个 Pod。多个 Task 模板、弹性扩缩和混合厂商训练留待后续讨论 |
 | 接收 Pod 失败和能归属到当前 Pod 的外部故障 | 设备诊断、选卡、复位、节点隔离与解隔离由现有平台负责。`DeviceUnhealthy` 独立演进 |
 | 局部恢复保留目标集合外的 Pod 和容器，按需通知训练运行时 | 运行时仍可能重启所有训练进程。Volcano 不修改训练脚本，不注入进程重启代理，不要求训练进度回执 |
 | 复用现有调度机制 | 不承诺备用容量或恢复时延。平台通过明确的节点和设备健康约束阻止错误分配 |
@@ -184,7 +184,7 @@ policies:
 
 ### 3.2 复用现有重试上限
 
-可用恢复次数为 `spec.maxRetry - 1 - status.retryCount`。首次运行占一次，单步至少要求 `maxRetry: 2`，两步至少要求 `maxRetry: 3`。同批多个目标合并为一次局部动作。
+Job 的 `spec.maxRetry: -1` 允许普通重启和快恢不限次数，仍记账、去重并遵守单次故障的回退授权。省略或设为 0 仍默认 3。正数时可用恢复次数为 `max(0, spec.maxRetry - 1 - status.retryCount)`。首次运行占一次。为单步或完整两步留足次数，建议分别设置至少 2 或 3。执行动作时检查剩余次数，启动时不按步骤数拦截。同批多个目标合并为一次局部动作。
 
 以下结果均从 `maxRetry: 3`、`retryCount: 0`、`version: 0` 独立开始。
 
@@ -203,7 +203,7 @@ policies:
 
 ### 4.1 数据流与职责
 
-1. **准入。** Webhook 校验功能开关和规则格式，按插件名补齐依赖。Job worker 负责解析生效规则、检查训练组和厂商前提。模板不满足要求时报告原因，禁止据此扩大恢复范围。
+1. **准入。** Webhook 校验功能开关和规则格式，按需补齐插件依赖。Job worker 负责解析生效规则、检查训练组和厂商前提。模板不满足要求时报告原因，禁止据此扩大恢复范围。
 2. **归属。** Pod 事件与厂商报告唤醒同一个 [Job worker](../../pkg/controllers/job/job_controller_recovery.go)。控制器核对 VCJob UID、版本、Task、逻辑序号和 Pod UID。硬件路径还要核实节点、实际设备分配和故障发生时间。外部报告不能直接下达删除命令。
 3. **提交。** Pod 范围取已确认的故障成员。Partition 范围将其扩展为受影响分区的并集，核对每个成员的身份和可替换性。分区标签缺失、与序号矛盾或成员身份不明时，等待复核，不删除、不扣账。详见[分区目标计算](./multi-vendor-fault-recovery.md#43-partition-级路径)。同一 Job 只有一个活动动作。控制器先用带 `resourceVersion` 的状态更新写入执行范围、重试计数和版本，再开始删建。该动作优先于普通副本同步，显式终止或中止仍可打断恢复。
 4. **执行。** [局部路径](../../pkg/controllers/job/job_controller_recovery_actions.go)按旧 UID 删除目标，按相同逻辑名称和原模板补建。整组路径清理全部旧版本成员，再重建 PodGroup 和训练 Pod。所有删除都核对对象身份，不接管同名异 UID 的 PodGroup。
@@ -251,7 +251,7 @@ policies:
 
 | 插件职责 | 接口 | 公共控制器如何使用 |
 | --- | --- | --- |
-| 检查作业和成员 | `Validate`、`VerifyPod`、`CanReplace` | 检查模板、Pod 身份和角色。0 号能否局部替换由运行时决定 |
+| 检查作业和成员 | `Validate`、`VerifyPod`、`CanReplace` | 检查模板与 Pod 身份。接入方结合所有成员和整批目标判断能否安全替换，包括对 0 号角色的处理 |
 | 提供故障事实 | `Fault`、`VerifyAllocation` | 区分已归属的故障、无匹配故障和证据不足。独立校验新分配，不等待历史故障清除 |
 | 管理运行时通知 | `Initialize`、`Notify`、`Cleanup` | 在初次创建、整组切换、局部补位和结束时调用。无需通知的实现可直接返回 |
 
@@ -326,8 +326,8 @@ policies:
 
 | 环节 | 原型行为与约束 |
 | --- | --- |
-| 作业接入 | 用户只写 `ascend-recovery: []` 即可选择实现。Webhook 补齐 `svc` 与 `hcclrank` 的缺项，保留显式参数。没有 `Recover` 时按普通作业创建和重启 Pod，不创建 reset 或注入 `MINDX_TASK_ID` |
-| 作业配置 | 单个 `worker` Task、单训练容器、`restartPolicy: Never`，申请整卡。包含 Pod 或 Partition 步骤时至少两个副本，Job 和 Task 的 `minAvailable` 都等于副本数。训练容器只读挂载 reset 目录，`svc` 插件提供发布未就绪地址的无头 Service |
+| 作业接入 | 使用 `ascend-recovery: []` 选择实现。含局部步骤时自动补齐 `svc` 与 `hcclrank`，保留显式参数。仅选 Job 时沿用原有网络和 rank 配置。没有 `Recover` 规则时按普通作业创建和重启 Pod |
+| 作业配置 | 一个名称可自定义的 Task 模板可创建多个 Pod。允许初始化容器和多个辅助容器。昇腾局部恢复或硬件故障归属通过唯一申请 NPU 的普通容器识别训练成员，纯 `PodFailed → Job` 无需 NPU。`minAvailable` 可低于副本数，局部通知仍等待全部成员绑定 |
 | 设备归属 | 通过 Device Plugin 回写的设备集合、Pod UID 和主机地址核对 ClusterD 汇总，再将故障发生时间与当前 Pod 的调度、启动和退出时间比对。首次 LIST 同样参与判断。`UpdateTime` 用于排序，静默不表示清除或过期。A3 可配置一个 [Kubernetes 资源别名](../user-guide/how_to_use_job_recovery_zh.md#34-可选的-a3-资源别名)，分配注解和 ClusterD 故障键保持原厂标准 |
 | 训练协同 | 0 号承载 TaskD Manager，不能单独替换。局部补位后控制器幂等更新 reset ConfigMap，设备插件同步本地文件，TaskD 管理训练进程。启用局部协议的作业发生整组恢复或普通 `RestartJob` 时，在旧组退出后、新组启动前将 `RetryTime` 归零。仅配置 Job 步骤时无需局部通知协议 |
 

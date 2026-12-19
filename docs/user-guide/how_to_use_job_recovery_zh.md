@@ -1,6 +1,6 @@
 # VCJob 故障快恢用户手册
 
-[社区提案](../design/vcjob-recovery-proposal-zh.md) · [技术架构](../design/multi-vendor-fault-recovery.md) · [测试手册](../development/job-recovery-testing-zh.md) · [完整示例目录](../../example/job-recovery/)
+[社区提案](../design/vcjob-recovery-proposal-zh.md) · [技术架构](../design/multi-vendor-fault-recovery.md) · [使用约束与来源](../design/multi-vendor-fault-recovery.md#13-用户使用约束与来源) · [测试手册](../development/job-recovery-testing-zh.md) · [完整示例目录](../../example/job-recovery/)
 
 **适用范围**　当前 Volcano 分支的 Alpha 功能，默认关闭。命令从该分支仓库根目录执行。本例在独立测试集群中运行 `train/demo`，3 个 worker，每个独占 8 卡，另备 1 台同型号机器。没有昇腾卡时直接使用[CPU 测试入口](../development/job-recovery-testing-zh.md#1-cpu-环境)。
 
@@ -8,12 +8,29 @@
 
 ## 1. 选择恢复方式
 
+**先从已有作业出发。** 一个 Task 模板可以创建多个 Pod，例如 `tasks` 中写一个 `trainer`，`replicas: 8` 就会创建 8 个 Pod。当前快恢按同一个模板的固定副本集合管理成员，暂不覆盖分别定义 launcher 和 trainer 两个模板的作业。
+
+已有训练入口能从检查点重新启动，只需在 Pod 失败时重建整组，可以直接把下面两项合入已有 VCJob 的 `spec`。保留原有任务、资源和网络设置，已有插件和其他事件的策略也一起保留。平台开启 `JobRecovery` 即可验证编排，无需为这条规则安装第 3 节的昇腾组件。实际训练使用的设备、驱动和检查点仍按原作业准备。
+
+```yaml
+plugins:
+  ascend-recovery: []
+policies:
+  - event: PodFailed
+    action: Recover
+    recovery:
+      steps:
+        - scope: Job
+```
+
+纯 Job 不自动增加 `svc`、`hcclrank`、`MINDX_TASK_ID` 或 reset。已有作业依赖 `svc` 或 `hcclrank` 时保留显式配置。若已有同层 `PodFailed → RestartJob`，将它替换为上面的规则，避免重复订阅同一事件。
+
 | 需求 | 规则 | 额外条件 |
 | --- | --- | --- |
 | 训练进程退出导致 Pod Failed，整组重建 | `PodFailed` + `[Job]` | 原有入口能独立整组启动并从共享检查点续训。无需局部通知 |
 | 尽量只换非 0 号 Pod，绝不扩大 | `[Pod]` | TaskD 已启用，0 号承载 Manager。0 号故障需人工处理 |
 | 同一分区内的成员必须一起替换 | `[Partition]` 或 `[Partition, Job]` | [配置固定分区](#按分区恢复)，包含 0 号的分区不能局部替换。确认运行时支持分区内全部成员共同补位 |
-| 先局部恢复，明确授权后整组恢复 | `[Pod, Job]` | 本文默认。首步明确列出回退原因，`maxRetry` 至少为 3 |
+| 先局部恢复，明确授权后整组恢复 | `[Pod, Job]` | 本文默认。首步明确列出回退原因。建议 `maxRetry` 设为 3 或更大，或按需选择 `-1` |
 | Pod 仍在运行，设备已故障 | 显式增加 `PodFaultDetected` | ClusterD 分片有效且分配信息可唯一映射到当前 Pod UID。只用 `PodFailed` 时不依赖分片触发 |
 
 方括号表示 `recovery.steps` 的执行顺序。所有昇腾示例仍须声明 `plugins.ascend-recovery`。只写插件、没有任何 `Recover` 规则时，Webhook 仍补齐 `svc` 和 `hcclrank`，Job controller 正常创建 Pod 并执行原生命周期策略。此时不注入 `MINDX_TASK_ID`、不创建 reset，也不触发快恢。平台已准备好第 2、3 节时，作业用户可从第 4 节开始。
@@ -212,26 +229,99 @@ kubectl create --dry-run=server -f "$WORK/demo.yaml" -o json > "$WORK/admitted.j
 jq '.spec | {plugins, policies, tasks: [.tasks[].name]}' "$WORK/admitted.json"
 ```
 
-检查返回的策略是否完整，`plugins` 中应有 `ascend-recovery`、`svc` 和 `hcclrank`。若字段被裁剪或依赖未补齐，先检查 CRD、Webhook 和门控。服务端 dry-run 不会执行 Job worker 的全部检查。
+本节示例含局部步骤。检查返回的策略是否完整，`plugins` 中应有 `ascend-recovery`、`svc` 和 `hcclrank`。若字段被裁剪或依赖未补齐，先检查 CRD、Webhook 和门控。服务端 dry-run 不会执行 Job worker 的全部检查。
 
-**修改示例时注意**　当前昇腾接入只允许一个名为 `worker` 的固定任务、单训练容器和 `restartPolicy: Never`。局部模式还要求至少 2 个副本，Job 与 Task 的 `minAvailable` 都要等于副本数。模板显式声明按主机硬反亲和，避免同作业 worker 共用节点目录。不要预绑节点、写选卡注解或预填 `MINDX_TASK_ID`。改作业名或命名空间时同时更新反亲和选择器、DNS、reset 专属路径与准入保护。平台另行提供故障节点禁调和解隔离，反亲和只约束本作业布局。
+#### 复用现有训练 Pod
+
+**只让一个容器申请 NPU。** 选择 Pod 或 Partition，或者启用 `PodFaultDetected` 时，Volcano 用 NPU 申请确定训练容器。一个训练容器可以申请多张卡。日志、监控等辅助容器可以放在训练容器前后，快恢不限制它们的数量。也可以声明 `initContainers`。这些辅助容器和初始化容器都不申请 NPU。
+
+下面展示一个 Pod 模板片段。`log-agent` 排在最前面，`trainer` 仍是唯一接收 `MINDX_TASK_ID` 的容器。实际部署时保留原有的镜像、启动参数、环境变量、存储和局部恢复所需的 reset 卷。
+
+```yaml
+template:
+  spec:
+    restartPolicy: Never
+    initContainers:
+      - name: prepare
+        image: busybox:1.36
+        command: ["sh", "-c", "echo preparing"]
+    containers:
+      - name: log-agent
+        image: registry.example.org/lab/log-agent:stable
+      - name: trainer
+        image: registry.example.org/lab/trainer:taskd
+        resources:
+          limits:
+            huawei.com/Ascend910: 8
+        volumeMounts:
+          - name: reset
+            mountPath: /user/restore/reset/config
+            readOnly: true
+      - name: metrics
+        image: registry.example.org/lab/metrics:stable
+    volumes:
+      - name: reset
+        hostPath:
+          path: /user/restore/reset/train.reset-config-demo
+          type: DirectoryOrCreate
+```
+
+**如何判断失败。** 训练容器非零退出时，如果边车仍使 Pod 保持 Running，`restartPolicy: Never` 下显式订阅 `PodFailed` 的 `Recover` 仍能识别训练失败。边车单独退出、训练容器上一次重启留下的失败记录不会触发训练恢复。只有边车在运行时也不会宣告补位完成。纯 Job 作业没有可识别的训练容器时，按 Pod 的实际 Failed 阶段触发。请让常驻边车在训练结束后正常退出，以免影响作业正常结束。
+
+补建会重新执行初始化，准备工作应可重复执行。若失败时只有初始化容器状态，还没有普通容器状态，当前快恢跳过该信号。可用 `kubectl -n train logs demo-worker-1 -c prepare` 排查。
+
+#### 局部恢复的配置建议
+
+| 项目 | 推荐做法与原因 |
+| --- | --- |
+| 失败可见性 | 依赖 `PodFailed` 时建议 `restartPolicy: Never`。选择 `OnFailure` 时 kubelet 可能先重启容器，控制器不会把一次原地重启当成新故障 |
+| 补位调度 | 尽量不设 `nodeName`，让调度器能选择其他可用节点。显式预绑会随模板保留 |
+| 服务和 rank | 使用默认 `svc`、`hcclrank` 时让插件生成主机名、子域和 rank。避免在辅助容器中写固定 `RANK`，`hcclrank` 会读取普通容器中的这个变量。自定义地址时验证 0 号 Manager 在训练就绪前可达 |
+| 设备身份 | 用 `limits` 申请卡。启用硬件故障时，将 `huawei.com/kltDev`、`huawei.com/AscendReal` 和设备配置注解交给设备插件，避免从旧 Pod 复制分配信息 |
+| TaskD 通知 | 由快恢插件注入 `MINDX_TASK_ID`。将宿主 `/user/restore/reset/<namespace>.reset-config-<job>` 直接只读挂到训练容器 `/user/restore/reset/config`，不使用 `subPath`。改作业名或命名空间时同步更新路径、DNS 和准入保护 |
+
+**希望保留健康成员时，建议至少两个副本。** 单副本故障涉及整组，直接选 Job 更合适。 Job 和 Task 的 `minAvailable` 可以小于副本数。调低后，部分副本可能先启动并等待其他成员，固定规模训练需考虑组网超时。即使调度门槛已满足，Volcano 也会等所有预期成员绑定后再通知 TaskD。
+
+无需配置特定调度规则。设备插件删除 Pod 时会清理节点上该作业的 reset 目录。如果同一节点还有本次要保留的成员，局部替换会影响其通知。此时只有策略允许 `NotApplicable` 回退才会转为 Job 恢复，否则不删除、不扣重试次数。
+
+#### 自定义训练 Task 名称
+
+`worker` 只是示例。保留 `ascend-recovery: []` 即可。局部恢复的训练 Task 模板使用 `worker`、`master` 时沿用 `hcclrank` 内置角色，其他名称自动映射到 `--worker=<Task 名>`。省略名称时 VCJob 默认生成 `default0`。显式配置的 `hcclrank` 参数会保留，其中至少一个角色须匹配实际 Task 名。
+
+示例镜像通过 `MASTER_ADDR` 连接 0 号 Pod。改名时同步调整这个由用户提供的地址，Volcano 不改写训练入口的环境变量。以下命令将第 4.2 节的示例改成 `train-group`，保持 Job 名和命名空间不变。
+
+```bash
+kubectl create --dry-run=client -f "$WORK/demo.yaml" -o json |
+  jq --arg task train-group '
+    .spec.tasks[0].name = $task |
+    (.spec.tasks[0].template.spec.containers[] | select(.name == "trainer").env[] |
+      select(.name == "MASTER_ADDR").value) = ("demo-" + $task + "-0.demo.train.svc")
+  ' > "$WORK/named.json"
+kubectl create --dry-run=server -f "$WORK/named.json" -o json | jq '.spec.plugins.hcclrank'
+```
+
+预期得到 `["--worker=train-group"]`。提交这个变体时使用 `named.json`，下文命令中的 `demo-worker-0` 等 Pod 名也相应改为 `demo-train-group-0` 等。
 
 ### 4.3 按需更换策略
 
 默认 `events: [PodFailed, PodFaultDetected]` 使用同一条 `Recover`。非主故障先尝试 Pod。首步显式授权 `NotApplicable`、`Failure` 和 `Timeout`，超时为 120 秒。0 号不可局部替换时可直接整组。首步省略 `fallbackOn` 只允许明确失败升级。只有授权 `Timeout` 才计时，未填 `timeoutSeconds` 时使用 600 秒。`maxRetry: 3` 在初始运行后提供两次尝试，局部后升级恰好用完。
 
-局部动作提交后，确认保留成员或原 PodGroup 丢失，按 `Failure` 处理。补位一直未调度、未运行、分配信息持续不齐或确认通知没有写入，只有授权 `Timeout` 才到期升级。未授权超时时可能一直等待。如需限定等待时间，请事先配置 `fallbackOn: [Failure, Timeout]` 和 `timeoutSeconds`，0 号还需要 `NotApplicable`。写入结果未知、属主或 UID 冲突时先核验，禁止用超时绕过。局部成功后再发生普通 `RestartJob`，旧组退出后先把 `RetryTime` 归零再补建。
+#### 不限重试次数
 
-若只希望整组恢复，把生成清单中的 `spec.policies` 换成下段。可以移除 reset 的 hostPath 和对应 volumeMount。纯 Job 不注入 `MINDX_TASK_ID`，应选用能够自行整组启动、加载检查点的镜像。
+在 Job 的 `spec` 下配置 `maxRetry: -1`，普通重启和快恢均不限制次数。省略或设为 0 仍默认 3。要留足重建机会，单步建议至少设 2，双步建议至少设 3。设置较小也能启动。设 1 时没有重建机会。双步只剩一次时，明确授权 `NotApplicable` 才能直接整组重建，否则保留现场。小于 -1 的值会被拒绝。下例只展示字段位置。
 
 ```yaml
-policies:
-  - event: PodFailed
-    action: Recover
-    recovery:
-      steps:
-        - scope: Job
+spec:
+  maxRetry: -1
 ```
+
+`status.retryCount` 继续累计。每次故障仍受 `steps`、`fallbackOn` 和超时配置约束，Task 的 `maxRetry` 和 TaskD 内部上限也不变。持续故障会反复消耗资源，启用前应监控重试次数并能及时终止作业。先升级 CRD、控制器和启用中的准入策略，再提交使用 `-1` 的新作业。
+
+#### 选择回退条件与恢复范围
+
+局部动作提交后，确认保留成员或原 PodGroup 丢失，按 `Failure` 处理。补位一直未调度、未运行、分配信息持续不齐或确认通知没有写入，只有授权 `Timeout` 才到期升级。未授权超时时可能一直等待。如需限定等待时间，请事先配置 `fallbackOn: [Failure, Timeout]` 和 `timeoutSeconds`，0 号还需要 `NotApplicable`。写入结果未知、属主或 UID 冲突时先核验，禁止用超时绕过。局部成功后再发生普通 `RestartJob`，旧组退出后先把 `RetryTime` 归零再补建。
+
+只希望整组恢复时，参考[第 1 节](#1-选择恢复方式)。如果从第 4.2 节的示例修改，示例使用 `hccl/rankIndex` 和 0 号 Pod 的 DNS，需显式保留下方的 `svc` 和 `hcclrank` 配置，或者改用已有的服务发现方式。可移除局部 reset 的 hostPath 和 volumeMount，选用能够自行整组启动、加载检查点的镜像。
 
 若要保留普通失败的 `RestartJob`，可用下列两条规则替换原列表。两条规则不能在同一层重复订阅 `PodFailed`。
 
@@ -251,7 +341,7 @@ policies:
 
 混合策略下，普通重启从失败时刻起至少等待 10 秒，与普通规则延迟取较大值。窗口内若同一 Pod 获得有效设备故障证据，按硬件规则处理。迟报可能错过窗口。上文默认双事件 `Recover` 不需要等硬件事件才处理失败。
 
-也可显式配置下面三个插件。仅声明 `ascend-recovery: []` 时由 Webhook 补另外两个。显式参数保留，含局部策略时将发布未就绪地址设为 false 会阻塞运行。`svc` 默认会创建 NetworkPolicy，请按集群 CNI 验证实际连通性。
+也可显式配置下面三个插件。含局部步骤时只声明 `ascend-recovery: []` 即可补齐另外两个。显式参数会保留。若关闭未就绪地址发布，请确认 Agent 能及时找到 Manager。`svc` 默认创建 NetworkPolicy，请按集群 CNI 验证实际连通性。
 
 ```yaml
 plugins:
@@ -270,7 +360,7 @@ kubectl create --dry-run=client -f "$WORK/demo.yaml" -o json |
     | .spec.tasks[0].replicas = 8
     | .spec.tasks[0].minAvailable = 8
     | .spec.tasks[0].partitionPolicy = {totalPartitions: 4, partitionSize: 2, minPartitions: 4}
-    | (.spec.tasks[0].template.spec.containers[0].env[] | select(.name == "NNODES").value) = "8"
+    | (.spec.tasks[0].template.spec.containers[] | select(.name == "trainer").env[] | select(.name == "NNODES").value) = "8"
     | .spec.policies[0].recovery.steps[0].scope = "Partition"' > "$WORK/partition.json"
 kubectl create --dry-run=server -f "$WORK/partition.json" -o name
 ```
@@ -295,12 +385,17 @@ kubectl -n train get jobs.batch.volcano.sh demo -o json |
   jq '{uid:.metadata.uid,status,plugins:.spec.plugins}'
 kubectl -n train get pods -l volcano.sh/job-name=demo -o wide
 kubectl -n train get podgroups.scheduling.volcano.sh
+```
+
+使用示例的 `svc` 插件时，再检查无头 Service 和后端。纯 Job 如使用其他通信方式，按原有方式检查服务即可。
+
+```bash
 kubectl -n train get svc demo -o json | jq '.spec | {clusterIP,publishNotReadyAddresses,selector}'
 kubectl -n train get endpointslice -l kubernetes.io/service-name=demo -o json |
   jq '.items[].endpoints[] | [.targetRef.name,.targetRef.uid,.addresses]'
 ```
 
-局部模式应看到预期数量的 worker 分布在不同主机，Service 的 `clusterIP` 为 `None` 且发布未就绪地址。确认 0 号 Manager 与全组 Agent 已注册，日志出现有效训练步和首个已完成的检查点。检查应用实际读取的文件，下面命令需要容器已有 `cat` 及相应的只读检查权限。
+以下步骤针对含局部恢复的示例。每个副本申请整机 8 卡，预期副本分布在不同的 8 卡主机上，Service 的 `clusterIP` 为 `None` 且发布未就绪地址。确认 0 号 Manager 与全组 Agent 已注册，日志出现有效训练步和首个已完成的检查点。检查应用实际读取的文件，下面命令需要容器已有 `cat` 及相应的只读检查权限。
 
 ```bash
 kubectl -n train get cm reset-config-demo -o json |

@@ -49,7 +49,15 @@ func TestRecoveryPolicy(t *testing.T) {
 	require.Equal(t, bus.RecoverAction, Match(job, task, bus.PodFailedEvent, 1).Action)
 	task.Policies = nil
 	require.Equal(t, bus.RestartJobAction, Match(job, task, bus.PodFailedEvent, 1).Action)
-	job.Spec.MaxRetry = 2
+	for _, limit := range []int32{1, 2} {
+		job.Spec.MaxRetry = limit
+		_, err = Resolve(job)
+		require.NoError(t, err)
+	}
+	job.Spec.MaxRetry = batch.UnlimitedRetries
+	_, err = Resolve(job)
+	require.NoError(t, err)
+	job.Spec.MaxRetry = -2
 	_, err = Resolve(job)
 	require.ErrorContains(t, err, "maxRetry")
 	job.Spec.Policies = []batch.LifecyclePolicy{{Event: bus.AnyEvent, Action: bus.RestartJobAction}}

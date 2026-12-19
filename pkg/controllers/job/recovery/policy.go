@@ -146,11 +146,31 @@ func Match(job *batch.Job, task *batch.TaskSpec, event bus.Event, exitCode int32
 	return nil
 }
 
+// JobOnly reports whether all effective Recover rules rebuild the whole group.
+// Plugin defaulting runs before retry defaults and validation, so it only needs
+// to match the rules, not resolve a complete execution plan.
+func JobOnly(job *batch.Job) bool {
+	found := false
+	for i := range job.Spec.Tasks {
+		for _, event := range []bus.Event{bus.PodFailedEvent, bus.PodFaultDetectedEvent} {
+			p := Match(job, &job.Spec.Tasks[i], event, 0)
+			if p == nil || p.Action != bus.RecoverAction {
+				continue
+			}
+			if p.Recovery == nil || len(p.Recovery.Steps) != 1 || p.Recovery.Steps[0].Scope != batch.RecoveryScopeJob {
+				return false
+			}
+			found = true
+		}
+	}
+	return found
+}
+
 // Resolve validates the effective rules for a single fixed-size training group.
 func Resolve(job *batch.Job) (Plan, error) {
 	var plan Plan
 	if len(job.Spec.Tasks) != 1 || job.Spec.Tasks[0].Replicas < 1 {
-		return plan, fmt.Errorf("recovery requires one fixed-size task")
+		return plan, fmt.Errorf("recovery requires one task template with one or more replicas")
 	}
 	task := &job.Spec.Tasks[0]
 	for _, rules := range [][]batch.LifecyclePolicy{task.Policies, job.Spec.Policies} {
@@ -182,8 +202,10 @@ func Resolve(job *batch.Job) (Plan, error) {
 			return plan, fmt.Errorf("Partition recovery requires task %q partitionPolicy with positive partitionSize * totalPartitions equal to replicas", task.Name)
 		}
 	}
-	if job.Spec.MaxRetry < 2 || (plan.Fallback && job.Spec.MaxRetry < 3) {
-		return plan, fmt.Errorf("spec.maxRetry must exceed the number of recovery steps")
+	// Available attempts are checked when an action is committed. A Job
+	// can start even if it cannot afford every possible fallback.
+	if job.Spec.MaxRetry < batch.UnlimitedRetries {
+		return plan, fmt.Errorf("spec.maxRetry must be non-negative or -1 for unlimited retries")
 	}
 	return plan, nil
 }

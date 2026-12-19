@@ -37,6 +37,7 @@ var standardDevices = map[v1.ResourceName]struct {
 
 type allocation struct {
 	resource v1.ResourceName
+	trainer  string
 	devices  sets.Set[string]
 }
 
@@ -44,10 +45,10 @@ type allocation struct {
 // Device Plugin records are supported. Do not infer an A5 logical mapping.
 func (p *Provider) assigned(pod *v1.Pod) (allocation, error) {
 	invalid := fmt.Errorf("cannot verify allocation for %s/%s (%s)", pod.Namespace, pod.Name, pod.UID)
-	if pod.UID == "" || pod.Spec.NodeName == "" || pod.Status.HostIP == "" || len(pod.Spec.Containers) != 1 {
+	if pod.UID == "" || pod.Spec.NodeName == "" || pod.Status.HostIP == "" {
 		return allocation{}, invalid
 	}
-	name, count := p.deviceResource(pod.Spec.Containers[0])
+	trainer, name, count := p.deviceResource(&pod.Spec)
 	names := standardDevices[name]
 	var config struct {
 		Pod     string `json:"pod_name"`
@@ -81,7 +82,7 @@ func (p *Provider) assigned(pod *v1.Pod) (allocation, error) {
 			return allocation{}, fmt.Errorf("%w: %s does not match %s", invalid, key, names.annotation)
 		}
 	}
-	return allocation{name, ids}, nil
+	return allocation{resource: name, trainer: trainer.Name, devices: ids}, nil
 }
 
 func (p *Provider) VerifyAllocation(pod *v1.Pod) error {

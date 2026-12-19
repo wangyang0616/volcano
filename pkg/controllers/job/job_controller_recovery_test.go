@@ -74,7 +74,6 @@ func newRecoveryTestWithLayout(t *testing.T, layout *batch.PartitionPolicySpec, 
 		Volumes:       []v1.Volume{{Name: "reset", VolumeSource: v1.VolumeSource{HostPath: &v1.HostPathVolumeSource{Path: "/user/restore/reset/train.reset-config-demo"}}}},
 		Containers: []v1.Container{{Name: "trainer", Image: "trainer", Resources: v1.ResourceRequirements{Limits: v1.ResourceList{"huawei.com/Ascend910": resource.MustParse("1")}},
 			VolumeMounts: []v1.VolumeMount{{Name: "reset", MountPath: "/user/restore/reset/config", ReadOnly: true}}}},
-		Affinity: &v1.Affinity{PodAntiAffinity: &v1.PodAntiAffinity{RequiredDuringSchedulingIgnoredDuringExecution: []v1.PodAffinityTerm{{TopologyKey: v1.LabelHostname, LabelSelector: &metav1.LabelSelector{MatchLabels: map[string]string{batch.JobNameKey: "demo"}}}}}},
 	}
 	job := &batch.Job{ObjectMeta: metav1.ObjectMeta{Namespace: "train", Name: "demo", UID: "job"},
 		Spec: batch.JobSpec{Tasks: []batch.TaskSpec{task}, MaxRetry: 4, MinAvailable: replicas, Plugins: map[string][]string{ascend.Name: {}, "svc": {"--publish-not-ready-addresses=true"}, "hcclrank": {}},
@@ -159,6 +158,115 @@ func (h *recoveryTest) reset() string {
 	cm, err := h.kube.CoreV1().ConfigMaps("train").Get(h.ctx, "reset-config-demo", metav1.GetOptions{})
 	require.NoError(h.t, err)
 	return cm.Data["reset.json"]
+}
+
+func TestRecoveryUnlimitedRetries(t *testing.T) {
+	h := newRecoveryTest(t, batch.RecoveryStep{Scope: batch.RecoveryScopePod}, batch.RecoveryStep{Scope: batch.RecoveryScopeJob})
+	j := h.job()
+	j.Spec.MaxRetry = batch.UnlimitedRetries
+	_, err := h.vc.BatchV1alpha1().Jobs("train").Update(h.ctx, j, metav1.UpdateOptions{})
+	require.NoError(t, err)
+	for attempt := 1; attempt <= 5; attempt++ {
+		h.phase(1, v1.PodFailed)
+		h.step() // commit
+		require.Equal(t, int32(attempt), h.job().Status.RetryCount)
+		require.Equal(t, batch.RecoveryScopePod, h.job().Status.Recovery.Scope)
+		h.step() // delete
+		h.step() // replace
+		h.phase(1, v1.PodRunning)
+		h.step()
+		require.Nil(t, h.job().Status.Recovery)
+	}
+	require.Contains(t, h.reset(), `"RetryTime":5`)
+}
+
+func TestRecoverySidecarSignals(t *testing.T) {
+	h := newRecoveryTest(t, batch.RecoveryStep{Scope: batch.RecoveryScopePod}, batch.RecoveryStep{Scope: batch.RecoveryScopeJob})
+	job := h.job()
+	index := cache.NewIndexer(cache.MetaNamespaceKeyFunc, cache.Indexers{})
+	require.NoError(t, index.Add(job))
+	h.cc.jobLister = batchlister.NewJobLister(index)
+	p := h.pod(1)
+	// A platform webhook added the helper ahead of the original trainer.
+	p.Spec.Containers = append([]v1.Container{{Name: "log"}}, p.Spec.Containers...)
+	exit := func(code int32) v1.ContainerState {
+		return v1.ContainerState{Terminated: &v1.ContainerStateTerminated{ExitCode: code, FinishedAt: metav1.NewTime(h.now)}}
+	}
+	running := v1.ContainerState{Running: &v1.ContainerStateRunning{}}
+	p.Status.ContainerStatuses = []v1.ContainerStatus{
+		{Name: "log", State: exit(13)}, {Name: "trainer", State: running, LastTerminationState: exit(42)},
+	}
+	update := func() {
+		_, err := h.kube.CoreV1().Pods("train").Update(h.ctx, p, metav1.UpdateOptions{})
+		require.NoError(t, err)
+		h.step()
+	}
+	update()
+	require.Nil(t, h.job().Status.Recovery)
+	p.Status.Phase = v1.PodFailed
+	p.Status.ContainerStatuses[1].State = exit(0)
+	update()
+	require.Nil(t, h.job().Status.Recovery)
+	p.Status.ContainerStatuses[1].State = exit(42)
+	require.Equal(t, int32(42), h.cc.podExitCode(job.Name, p))
+	require.Equal(t, int32(13), h.cc.podExitCode("ordinary", p))
+	p.Status.Phase = v1.PodRunning
+	p.Status.ContainerStatuses[0].State = running
+	p.Spec.RestartPolicy = v1.RestartPolicyOnFailure
+	update()
+	require.Nil(t, h.job().Status.Recovery)
+	p.Spec.RestartPolicy = v1.RestartPolicyNever
+	update()
+	require.Equal(t, batch.RecoveryScopePod, h.job().Status.Recovery.Scope)
+	h.step()
+	h.step()
+	h.phase(1, v1.PodRunning)
+	p = h.pod(1)
+	p.Spec.Containers = append(p.Spec.Containers, v1.Container{Name: "log"})
+	p.Status.ContainerStatuses = []v1.ContainerStatus{{Name: "log", State: running}, {Name: "trainer", State: v1.ContainerState{Waiting: &v1.ContainerStateWaiting{}}}}
+	update()
+	require.NotNil(t, h.job().Status.Recovery, "a running helper cannot complete recovery")
+	p.Status.ContainerStatuses[1].State = exit(1)
+	update()
+	require.Equal(t, batch.RecoveryScopeJob, h.job().Status.Recovery.Scope)
+}
+
+func TestRecoveryBudgetAtFailure(t *testing.T) {
+	for _, limit := range []int32{1, 2} {
+		h := newRecoveryTest(t, batch.RecoveryStep{Scope: batch.RecoveryScopePod, FallbackOn: []batch.RecoveryFallbackReason{batch.RecoveryNotApplicable}}, batch.RecoveryStep{Scope: batch.RecoveryScopeJob})
+		j := h.job()
+		j.Spec.MaxRetry = limit
+		_, err := h.vc.BatchV1alpha1().Jobs(j.Namespace).Update(h.ctx, j, metav1.UpdateOptions{})
+		require.NoError(t, err)
+		h.step()
+		h.phase(1, v1.PodFailed)
+		_, err = h.cc.reconcileRecovery(h.ctx, h.job(), apis.Request{}, h.now)
+		if limit == 1 {
+			require.ErrorContains(t, err, "RetryLimitReached")
+			require.Nil(t, h.job().Status.Recovery)
+			require.Zero(t, h.job().Status.RetryCount)
+		} else {
+			require.NoError(t, err)
+			require.Equal(t, batch.RecoveryScopeJob, h.job().Status.Recovery.Scope)
+			require.Equal(t, int32(1), h.job().Status.RetryCount)
+		}
+	}
+}
+
+func TestRecoveryInitContainerFailure(t *testing.T) {
+	h := newRecoveryTest(t, batch.RecoveryStep{Scope: batch.RecoveryScopePod})
+	p := h.pod(1)
+	p.Spec.InitContainers = []v1.Container{{Name: "prepare", Image: "prepare"}}
+	p.Status.Phase = v1.PodFailed
+	p.Status.InitContainerStatuses = []v1.ContainerStatus{{Name: "prepare", State: v1.ContainerState{
+		Terminated: &v1.ContainerStateTerminated{ExitCode: 1},
+	}}}
+	_, err := h.kube.CoreV1().Pods("train").Update(h.ctx, p, metav1.UpdateOptions{})
+	require.NoError(t, err)
+	h.step()
+	require.Nil(t, h.job().Status.Recovery)
+	require.Zero(t, h.job().Status.RetryCount)
+	require.Equal(t, p.UID, h.pod(1).UID)
 }
 
 func TestRecoveryLocalReplay(t *testing.T) {
@@ -612,12 +720,13 @@ func (p *peerProvider) Fault(pod *v1.Pod, now time.Time) (time.Time, error) {
 	return time.Time{}, nil
 }
 
-func (*peerProvider) VerifyPod(*batch.Job, *v1.Pod) error          { return nil }
-func (*peerProvider) CanReplace(*v1.Pod) bool                      { return true }
-func (*peerProvider) VerifyAllocation(*v1.Pod) error               { return nil }
-func (*peerProvider) Initialize(context.Context, *batch.Job) error { return nil }
-func (*peerProvider) Notify(context.Context, *batch.Job) error     { return nil }
-func (*peerProvider) Cleanup(context.Context, *batch.Job) error    { return nil }
+func (*peerProvider) VerifyPod(*batch.Job, *v1.Pod) error           { return nil }
+func (*peerProvider) TrainingContainer(*v1.Pod) string              { return "" }
+func (*peerProvider) CanReplace(map[string]*v1.Pod, []*v1.Pod) bool { return true }
+func (*peerProvider) VerifyAllocation(*v1.Pod) error                { return nil }
+func (*peerProvider) Initialize(context.Context, *batch.Job) error  { return nil }
+func (*peerProvider) Notify(context.Context, *batch.Job) error      { return nil }
+func (*peerProvider) Cleanup(context.Context, *batch.Job) error     { return nil }
 
 func TestRecoveryPeerProvider(t *testing.T) {
 	for _, mode := range []string{"job-only", "peer", "escalate"} {
@@ -899,7 +1008,51 @@ func TestRecoveryCustomResourceTemplate(t *testing.T) {
 	require.Error(t, p.Validate(job, plan), "alias and canonical limit cannot be combined")
 	delete(limits, "huawei.com/Ascend910")
 	tpl.Annotations = map[string]string{"ascend.kubectl.kubernetes.io/ascend-910-configuration": "untrusted"}
+	require.NoError(t, p.Validate(job, plan))
+	plan.Hardware = true
 	require.ErrorContains(t, p.Validate(job, plan), "reserved")
+}
+
+func TestRecoverySharedResetDirectory(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		scope    batch.RecoveryScope
+		peer     int
+		fallback bool
+		want     batch.RecoveryScope
+	}{
+		{"retained peer", batch.RecoveryScopePod, 2, false, ""},
+		{"authorized fallback", batch.RecoveryScopePod, 2, true, batch.RecoveryScopeJob},
+		{"peer outside partition", batch.RecoveryScopePartition, 1, false, ""},
+		{"whole node replaced", batch.RecoveryScopePartition, 2, false, batch.RecoveryScopePartition},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			steps := []batch.RecoveryStep{{Scope: tc.scope}}
+			if tc.fallback {
+				steps[0].FallbackOn = []batch.RecoveryFallbackReason{batch.RecoveryNotApplicable}
+				steps = append(steps, batch.RecoveryStep{Scope: batch.RecoveryScopeJob})
+			}
+			h := newRecoveryTestWithLayout(t, &batch.PartitionPolicySpec{TotalPartitions: 2, PartitionSize: 2}, steps...)
+			p, peer := h.pod(3), h.pod(tc.peer)
+			p.Spec.NodeName, p.Status.HostIP = peer.Spec.NodeName, peer.Status.HostIP
+			_, err := h.kube.CoreV1().Pods("train").Update(h.ctx, p, metav1.UpdateOptions{})
+			require.NoError(t, err)
+			h.phase(3, v1.PodFailed)
+			_, err = h.cc.reconcileRecovery(h.ctx, h.job(), apis.Request{}, h.now)
+			status := h.job().Status
+			if tc.want == "" {
+				require.ErrorContains(t, err, "NotApplicable")
+				require.Nil(t, status.Recovery)
+				require.Zero(t, status.RetryCount)
+			} else {
+				require.NoError(t, err)
+				require.Equal(t, tc.want, status.Recovery.Scope)
+				require.Equal(t, int32(1), status.RetryCount)
+			}
+			require.Equal(t, peer.UID, h.pod(tc.peer).UID)
+			require.Equal(t, p.UID, h.pod(3).UID)
+		})
+	}
 }
 
 func TestRecoveryPartitionTargets(t *testing.T) {

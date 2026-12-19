@@ -175,6 +175,10 @@ func runRecoveryScenarios(t *testing.T, ctx context.Context, kube kubernetes.Int
 	invalid.Spec.Policies[0].Recovery = nil
 	_, err = jobs.Create(ctx, invalid, metav1.CreateOptions{DryRun: []string{metav1.DryRunAll}})
 	require.ErrorContains(t, err, "Recover")
+	invalid = sample.DeepCopy()
+	invalid.Spec.MaxRetry = -2
+	_, err = jobs.Create(ctx, invalid, metav1.CreateOptions{DryRun: []string{metav1.DryRunAll}})
+	require.ErrorContains(t, err, "maxRetry")
 	scenarios := []string{
 		"local", "group", "fallback", "ordinary", "plugin-only", "failure", "timeout", "a3", "a5", "mixed", "group-card", "double",
 		"partition-local", "partition-card", "partition-fallback", "partition-failure", "partition-timeout",
@@ -186,6 +190,18 @@ func runRecoveryScenarios(t *testing.T, ctx context.Context, kube kubernetes.Int
 		t.Run(scenario, func(t *testing.T) {
 			// Each case uses its own namespace and Job-specific reset path.
 			job := sample.DeepCopy()
+			// Exercise inferred roles, including a defaulted task name, on real creates.
+			switch scenario {
+			case "local":
+				job.Spec.Tasks[0].Name = "trainer"
+			case "partition-local":
+				job.Spec.Tasks[0].Name = "train-group"
+				job.Spec.Plugins["hcclrank"] = []string{}
+			case "group":
+				job.Spec.Tasks[0].Name = "master"
+			case "a3-alias":
+				job.Spec.Tasks[0].Name = ""
+			}
 			mode, partition := strings.CutPrefix(scenario, "partition-")
 			if partition {
 				task := &job.Spec.Tasks[0]
@@ -195,6 +211,24 @@ func runRecoveryScenarios(t *testing.T, ctx context.Context, kube kubernetes.Int
 			}
 			if kind {
 				configureCPUTrainer(job, mode)
+			}
+			task := &job.Spec.Tasks[0]
+			switch scenario {
+			case "local":
+				job.Spec.MinAvailable = 2
+				c := task.Template.Spec.Containers[0]
+				task.Template.Spec.InitContainers = []v1.Container{{Name: "prepare", Image: c.Image, ImagePullPolicy: c.ImagePullPolicy, Command: []string{"sh", "-c", "exit 0"}}}
+			case "mixed":
+				task.MinAvailable = ptr.To(int32(2))
+				job.Spec.MaxRetry = batch.UnlimitedRetries
+			case "double", "partition-card":
+				// A pending replacement must still delay reset after the gang minimum is met.
+				job.Spec.MinAvailable, task.MinAvailable = 2, ptr.To(int32(2))
+				if partition {
+					task.PartitionPolicy.MinPartitions = 1
+				}
+			case "plugin-only", "partition-timeout":
+				job.Spec.MaxRetry = batch.UnlimitedRetries
 			}
 			job.Namespace = scenario
 			_, err := kube.CoreV1().Namespaces().Create(ctx, &v1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: scenario}}, metav1.CreateOptions{})
@@ -206,6 +240,14 @@ func runRecoveryScenarios(t *testing.T, ctx context.Context, kube kubernetes.Int
 			groupOnly := scenario == "group" || scenario == "group-card"
 			if groupOnly {
 				policy.Recovery.Steps = policy.Recovery.Steps[1:]
+				spec := &task.Template.Spec
+				spec.Subdomain = "existing"
+				spec.Volumes, spec.Containers[0].VolumeMounts = nil, nil
+				if scenario == "group" {
+					spec.Containers[0].Resources.Limits = nil
+				} else {
+					spec.RestartPolicy = v1.RestartPolicyOnFailure
+				}
 			}
 			hardware := scenario == "a3" || scenario == "a5" || scenario == "mixed" || scenario == "group-card" || scenario == "double" || scenario == "partition-card"
 			if scenario == "a3-alias" {
@@ -218,7 +260,8 @@ func runRecoveryScenarios(t *testing.T, ctx context.Context, kube kubernetes.Int
 			}
 			if scenario == "a5" {
 				job.Spec.Plugins["svc"] = []string{"--publish-not-ready-addresses=true"}
-				job.Spec.Plugins["hcclrank"] = []string{"--worker=worker"}
+				job.Spec.Tasks[0].Name = "accelerator"
+				job.Spec.Plugins["hcclrank"] = []string{"--worker=accelerator"}
 				job.Spec.Tasks[0].Template.Spec.Containers[0].Resources.Limits = v1.ResourceList{"huawei.com/npu": resource.MustParse("8")}
 			}
 			if mode == "timeout" {
@@ -231,16 +274,35 @@ func runRecoveryScenarios(t *testing.T, ctx context.Context, kube kubernetes.Int
 			if scenario == "plugin-only" {
 				job.Spec.Policies = []batch.LifecyclePolicy{{Event: bus.PodFailedEvent, Action: bus.RestartJobAction}}
 			}
+			sidecars := scenario == "local" || scenario == "partition-card" || scenario == "group-card" || scenario == "a3-alias"
+			if sidecars {
+				c := task.Template.Spec.Containers[0]
+				log := v1.Container{Name: "log", Image: c.Image, ImagePullPolicy: c.ImagePullPolicy, Command: []string{"sh", "-c", "sleep 600"}}
+				monitor := log
+				monitor.Name = "monitor"
+				task.Template.Spec.Containers = []v1.Container{log, c, monitor}
+			}
 			jobs := vc.BatchV1alpha1().Jobs(scenario)
+			wantLimit := job.Spec.MaxRetry
 			job, err = jobs.Create(ctx, job, metav1.CreateOptions{})
 			require.NoError(t, err)
-			require.Equal(t, []string{"--publish-not-ready-addresses=true"}, job.Spec.Plugins["svc"])
-			require.Contains(t, job.Spec.Plugins, "hcclrank")
+			require.Equal(t, wantLimit, job.Spec.MaxRetry)
+			if groupOnly {
+				require.NotContains(t, job.Spec.Plugins, "svc")
+				require.NotContains(t, job.Spec.Plugins, "hcclrank")
+			} else {
+				require.Equal(t, []string{"--publish-not-ready-addresses=true"}, job.Spec.Plugins["svc"])
+				require.Contains(t, job.Spec.Plugins, "hcclrank")
+			}
+			taskName := job.Spec.Tasks[0].Name
+			podName := func(i int) string { return MakePodName(job.Name, taskName, i) }
 			pods := kube.CoreV1().Pods(scenario)
 			pgName := job.Name + "-" + string(job.UID)
 			getPG := func() types.UID {
 				pg, err := vc.SchedulingV1beta1().PodGroups(scenario).Get(ctx, pgName, metav1.GetOptions{})
 				require.NoError(t, err)
+				require.Equal(t, job.Spec.MinAvailable, pg.Spec.MinMember)
+				require.Equal(t, *job.Spec.Tasks[0].MinAvailable, pg.Spec.MinTaskMember[taskName])
 				return pg.UID
 			}
 			// Simulate kubelet status updates only after actual scheduler binding.
@@ -259,7 +321,7 @@ func runRecoveryScenarios(t *testing.T, ctx context.Context, kube kubernetes.Int
 							continue
 						}
 						if kind {
-							if p.Status.Phase != v1.PodRunning || len(p.Status.ContainerStatuses) != 1 || !p.Status.ContainerStatuses[0].Ready {
+							if c := testTrainer(p); p.Status.Phase != v1.PodRunning || c == nil || !c.Ready {
 								continue
 							}
 							if hardware && p.Annotations["huawei.com/AscendReal"] == "" {
@@ -282,6 +344,13 @@ func runRecoveryScenarios(t *testing.T, ctx context.Context, kube kubernetes.Int
 							p.Status.Phase = v1.PodRunning
 							p.Status.StartTime = ptr.To(metav1.Now())
 							p.Status.ContainerStatuses = []v1.ContainerStatus{{Name: "trainer", Image: "example.invalid/trainer:taskd", ImageID: "test", ContainerID: "test://" + string(p.UID), Ready: true, State: v1.ContainerState{Running: &v1.ContainerStateRunning{StartedAt: metav1.Now()}}}}
+							if sidecars {
+								for _, name := range []string{"monitor", "log"} {
+									c := p.Status.ContainerStatuses[0]
+									c.Name = name
+									p.Status.ContainerStatuses = append(p.Status.ContainerStatuses, c)
+								}
+							}
 							if mode == "failure" && p.Annotations[batch.JobRetryCountKey] == "1" {
 								setTestFailure(p)
 							}
@@ -298,21 +367,51 @@ func runRecoveryScenarios(t *testing.T, ctx context.Context, kube kubernetes.Int
 					found = current
 					return true
 				}, 40*time.Second, 200*time.Millisecond)
+				for i := 0; i < int(job.Spec.Tasks[0].Replicas); i++ {
+					p := found[podName(i)]
+					require.NotNil(t, p)
+					if scenario == "local" {
+						require.Len(t, p.Spec.InitContainers, 1)
+						require.Equal(t, "prepare", p.Spec.InitContainers[0].Name)
+					}
+					require.Equal(t, taskName, p.Annotations[batch.TaskSpecKey])
+					if sidecars {
+						require.Len(t, p.Spec.Containers, 3)
+						for _, c := range p.Spec.Containers {
+							hasID := false
+							for _, env := range c.Env {
+								if env.Name == "MINDX_TASK_ID" {
+									hasID = true
+									require.Equal(t, string(job.UID), env.Value)
+								}
+							}
+							require.Equal(t, !groupOnly && c.Name == "trainer", hasID)
+						}
+					}
+					if groupOnly {
+						require.NotContains(t, p.Annotations, "hccl/rankIndex")
+						require.Equal(t, "existing", p.Spec.Subdomain)
+						continue
+					}
+					require.Equal(t, fmt.Sprint(i), p.Annotations["hccl/rankIndex"])
+					require.Equal(t, podName(i), p.Spec.Hostname)
+					require.Equal(t, job.Name, p.Spec.Subdomain)
+				}
 				return found
 			}
 			original := waitFor(0)
 			initialPG := getPG()
-			target := "demo-worker-1"
+			target := podName(1)
 			if scenario == "fallback" {
-				target = "demo-worker-0"
+				target = podName(0)
 			} else if partition && mode != "fallback" {
 				// Worker 1 shares its partition with the healthy Manager.
-				target = "demo-worker-3"
+				target = podName(3)
 			}
 			bad := original[target]
 			faulted := []*v1.Pod{bad}
 			if scenario == "double" {
-				faulted = append(faulted, original["demo-worker-2"])
+				faulted = append(faulted, original[podName(2)])
 			}
 			// Device health, the occurrence timestamp and publication of the
 			// ClusterD summary are separate signals. Wait for the kubelet's
@@ -355,7 +454,7 @@ func runRecoveryScenarios(t *testing.T, ctx context.Context, kube kubernetes.Int
 					// Leave one replacement pending until capacity is restored.
 					expected := faulted
 					if partition {
-						expected = []*v1.Pod{original["demo-worker-2"], bad}
+						expected = []*v1.Pod{original[podName(2)], bad}
 					}
 					require.Eventually(t, func() bool {
 						cur, e := jobs.Get(ctx, job.Name, metav1.GetOptions{})
@@ -401,16 +500,16 @@ func runRecoveryScenarios(t *testing.T, ctx context.Context, kube kubernetes.Int
 			require.Equal(t, job.UID, cur.UID)
 			for name, p := range original {
 				if scenario == "a3-alias" {
-					require.Contains(t, next[name].Spec.Containers[0].Resources.Limits, v1.ResourceName(a3ResourceAlias))
+					require.Contains(t, next[name].Spec.Containers[1].Resources.Limits, v1.ResourceName(a3ResourceAlias))
 				}
 				if partition {
 					require.NotEmpty(t, p.Labels[batch.TaskPartitionID])
 					require.Equal(t, p.Labels[batch.TaskPartitionID], next[name].Labels[batch.TaskPartitionID])
 				}
-				if local && name != target && !((scenario == "double" || partition) && name == "demo-worker-2") {
+				if local && name != target && !((scenario == "double" || partition) && name == podName(2)) {
 					require.Equal(t, p.UID, next[name].UID)
-					require.Equal(t, p.Status.ContainerStatuses[0].ContainerID, next[name].Status.ContainerStatuses[0].ContainerID)
-					require.Equal(t, p.Status.ContainerStatuses[0].RestartCount, next[name].Status.ContainerStatuses[0].RestartCount)
+					require.Equal(t, testTrainer(p).ContainerID, testTrainer(next[name]).ContainerID)
+					require.Equal(t, testTrainer(p).RestartCount, testTrainer(next[name]).RestartCount)
 				} else {
 					require.NotEqual(t, p.UID, next[name].UID)
 				}
@@ -462,10 +561,22 @@ func runRecoveryScenarios(t *testing.T, ctx context.Context, kube kubernetes.Int
 	}
 }
 
+func testTrainer(p *v1.Pod) *v1.ContainerStatus {
+	for i := range p.Status.ContainerStatuses {
+		if p.Status.ContainerStatuses[i].Name == "trainer" {
+			return &p.Status.ContainerStatuses[i]
+		}
+	}
+	return nil
+}
+
 func setTestFailure(p *v1.Pod) {
-	p.Status.Phase = v1.PodFailed
-	p.Status.ContainerStatuses[0].State = v1.ContainerState{Terminated: &v1.ContainerStateTerminated{ExitCode: 42, FinishedAt: metav1.Now()}}
-	p.Status.ContainerStatuses[0].Ready = false
+	if len(p.Spec.Containers) == 1 {
+		p.Status.Phase = v1.PodFailed
+	}
+	c := testTrainer(p)
+	c.State = v1.ContainerState{Terminated: &v1.ContainerStateTerminated{ExitCode: 42, FinishedAt: metav1.Now()}}
+	c.Ready = false
 }
 
 func simulatedCard(scenario string) (string, string) {
@@ -639,7 +750,11 @@ func configureCPUTrainer(job *batch.Job, scenario string) {
 func execInPod(ctx context.Context, p *v1.Pod, command ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	args := []string{"--kubeconfig", os.Getenv("KUBECONFIG"), "--context", "kind-" + os.Getenv("CLUSTER_NAME"), "-n", p.Namespace, "exec", p.Name, "--"}
+	args := []string{"--kubeconfig", os.Getenv("KUBECONFIG"), "--context", "kind-" + os.Getenv("CLUSTER_NAME"), "-n", p.Namespace, "exec", p.Name}
+	if len(p.Spec.Containers) > 1 {
+		args = append(args, "-c", "trainer")
+	}
+	args = append(args, "--")
 	out, err := exec.CommandContext(ctx, "kubectl", append(args, command...)...).CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("exec on %s: %w: %s", p.Name, err, out)

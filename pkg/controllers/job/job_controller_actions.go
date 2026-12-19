@@ -159,16 +159,10 @@ func (cc *jobcontroller) killPods(jobInfo *apis.JobInfo, podRetainPhase state.Ph
 					continue
 				}
 
-				maxRetry := job.Spec.MaxRetry
-				lastRetry := false
-				if job.Status.RetryCount >= maxRetry-1 {
-					lastRetry = true
-				}
-
 				// Only retain the Failed and Succeeded pods at the last retry.
 				// If it is not the last retry, kill pod as defined in `podRetainPhase`.
 				retainPhase := podRetainPhase
-				if lastRetry {
+				if job.Spec.MaxRetry != batch.UnlimitedRetries && job.Status.RetryCount >= job.Spec.MaxRetry-1 {
 					retainPhase = state.PodRetainPhaseSoft
 				}
 				_, retain := retainPhase[pod.Status.Phase]

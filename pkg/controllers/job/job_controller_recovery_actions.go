@@ -131,8 +131,9 @@ func (cc *jobcontroller) saveRecovery(ctx context.Context, job *batch.Job) error
 // changed in this pass, including when the API response is lost.
 func (cc *jobcontroller) commitRecovery(ctx context.Context, g *recoveryGroup, pg *scheduling.PodGroup, targets []batch.RecoveryTarget) error {
 	job := g.job.DeepCopy()
+	unlimited := job.Spec.MaxRetry == batch.UnlimitedRetries
 	remaining := job.Spec.MaxRetry - 1 - job.Status.RetryCount
-	if remaining <= 0 {
+	if !unlimited && remaining <= 0 {
 		return fmt.Errorf("RetryLimitReached: no recovery attempts remain")
 	}
 	action := &batch.RecoveryStatus{Scope: batch.RecoveryScopeJob}
@@ -164,17 +165,16 @@ func (cc *jobcontroller) commitRecovery(ctx context.Context, g *recoveryGroup, p
 				return err
 			}
 		}
-		canReplace := len(targets) > 0 && len(targets) < len(g.pods) && (!g.plan.Fallback || remaining >= 2)
+		canReplace := len(targets) > 0 && len(targets) < len(g.pods) && (!g.plan.Fallback || unlimited || remaining >= 2)
+		pods := make([]*v1.Pod, 0, len(targets))
 		for _, target := range targets {
 			p := g.pods[target.Name]
 			if p == nil || p.UID != target.UID {
 				return fmt.Errorf("unverified recovery target %s", target.Name)
 			}
-			if !g.provider.CanReplace(p) {
-				canReplace = false
-			}
+			pods = append(pods, p)
 		}
-		if canReplace {
+		if canReplace && g.provider.CanReplace(g.pods, pods) {
 			slices.SortFunc(targets, func(a, b batch.RecoveryTarget) int { return strings.Compare(a.Name, b.Name) })
 			action.Scope = g.plan.First
 			action.Targets = targets
@@ -363,9 +363,6 @@ func (cc *jobcontroller) reconcileMembers(ctx context.Context, g *recoveryGroup,
 			return fmt.Errorf("unexpected generation of member %s", name)
 		}
 		if target && p.UID == uid {
-			if !g.provider.CanReplace(p) {
-				return fmt.Errorf("target %s no longer replaceable", name)
-			}
 			old = append(old, p)
 			continue
 		}
@@ -375,7 +372,8 @@ func (cc *jobcontroller) reconcileMembers(ctx context.Context, g *recoveryGroup,
 		if p.DeletionTimestamp != nil {
 			return fmt.Errorf("member %s is terminating", name)
 		}
-		if p.Status.Phase == v1.PodFailed {
+		memberFailed, memberRunning, _ := memberState(p, g.provider)
+		if memberFailed {
 			failed = name
 		}
 		if !cc.recoveryFault(g, p).IsZero() {
@@ -387,12 +385,15 @@ func (cc *jobcontroller) reconcileMembers(ctx context.Context, g *recoveryGroup,
 		if p.Spec.NodeName == "" {
 			bound = false
 		}
-		if p.Status.Phase != v1.PodRunning {
+		if !memberRunning {
 			running = false
 		}
 	}
 	if len(targets) > 0 {
 		return fmt.Errorf("unknown recovery targets")
+	}
+	if len(old) > 0 && !g.provider.CanReplace(g.pods, old) {
+		return fmt.Errorf("recovery targets no longer replaceable")
 	}
 	if failed != "" {
 		if local && g.plan.Failure {

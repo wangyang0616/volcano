@@ -274,11 +274,7 @@ func (cc *jobcontroller) updatePod(oldObj, newObj interface{}) {
 	case v1.PodFailed:
 		if oldPod.Status.Phase != v1.PodFailed {
 			event = bus.PodFailedEvent
-			// TODO: currently only one container pod is supported by volcano
-			// Once multi containers pod is supported, update accordingly.
-			if len(newPod.Status.ContainerStatuses) > 0 && newPod.Status.ContainerStatuses[0].State.Terminated != nil {
-				exitCode = newPod.Status.ContainerStatuses[0].State.Terminated.ExitCode
-			}
+			exitCode = cc.podExitCode(jobName, newPod)
 		}
 	case v1.PodSucceeded:
 		if oldPod.Status.Phase != v1.PodSucceeded &&

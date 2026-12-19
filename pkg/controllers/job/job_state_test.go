@@ -795,6 +795,19 @@ func TestRestartingState_Execute(t *testing.T) {
 			ExpectedVal: nil,
 		},
 		{
+			Name: "RestartingState- unlimited retries",
+			JobInfo: &apis.JobInfo{
+				Namespace: namespace,
+				Name:      "unlimited",
+				Job: &v1alpha1.Job{
+					ObjectMeta: metav1.ObjectMeta{Name: "unlimited", Namespace: namespace, ResourceVersion: "100"},
+					Spec:       v1alpha1.JobSpec{MaxRetry: v1alpha1.UnlimitedRetries, Tasks: []v1alpha1.TaskSpec{{Name: "trainer", Replicas: 1}}},
+					Status:     v1alpha1.JobStatus{RetryCount: 20, MinAvailable: 1, State: v1alpha1.JobState{Phase: v1alpha1.Restarting}},
+				},
+			},
+			Action: busv1alpha1.RestartJobAction,
+		},
+		{
 			Name: "RestartingState- RetryCount is less than MaxRetry",
 			JobInfo: &apis.JobInfo{
 				Namespace: namespace,
@@ -860,7 +873,7 @@ func TestRestartingState_Execute(t *testing.T) {
 				t.Error("Error while retrieving value from Cache")
 			}
 
-			if testcase.JobInfo.Job.Spec.MaxRetry <= testcase.JobInfo.Job.Status.RetryCount {
+			if testcase.JobInfo.Job.Spec.MaxRetry != v1alpha1.UnlimitedRetries && testcase.JobInfo.Job.Spec.MaxRetry <= testcase.JobInfo.Job.Status.RetryCount {
 				if jobInfo.Job.Status.State.Phase != v1alpha1.Failed {
 					t.Errorf("Expected Job phase to %s, but got %s in case %d", v1alpha1.Failed, jobInfo.Job.Status.State.Phase, i)
 				}

@@ -18,13 +18,10 @@ limitations under the License.
 package ascend
 
 import (
-	"flag"
 	"fmt"
-	"io"
 
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/client-go/kubernetes"
 
 	batch "volcano.sh/apis/pkg/apis/batch/v1alpha1"
@@ -58,10 +55,10 @@ func (plugin) OnPodCreate(pod *v1.Pod, job *batch.Job) error {
 	if err != nil || !plan.Local() {
 		return err
 	}
-	if job.UID == "" || !metav1.IsControlledBy(pod, job) || len(pod.Spec.Containers) != 1 {
+	c, _, _ := trainingDevice(&pod.Spec, configuredA3Alias())
+	if job.UID == "" || !metav1.IsControlledBy(pod, job) || c == nil {
 		return fmt.Errorf("%s: invalid training container or job owner", Name)
 	}
-	c := &pod.Spec.Containers[0]
 	found := false
 	for _, env := range c.Env {
 		if env.Name != taskID {
@@ -84,127 +81,118 @@ type Provider struct {
 	Source *Source
 }
 
-func (*Provider) CanReplace(pod *v1.Pod) bool {
-	rank := pod.Annotations[batch.TaskIndex]
-	return rank != "" && rank != "0" && rank == pod.Annotations[hcclrank.HCCLRankKey]
+func (*Provider) CanReplace(members map[string]*v1.Pod, targets []*v1.Pod) bool {
+	// Device Plugin removes the node-local Job reset directory on Pod deletion.
+	// Only a retained member on a target's node would lose its notification.
+	retained := make(map[string]int)
+	for _, pod := range members {
+		retained[pod.Spec.NodeName]++
+	}
+	for _, pod := range targets {
+		rank := pod.Annotations[batch.TaskIndex]
+		if rank == "" || rank == "0" || rank != pod.Annotations[hcclrank.HCCLRankKey] {
+			return false
+		}
+		retained[pod.Spec.NodeName]--
+	}
+	for _, pod := range targets {
+		if node := pod.Spec.NodeName; node != "" && retained[node] > 0 {
+			return false
+		}
+	}
+	return true
 }
 
-// deviceResource resolves only the Kubernetes limit. All downstream checks
-// use the canonical resource, including when matching ClusterD reports.
-func (p *Provider) deviceResource(c v1.Container) (v1.ResourceName, int64) {
+// Device Plugin reports allocations per Pod. Only a single NPU consumer
+// can be matched to that evidence, regardless of the order of the containers.
+func trainingDevice(spec *v1.PodSpec, alias v1.ResourceName) (*v1.Container, v1.ResourceName, int64) {
+	var trainer *v1.Container
 	var name v1.ResourceName
 	var count int64
-	for resource, q := range c.Resources.Limits {
-		if p.Source != nil && p.Source.a3Alias != "" && resource == p.Source.a3Alias {
-			resource = a3
+	for _, c := range spec.InitContainers {
+		for resource, q := range c.Resources.Limits {
+			if _, ok := standardDevices[resource]; (ok || resource == alias) && !q.IsZero() {
+				return nil, "", 0
+			}
 		}
-		if _, ok := standardDevices[resource]; !ok {
-			continue
-		}
-		n, exact := q.AsInt64()
-		if !exact || n < 1 || name != "" {
-			return "", 0
-		}
-		name, count = resource, n
 	}
-	return name, count
+	for i := range spec.Containers {
+		c := &spec.Containers[i]
+		for resource, q := range c.Resources.Limits {
+			if alias != "" && resource == alias {
+				resource = a3
+			}
+			if _, ok := standardDevices[resource]; !ok || q.IsZero() {
+				continue
+			}
+			n, exact := q.AsInt64()
+			if !exact || n < 1 || trainer != nil {
+				return nil, "", 0
+			}
+			trainer, name, count = c, resource, n
+		}
+	}
+	return trainer, name, count
 }
 
-func checkPlugins(job *batch.Job, local bool) error {
-	if len(job.Spec.Plugins[Name]) != 0 {
-		return fmt.Errorf("%s takes no arguments", Name)
+func (p *Provider) deviceResource(spec *v1.PodSpec) (*v1.Container, v1.ResourceName, int64) {
+	var alias v1.ResourceName
+	if p.Source != nil {
+		alias = p.Source.a3Alias
 	}
-	for _, name := range []string{"svc", "hcclrank"} {
-		args, ok := job.Spec.Plugins[name]
-		if !ok {
-			return fmt.Errorf("%s requires spec.plugins.%s", Name, name)
-		}
-		flags := flag.NewFlagSet(name, flag.ContinueOnError)
-		flags.SetOutput(io.Discard)
-		var publish bool
-		var worker, master string
-		if name == "svc" {
-			flags.BoolVar(&publish, "publish-not-ready-addresses", false, "")
-			flags.Bool("disable-network-policy", false, "")
-			flags.Bool("inject-hosts-env", true, "")
-		} else {
-			flags.StringVar(&worker, "worker", "worker", "")
-			flags.StringVar(&master, "master", "master", "")
-		}
-		if err := flags.Parse(args); err != nil || flags.NArg() != 0 {
-			return fmt.Errorf("invalid spec.plugins.%s arguments", name)
-		}
-		if name == "svc" && local && !publish {
-			return fmt.Errorf("local recovery requires svc --publish-not-ready-addresses=true")
-		}
-		if name == "hcclrank" && (worker != "worker" || master == worker) {
-			return fmt.Errorf("invalid hcclrank worker mapping")
-		}
+	return trainingDevice(spec, alias)
+}
+
+func (p *Provider) TrainingContainer(pod *v1.Pod) string {
+	if c, _, _ := p.deviceResource(&pod.Spec); c != nil {
+		return c.Name
 	}
-	return nil
+	return ""
 }
 
 // Validate checks the declared layout, never probes the image or changes affinity.
 func (p *Provider) Validate(job *batch.Job, plan recovery.Plan) error {
-	if len(job.Spec.Tasks) != 1 {
-		return fmt.Errorf("%s requires one training task", Name)
+	if len(job.Spec.Plugins[Name]) != 0 {
+		return fmt.Errorf("%s takes no arguments", Name)
 	}
-	if err := checkPlugins(job, plan.Local()); err != nil {
-		return err
+	if !plan.Local() && !plan.Hardware {
+		return nil
+	}
+	if len(job.Spec.Tasks) != 1 {
+		return fmt.Errorf("%s requires one training task template", Name)
 	}
 	t := &job.Spec.Tasks[0]
 	spec := &t.Template.Spec
-	if t.Name != "worker" || len(spec.Containers) != 1 || spec.RestartPolicy != v1.RestartPolicyNever || spec.NodeName != "" || t.DependsOn != nil {
-		return fmt.Errorf("%s requires a fixed worker task with one container, restartPolicy Never and no prebinding or dependencies", Name)
+	c, _, _ := p.deviceResource(spec)
+	if c == nil {
+		return fmt.Errorf("%s requires exactly one training container requesting one supported NPU resource type", Name)
 	}
-	if n, _ := p.deviceResource(spec.Containers[0]); n == "" {
-		return fmt.Errorf("%s requires one supported whole-device resource", Name)
-	}
-	reserved := []string{realKey, kubeKey, hcclrank.HCCLRankKey}
-	for _, names := range standardDevices {
-		reserved = append(reserved, names.annotation)
-	}
-	for _, k := range reserved {
-		if _, ok := t.Template.Annotations[k]; ok {
-			return fmt.Errorf("spec.tasks[0].template.metadata.annotations[%s] is reserved", k)
+	// Only hardware attribution consumes Device Plugin evidence. Never
+	// accept a copied allocation as proof of a new Pod's device identity.
+	if plan.Hardware {
+		reserved := []string{realKey, kubeKey}
+		for _, names := range standardDevices {
+			reserved = append(reserved, names.annotation)
+		}
+		for _, k := range reserved {
+			if _, ok := t.Template.Annotations[k]; ok {
+				return fmt.Errorf("spec.tasks[0].template.metadata.annotations[%s] is reserved", k)
+			}
 		}
 	}
-	if spec.Hostname != "" || spec.Subdomain != "" && spec.Subdomain != job.Name {
-		return fmt.Errorf("worker hostname or subdomain conflicts with svc")
-	}
-	for _, env := range spec.Containers[0].Env {
-		if env.Name == "ASCEND_VISIBLE_DEVICES" && env.ValueFrom != nil && env.ValueFrom.FieldRef != nil {
-			return fmt.Errorf("ASCEND_VISIBLE_DEVICES must not select preassigned cards")
-		}
-		if env.Name == hcclrank.EnvRank && env.Value != "" && t.Replicas > 1 {
-			return fmt.Errorf("static RANK conflicts with hcclrank")
-		}
-		if plan.Local() && env.Name == taskID && (env.ValueFrom != nil || env.Value != string(job.UID)) {
-			return fmt.Errorf("conflicting %s", taskID)
-		}
-	}
-	if !plan.Local() {
-		return nil
-	}
-	if t.Replicas < 2 || job.Spec.MinAvailable != t.Replicas || t.MinAvailable == nil || *t.MinAvailable != t.Replicas {
-		return fmt.Errorf("local recovery requires at least two workers and full job/task minAvailable")
-	}
-	if !hasResetMount(job, spec) {
+	if plan.Local() && !hasResetMount(job, spec, c) {
 		return fmt.Errorf("local recovery requires the job's own read-only TaskD reset directory at /user/restore/reset/config")
-	}
-	if !spreadByHost(job, t) {
-		return fmt.Errorf("local recovery requires worker podAntiAffinity by hostname")
 	}
 	return nil
 }
 
-func hasResetMount(job *batch.Job, spec *v1.PodSpec) bool {
+func hasResetMount(job *batch.Job, spec *v1.PodSpec, c *v1.Container) bool {
 	path := "/user/restore/reset/" + job.Namespace + ".reset-config-" + job.Name
 	for _, volume := range spec.Volumes {
 		if volume.HostPath == nil || volume.HostPath.Path != path {
 			continue
 		}
-		for _, mount := range spec.Containers[0].VolumeMounts {
+		for _, mount := range c.VolumeMounts {
 			if mount.Name == volume.Name && mount.MountPath == "/user/restore/reset/config" && mount.ReadOnly && mount.SubPath == "" && mount.SubPathExpr == "" {
 				return true
 			}
@@ -214,20 +202,27 @@ func hasResetMount(job *batch.Job, spec *v1.PodSpec) bool {
 }
 
 // VerifyPod runs after every plugin has contributed, regardless of map order.
-func (*Provider) VerifyPod(job *batch.Job, pod *v1.Pod) error {
+func (p *Provider) VerifyPod(job *batch.Job, pod *v1.Pod) error {
 	if !recovery.Enabled(job) {
 		return nil
 	}
-	idx := pod.Annotations[batch.TaskIndex]
-	if idx == "" || pod.Annotations[hcclrank.HCCLRankKey] != idx || pod.Spec.Hostname != pod.Name || pod.Spec.Subdomain != job.Name || len(pod.Spec.Containers) != 1 {
-		return fmt.Errorf("%s: invalid final rank or service identity for %s", Name, pod.Name)
-	}
 	plan, err := recovery.Resolve(job)
-	if err != nil || !plan.Local() {
+	if err != nil || !plan.Local() && !plan.Hardware {
 		return err
 	}
+	c, _, _ := p.deviceResource(&pod.Spec)
+	if c == nil {
+		return fmt.Errorf("%s: cannot identify a unique NPU training container on %s", Name, pod.Name)
+	}
+	if !plan.Local() {
+		return nil
+	}
+	idx := pod.Annotations[batch.TaskIndex]
+	if idx == "" || pod.Annotations[hcclrank.HCCLRankKey] != idx {
+		return fmt.Errorf("%s: invalid final rank for %s", Name, pod.Name)
+	}
 	count := 0
-	for _, env := range pod.Spec.Containers[0].Env {
+	for _, env := range c.Env {
 		if env.Name == taskID {
 			if env.ValueFrom != nil || env.Value != string(job.UID) {
 				return fmt.Errorf("conflicting %s", taskID)
@@ -239,41 +234,4 @@ func (*Provider) VerifyPod(job *batch.Job, pod *v1.Pod) error {
 		return fmt.Errorf("%s: expected one %s", Name, taskID)
 	}
 	return nil
-}
-
-func spreadByHost(job *batch.Job, t *batch.TaskSpec) bool {
-	a := t.Template.Spec.Affinity
-	if a == nil || a.PodAntiAffinity == nil {
-		return false
-	}
-	for _, term := range a.PodAntiAffinity.RequiredDuringSchedulingIgnoredDuringExecution {
-		if term.TopologyKey != v1.LabelHostname || term.LabelSelector == nil || len(term.Namespaces) != 0 || term.NamespaceSelector != nil || len(term.MismatchLabelKeys) != 0 || len(term.MatchLabelKeys) != 0 {
-			continue
-		}
-		selector, err := metav1.LabelSelectorAsSelector(term.LabelSelector)
-		if err != nil {
-			continue
-		}
-		actual := labels.Set{}
-		for k, v := range t.Template.Labels {
-			actual[k] = v
-		}
-		actual[batch.JobNameKey] = job.Name
-		actual[batch.TaskSpecKey] = t.Name
-		// The index differs between replicas. A selector that happens to
-		// match the template but excludes a worker is not a hard spread.
-		if _, ok := term.LabelSelector.MatchLabels[batch.TaskIndex]; ok {
-			continue
-		}
-		valid := true
-		for _, expr := range term.LabelSelector.MatchExpressions {
-			if expr.Key == batch.TaskIndex {
-				valid = false
-			}
-		}
-		if valid && selector.Matches(actual) {
-			return true
-		}
-	}
-	return false
 }

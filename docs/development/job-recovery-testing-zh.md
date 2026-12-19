@@ -11,7 +11,7 @@
 | Kind | 上述控制面、真实 kubelet、设备插件注册与 Allocate、CPU 容器进程退出 | 模拟 NPU，测试组装分配注解和 ClusterD 分片。无 TaskD、HCCL 和真实训练 |
 | A3 / A5 联调 | 原版四组件、真实 NPU、现有训练镜像和检查点 | 每个型号和版本组合分别验证，不能由另一型号推断 |
 
-**无卡验证记录**　2026-12-18 在 macOS arm64、Go 1.26.3 上，独立控制面通过 18/18 个场景，包含使用标准分配注解和故障分片的 A3 资源别名专测。此前的分区版本在 Kubernetes 1.36.1 Kind 通过 17/17 个共用场景，使用隔离的 Colima 实例和本地构建镜像，串行运行耗时 477 秒。Kind 不覆盖资源别名，整套测试的总时限已从 8 分钟调整为 12 分钟，各场景的断言时限和恢复策略超时不变。真机列仍未验收。以下命令在仓库根目录用 Bash 运行。
+**无卡验证记录**　2026-12-19 在 macOS arm64、Go 1.26.3 上，独立控制面通过 18/18 个场景，包含自定义 Task 名、默认命名、显式角色映射和 A3 资源别名专测。此前的分区版本在 Kubernetes 1.36.1 Kind 通过 17/17 个共用场景，使用隔离的 Colima 实例和本地构建镜像，串行运行耗时 477 秒。Kind 不覆盖资源别名，整套测试的总时限已从 8 分钟调整为 12 分钟，各场景的断言时限和恢复策略超时不变。真机列仍未验收。以下命令在仓库根目录用 Bash 运行。
 
 **示例验证记录**　使用固定版本的外部清单渲染了 Device Plugin 和 ClusterD，在允许特权工作负载的临时 API Server 中通过服务端 dry-run。单写保护允许控制器创建和删除，拒绝两个厂商组件修改及删除受保护的 CM。A3、A5 各验证默认作业、退出演练、单独设备信号的 Job 与 Pod 策略，以及 8 副本分区策略。10 份作业通过准入和控制器模板校验，生成的 40 个 Pod 通过服务端 dry-run。两份分区示例均按每 2 个副本一组生成了 4 个分区的标签。此项检查未启动厂商镜像或训练进程。
 
@@ -93,12 +93,20 @@ make e2e-test-recovery FORCE_REBUILD=false TAG=vc-recovery-test
 
 ### 1.4 两级联测的 17 个共用场景及资源别名专测
 
+`local` 用 `trainer` 并检查补位前后保留 `initContainers`，`group` 用 `master`，`partition-local` 用带连字符的 `train-group` 和空的 `hcclrank` 参数。`a5` 显式指定 `--worker=accelerator`，`a3-alias` 省略 Task 名并使用默认的 `default0`。核对初建和补建的 Pod 名与 Task 模板名。局部恢复检查 rank、hostname 与 subdomain，纯 Job 检查自定义子域未被改写。其余场景继续覆盖 `worker`。
+
+`local`、`mixed` 分别调低 Job、Task 的 `minAvailable`。`double`、`partition-card` 将两者都设为 2，检查实际 PodGroup 门槛和未绑定时的 `RetryTime=0`。`mixed`、`plugin-only`、`partition-timeout` 使用 `spec.maxRetry: -1`，覆盖普通重启和授权回退。独立控制面验证模板保留，真实初始化进程由 Kind 或真机验证。
+
+`local`、`partition-card`、`group-card` 和 `a3-alias` 的同一 Pod 依次包含日志容器、训练容器和监控容器。局部模式只给训练容器注入身份。单测 `TestRecoverySidecarSignals` 另外覆盖边车单独失败、训练容器未启动、原地重启和替代训练容器再次失败。`TestRecoveryTrainerAllocation` 覆盖 A3、A5 的设备归属、故障时间和多个容器申请 NPU 时的歧义。`TestRecoveryBudgetAtFailure` 验证动作提交时才检查次数。
+
+`TestRecoveryTaskNames` 和 `TestRecoverySharedResetDirectory` 分别覆盖角色默认化和同节点保留成员保护。
+
 [共享测试实现](../../pkg/controllers/job/recovery_integration_test.go)先验证 Webhook 默认化和非法策略拒绝，再从真实调度绑定开始观察。以下均以新建作业为起点。`R` 表示 `status.retryCount`，`V` 表示 `status.version`，`T` 表示 reset 中的 `RetryTime`。
 
 | 子用例 | 输入 | 必须观察到 |
 | --- | --- | --- |
-| `local` | 1 号训练容器非零退出 | 仅 1 号换 UID，R=1、V=0、T=1 |
-| `group` | 首步为 Job，容器退出 | 三个 Pod 和 PodGroup 全换，R=1、V=1，无 reset |
+| `local` | 1 号训练容器非零退出，两个边车仍在运行 | Pod 阶段仍可为 Running，仅 1 号换 UID，R=1、V=0、T=1 |
+| `group` | 只配置 `PodFailed → Job`，不申请 NPU，不挂载 reset | 三个 Pod 和 PodGroup 全换，R=1、V=1。保留原子域，不添加 svc 或 hcclrank，无 reset |
 | `fallback` | 0 号失败，允许 NotApplicable | 直接整组，R=1、V=1、T=0 |
 | `plugin-only` | 只配 `ascend-recovery` 和普通 `PodFailed → RestartJob`，不配 `Recover` | 正常创建 3 个 Pod，容器失败后按普通规则整组重启，无 reset |
 | `ordinary` | 混合策略，只有 PodFailed | 窗口后普通 RestartJob，整组更换，R=1、V=1 |
@@ -107,7 +115,7 @@ make e2e-test-recovery FORCE_REBUILD=false TAG=vc-recovery-test
 | `a3` | 模拟 Ascend910 分配和设备故障 | 故障节点可分配量从 8 降为 7，仅换 1 号，R=1、T=1 |
 | `a5` | 模拟 npu 分配，显式配置 svc 和 hcclrank | 仅换 1 号，R=1、T=1，保留两个健康容器 |
 | `mixed` | PodFailed 先送达，分片后到。局部成功后另一次只有 PodFailed | 首次保留健康容器，R=1、V=0、T=1。第二次按普通 RestartJob 整组重启，R=2、V=1、T=0 |
-| `group-card` | 设备告警，直接 Job | 整组和 PodGroup 更换，R=1、V=1，无 reset |
+| `group-card` | 三个容器，`OnFailure`，设备故障直接整组重建 | 依据训练容器核实设备，保留原子域，不依赖 rank 或 reset。整组和 PodGroup 更换，R=1、V=1 |
 | `double` | 一份分片同时命中 1、2 号，只有一个空位 | 先检查两个旧 UID 已替换、仍有未绑定副本、T=0。只恢复一台设备容量，保留原分片，最终 R=1、V=0、T=1 |
 
 分区用例使用同一集群的 4 个 worker，每区 2 个，对应 `{0,1}` 和 `{2,3}`。
@@ -188,7 +196,7 @@ capture_recovery_snapshot() {
 }
 ```
 
-提交后按用户手册 4.4 检查 Service、EndpointSlice 和节点布局。另开终端并确认相同上下文，在注入前启动观察，保留时间线至测试结束。不要只用一次 `get` 判断动作是否发生。
+提交后按用户手册 4.4 检查节点布局。使用 `svc` 插件时一并检查 Service 和 EndpointSlice。另开终端并确认相同上下文，在注入前启动观察，保留时间线至测试结束。不要只用一次 `get` 判断动作是否发生。
 
 ```bash
 kubectl -n train get jobs.batch.volcano.sh demo -w --output-watch-events -o json |
@@ -206,7 +214,7 @@ jq --arg image "$SMOKE_IMAGE" '
   .spec.policies[0] |= (del(.events) | .event="PodFailed") |
   .spec.tasks[0].template.spec |= (
     .volumes |= map(select(.name != "checkpoints")) |
-    .containers[0] |= (
+    (.containers[] | select(.name == "trainer")) |= (
       .image=$image | .volumeMounts |= map(select(.name != "checkpoints")) |
       .command=["/bin/sh","-ec","while [ ! -e /tmp/exit-once ]; do sleep 1; done; exit 42"] |
       del(.args))) | del(.status,.metadata.creationTimestamp)' \
@@ -228,7 +236,7 @@ kubectl -n train exec demo-worker-1 -c trainer -- touch /tmp/exit-once
 ```bash
 capture_recovery_snapshot smoke-after
 for phase in smoke-before smoke-after; do
-  jq -r '.[] | [.name,.uid,.node,.containers[0].containerID,.containers[0].restartCount] | @tsv' \
+  jq -r '.[] | (.containers[] | select(.name == "trainer")) as $trainer | [.name,.uid,.node,$trainer.containerID,$trainer.restartCount] | @tsv' \
     "$RESULTS/$phase/pods.json"
   jq '.status | {state,version,retryCount,recovery}' "$RESULTS/$phase/job.json"
   jq '.[].uid' "$RESULTS/$phase/groups.json"

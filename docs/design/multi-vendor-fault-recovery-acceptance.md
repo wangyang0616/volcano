@@ -35,7 +35,7 @@ make e2e-test-recovery
 | 定期扩展 | 复用[已有 KWOK 节点](../../hack/run-e2e-kind.sh#L558) | 多作业故障、分片重列、旧报告与并发收敛。KWOK 只模拟对象状态，不能证明容器执行、设备分配或原生文件同步 |
 | 厂商联调 | 原版组件，可用模拟驱动预检。A3、A5 真机按产品组合分别验收 | 实测真实设备、原生通知消费、HCCL 重组、MindIO 检查点及持续训练。第三方模拟器和厂商环境均不作为社区 CI 依赖 |
 
-**最小环境。** 沿用 [Kind 四个 Worker](../../hack/e2e-kind-config.yaml#L11)。每节点注册 8 个模拟设备，运行 3 个 CPU 测试副本，另留 1 个位置。每副本申请同类 8 卡，原模板按主机硬反亲和，Job 与 worker 的 `minAvailable` 均为 3。以实际绑定确定目标节点和设备。0 号保留，1、2 号对应真机用例中的 3、6 号。普通 PodFailed 用例可关闭设备故障输入。
+**最小环境。** 沿用 [Kind 四个 Worker](../../hack/e2e-kind-config.yaml#L11)。每节点注册 8 个模拟设备，运行 3 个 CPU 测试副本，另留 1 个位置。每副本申请同类 8 卡，Job 与 Task 的 `minAvailable` 均为 3。以实际绑定确定目标节点和设备。0 号保留，1、2 号对应真机用例中的 3、6 号。普通 PodFailed 用例可关闭设备故障输入。
 
 **注入点。** 仅在临时测试集群部署 Fake Device Plugin，由 kubelet 分配模拟 ID，独立测试身份补齐[分配证据](./multi-vendor-fault-recovery-mindcluster-26.2.1.md#9-开发顺序和开工验证)。测试程序可改变模拟设备健康、写入[ClusterD 输出分片](./multi-vendor-fault-recovery-mindcluster-26.2.1.md#31-两段-configmap-不是同一个协议)，或让 CPU 容器以非零码退出。设备故障与进程退出可单独触发、反序触发或重复投递。不得直接发 Recover 命令、删除目标 Pod、修改恢复状态或代写 reset。无需安装客户训练框架，也不向生产代码增加测试分支。
 
@@ -43,7 +43,7 @@ make e2e-test-recovery
 
 | 对应用例 | 可重复的输入 | 自动判定 |
 | --- | --- | --- |
-| A11–A13、P03、E14 | 单独启用昇腾插件和显式组合，重复默认化，另测未启用作业 | 插件依赖和共享对象各一份，显式配置保留，rank、训练身份和 EndpointSlice 指向正确实例。旧作业行为不变 |
+| A11–A18、P03、E14 | 单独启用昇腾插件和显式组合，重复默认化，另测自定义 Task 名、同节点成员和未启用作业 | 插件依赖和共享对象各一份，显式配置保留，rank、训练身份和 EndpointSlice 指向正确实例。旧作业行为不变 |
 | J01、J02 | 直接 Job，分别注入有效硬件故障和仅有的容器退出 | VCJob UID 不变，3 个旧 UID 全部替换，PodGroup UID 更换一次，版本和重试各加一。纯 Job 不创建 reset |
 | P01、I01、I04 | 1 号仍在运行，将其一张已分配卡置为不健康。观察节点可分配量从 8 降至 7，再提交故障分片。完成后重放原记录 | 仅 1 号换 UID 并在备用位置运行。健康容器 ID、重启次数、PodGroup 和版本不变，重试和 RetryTime 各加一。重复信号不产生第二次动作 |
 | P06、P08 | 同一份分片同时报告 1、2 号各一张坏卡。两个旧 UID 退出后只有一个空位，观测补位 Pending。仅通过模拟设备插件恢复其中一台的设备健康，保留 ClusterD 原故障分片不变 | 一次提交固定两个目标。未全绑定时零通知，资源恢复后两个替代副本均运行，0 号容器保留，重试和 RetryTime 各加一。不等待清除、不因旧记录升级。不假定 Gang 会提前绑定其中一个 |
@@ -85,7 +85,7 @@ make e2e-test-recovery
 ## 2. 公共夹具与证据采集
 
 - 优先在 Atlas A3 与 A5 两类隔离环境并行验证。A3 申请 `huawei.com/Ascend910`，A5 申请 `huawei.com/npu`。按[首接产品与设备身份](./multi-vendor-fault-recovery-mindcluster-26.2.1.md#首接产品与设备身份)记录型号、拓扑和设备模式，固定 Kubernetes、Volcano、驱动和框架版本。昇腾首接使用 MindCluster v26.2.1（9f1e8da40）对应的 ClusterD、Ascend Device Plugin、TaskD 和 MindIO ACP，记录镜像摘要与启动参数。无 NodeD、Ascend Operator、AscendJob CRD、昇腾调度插件和专项 rescheduler。关闭独立设备健康事件特性，输入中不提供 Pod 设备健康字段。
-- 每个平台先用 2 个 worker 加 1 个备用位置做最小联调，再用 8 个 worker 加 1 个备用位置做标准对照。下列基线为 8 个 worker，每个使用同等数量的独占整卡，本作业每节点至多一个 worker，Job 与 worker 均为 `minAvailable: 8`、`maxRetry: 3`、`restartPolicy: Never`。rank 0 承载 Manager。至少一份等价备用容量，P06 准备两个等价备用位置，另设无备用容量试验。业务训练使用固定数据顺序和可校验的检查点标记。
+- 每个平台先用 2 个 worker 加 1 个备用位置做最小联调，再用 8 个 worker 加 1 个备用位置做标准对照。下列基线为 8 个 worker，每个申请 8 张独占整卡。Job 与 Task 均为 `minAvailable: 8`，Job 配置 `maxRetry: 3`，训练 Pod 使用 `restartPolicy: Never`。rank 0 承载 Manager。至少一份等价备用容量，P06 准备两个等价备用位置，另设无备用容量试验。业务训练使用固定数据顺序和可校验的检查点标记。
 - 使用设计第 3 节的 `Recover` 规则，默认显式订阅 `PodFaultDetected` 和 `PodFailed`。以下 `[Pod, Job]` 等记法仅指 `steps[].scope` 的顺序。默认双步骤夹具给 Pod 或 Partition 首步配置 `timeoutSeconds: 120` 和 `fallbackOn: [NotApplicable, Failure, Timeout]`，末步不配置时限和回退。定时集成测试使用可控时钟。
 - 昇腾组合显式提交 `spec.plugins.ascend-recovery: []`。保存 webhook 变更前后的 Job，对比初建 Pod、局部替代 Pod 和整组新 Pod。记录实际 scheduler actions、队列策略、PriorityClass 和受害者的可抢占性。
 - 等所有 worker 正常训练，记录最后完成步 `S`、最新完整检查点 `C` 及其步数 `Sc`，在下一次保存前触发。先记录 Job、PodGroup、8 个 Pod 和 Service、Secret、NetworkPolicy 的 UID，实际卡号、逻辑 rank、容器 ID、重启次数、实际成员、重置计数及 Job 重试计数。没有对应共享对象时单独跑启用该插件的用例。
@@ -111,17 +111,22 @@ make e2e-test-recovery
 | --- | --- | --- |
 | A01 | 旧作业分别使用 `*`、Task 及 Job 规则、退出码、普通 RestartPod / RestartPartition / RestartJob。注入硬件故障再对比普通失败 | 硬件信号不会被旧通配符接管，未启用作业没有新增重启和预算扣减。普通行为及插件清理与基线一致 |
 | A02 | 在 Job 和 Task 层分别提交 `[Pod]`、`[Partition]`、`[Job]`、`[Pod, Job]`、`[Partition, Job]`。再测空数组、重复、逆序、未知范围、Pod → Partition 和三级串联 | 五种合法列表通过。非法组合明确报错，不能悄悄执行普通分区重启。分区布局与插件的约束见 Q04 |
-| A03 | 单一 worker Task 的 PodFailed 单步 Job 覆盖 Job 层仅订阅 PodFailed 的双步骤，另测 Task 通配符与显式 Job 级基础设施规则。插入排在同层 PodFailed 前的退出码终止规则 | Task 优先，未命中再查 Job，硬件事件跳过旧通配符。退出码特例先匹配。同层重复事件继续拒绝 |
-| A04 | 预算分别省略、设 0、1、2、3。普通重启先消耗一次后再发生单 Pod 故障 | Job worker 按生效规则检查默认化后的预算。1 无法启动快恢作业，2 仅允许单步，3 支持双步骤。双步骤剩一次且允许 NotApplicable 时直接选 Job，只扣一次。耗尽后零删除 |
+| A03 | 单一 worker Task 模板的 PodFailed 单步 Job 覆盖 Job 层仅订阅 PodFailed 的双步骤，另测 Task 通配符与显式 Job 级基础设施规则。插入排在同层 PodFailed 前的退出码终止规则 | Task 优先，未命中再查 Job，硬件事件跳过旧通配符。退出码特例先匹配。同层重复事件继续拒绝 |
+| A04 | 预算分别省略、设 0、1、2、3。普通重启先消耗一次后再发生单 Pod 故障 | 首次创建不因次数不足而阻塞。1 无法再重建，2 有一次，3 可执行完整双步骤。双步骤剩一次且允许 NotApplicable 时直接选 Job，只扣一次。耗尽后零删除 |
 | A05 | 缺省时限和回退条件，另测 0、负数、非整数、末步时限及不含 Timeout 的时限 | 非末步缺省仅 Failure。明确允许 Timeout 时缺省 600 秒。其他时限拒绝，错误指出数组下标 |
 | A06 | 缺失 recovery、普通动作携带 recovery、Recover 同填 event 与 events、Recover 配 `*`、无关事件或直接配退出码、硬件事件配普通动作、功能关闭、从 Command 直接传入 Recover | 拒绝不合法的配置或执行请求，不能绕过开关、规则及目标校验。未选用快恢的旧配置不受影响 |
 | A07 | 仅 `[Pod]`，分别注入普通 worker 故障、rank 0 故障、已提交的替换失败。再测多个非主成员同时故障 | 符合条件的单个和多个目标均可局部成功。无合适步骤、明确失败和策略冲突都不得删除其他健康 Pod，记录原因，不隐式追加 Job。连续触发普通同步，确认恢复失败不会引起 VCJob 终态清理 |
 | A08 | 双步骤只允许 Timeout，故障命中 rank 0。再测省略 fallbackOn、仅 Failure、仅 NotApplicable 和完整集合，另测模板缺少局部运行所需的目录声明 | 只有显式包含 NotApplicable 才能跳过首步，跳过时直接提交 Job 并记录原因。其余组合零删除、零扣账。Job worker 对可见模板冲突在创建资源前报错，跳过授权不能绕过检查。镜像能力见 E11 |
 | A09 | 同一训练组两种有效 Recover 规则分别给出冲突步骤、相同步骤但不同触发延迟。另测活动中改策略或插件 | Job worker 在创建前指出冲突规则，执行中修改受不可变校验约束。等效步骤按各自触发延迟生效。完全被 Task 覆盖的规则不参与合并 |
-| A10 | 在同一 Job 或同一 Task 列表重复配置 PodFailed → RestartJob 和 PodFailed → Recover，包括 events 数组重叠。再将 Recover 移到 worker Task，在公共匹配测试中另设未覆盖的 Task，昇腾夹具仍用单 Task | 同层重复被拒绝。跨层允许，worker 只执行 Recover，其他 Task 按 Job 规则重启。让 worker 的单步恢复失败，确认不会再匹配 Job 的 RestartJob |
-| A11 | 分别提交仅插件、仅普通老作业、带昇腾规则但未选择实现、同时启用互斥厂商插件、插件参数非空、仅 Job 范围且无需 TaskD 的镜像 | 仅插件且无 Recover 时按普通流程创建和重启 Pod，不创建 reset。旧作业不变。声明 Recover 后，Job worker 在创建资源前报告缺失或冲突实现、非法参数等错误。纯 Job 也有 svc 和 hcclrank，不要求局部 reset 目录。插件不能隐式添加策略或回退权限 |
-| A12 | 对五种步骤组合及 Task 覆盖分别提交 `ascend-recovery` 单独、加 `svc`、加 `hcclrank`、同时加两者。重复默认化，另测其他框架已补依赖、显式参数及未启用作业 | 只改变策略不改变插件补丁。四种空参数写法等价，缺省发布为 true。保留显式 false、其他参数及框架依赖，不反向启用。false 对纯 Job 可用，含 Pod 或 Partition 则由 Job worker 在插件分发前报错。错 worker 名同样在分发前报错，不产生 Service、PodGroup、Pod 或扣账 |
-| A13 | 昇腾含 Pod 或 Partition 步骤时分别提交单副本、Job 或 Task 最小成员数小于副本数、缺少主机硬反亲和、多个训练 Task、跨集群转发的作业 | Job worker 在分发前报告具体不支持项。使用默认化后的值。纯 Job 不检查局部协议。R05 不继承昇腾特有的角色和拓扑限制 |
+| A10 | 在同一 Job 或同一 Task 列表重复配置 PodFailed → RestartJob 和 PodFailed → Recover，包括 events 数组重叠。再将 Recover 移到 worker Task，在公共匹配测试中另设未覆盖的 Task，昇腾夹具仍用一个 Task 模板 | 同层重复被拒绝。跨层允许，worker 只执行 Recover，其他 Task 按 Job 规则重启。让 worker 的单步恢复失败，确认不会再匹配 Job 的 RestartJob |
+| A11 | 分别提交仅插件、仅普通老作业、带昇腾规则但未选择实现、同时启用互斥厂商插件、插件参数非空、仅 Job 范围且无需 TaskD 的镜像 | 仅插件且无 Recover 时按普通流程创建和重启 Pod，不创建 reset。旧作业不变。声明 Recover 后，Job worker 在创建资源前报告缺失或冲突实现、非法参数等错误。纯 Job 不自动补 svc 和 hcclrank，不要求局部 reset 目录。插件不能隐式添加策略或回退权限 |
+| A12 | 五种步骤组合及 Task 覆盖分别提交 `ascend-recovery` 单独、加 `svc`、加 `hcclrank`、同时加两者，另测显式参数、其他框架依赖和重复默认化 | 局部恢复补齐缺项，四种空参数写法等价。纯 Job 保留原插件组合。快恢不重复解析各插件的参数。显式关闭发布时验证部署是否仍可访问 Manager |
+| A13 | 用同一 Task 模板分别创建一个、多个训练 Pod。另测 launcher 和 trainer 两个模板 | 一个模板可创建多个 Pod。单副本故障按覆盖全组处理。多个模板报告当前不支持，不遗漏成员或执行部分删除 |
+| A14 | 训练 Task 模板分别用 `trainer`、`master`、`train-group`、省略名称以及显式 `--worker=accelerator` 对应的 `accelerator`。覆盖只写快恢插件、空参数与显式角色 | 省略名称取 `default0`。重复默认化不覆盖显式参数。初建和替换后的 Pod 名、DNS 与实际 Task 一致，rank 与序号一致 |
+| A15 | 不加调度约束。分别令同节点有保留成员、同节点成员全部属于目标分区，再测允许和禁止 `NotApplicable` 回退 | 仅前者因共享 reset 目录阻止局部替换。未授权不删除、不扣账，授权后按 Job 计一次。整批同节点目标满足其他条件时允许替换 |
+| A16 | Job、Task 的 `minAvailable` 分别或同时小于副本数。另测 4 副本、每区 2 个、`minPartitions: 1`。让一个替代 Pod 保持未绑定 | 沿用原调度门槛，PodGroup 的 `minMember` 与 `minTaskMember` 未被改写。只满足最小数时不通知。全组补齐后只通知一次 |
+| A17 | Job 的 `maxRetry` 分别设 `-2` 和 `-1`。测试普通重启、连续 5 次局部恢复，以及分区恢复超时后转 Job | `-2` 拒绝。`-1` 保持原值，重试计数继续递增，不因用尽预算而停止或改变范围。Task 级字段及原有回退条件不变 |
+| A18 | 初始模板和平台注入两种场景下，将日志、监控容器放在训练容器前后，改变状态顺序。另测 `initContainers`、多个容器申请 NPU、辅助容器单独退出 | 无 NPU 的辅助容器不妨碍局部替换。只给训练容器注入身份。训练失败但边车仍运行可触发恢复，只有边车运行不能算恢复成功。初始化成功后正常恢复，仅有初始化状态时不触发。需要识别训练容器时不能有多个 NPU 申请者 |
 
 ### I — 故障关联
 
@@ -151,7 +156,7 @@ make e2e-test-recovery
 | P01 | 执行第 2 节局部试验 | 符合第 1 节计数。对保留的 7 个 Pod 比对容器 ID 与重启次数，核实所有训练进程参与新一轮 |
 | P02 | 允许 NotApplicable，提交前已有可信故障归属到承载 Manager 的 0 号 Pod，另测多目标中包含该成员 | 直接选择 Job，记录跳过局部原因。无先行的局部扣账、删除或进程通知 |
 | P03 | 分别使用单插件与显式三插件进行 P01。核对 rank 0 未就绪地址、默认网络策略及禁用后由平台提供等效网络策略的情况。推迟 Manager 监听并令 DNS 暂留旧地址 | 每个 Job 仅一套 Service、hosts ConfigMap 和受管策略。核实当前 rank 0 UID、IP、EndpointSlice 和真实 9601 连通。用户禁用策略时不补建。恢复不回收共享网络或 ssh 资源 |
-| P04 | 8 台满载失败 1 卡、总量够但不满足单机卡数、硬反亲和或队列不足。另测用户自带的多条 NodeAffinity OR 分支 | 不在控制器先等空闲容量，按许可提交正常调度请求。原模板调度约束保持不变。等待本身不扣账。按 T07–T09 分别验证允许超时升级和仅排队两类结果。整组验证 PodGroup 准入 |
+| P04 | 8 台满载失败 1 卡、总量够但不满足单机卡数、用户自设的硬反亲和或队列不足。另测用户自带的多条 NodeAffinity OR 分支 | 不在控制器先等空闲容量，按许可提交正常调度请求。原模板调度约束保持不变。等待本身不扣账。按 T07–T09 分别验证允许超时升级和仅排队两类结果。整组验证 PodGroup 准入 |
 | P05 | 第 9 台由低优先级可抢占负载占用。先在同队列开启 preempt，再用策略允许回收的不同队列开启 reclaim。对照未启用动作、受保护 Gang、不可抢占、PodGroup 未准入和 networkTopology 限制 | 核对实际 Pending task、调度器事件与驱逐主体。满足条件时分别证明抢占或回收后补位成功。未满足时保持原调度约束，无控制器驱逐、调高优先级或因等待新增重试。不增加调度门 |
 | P06 | 执行第 2 节多目标试验。核对实际删除的完整 UID 集与保留成员进程 | 恰为 {3,6}，1 个动作键、1 次原生通知，健康容器和原 PodGroup 不变，全组恢复训练 |
 | P07 | 首批 3、6 均非主，另测提交前故障包含 rank 0，或 6 号在提交后才故障 | 同批可以一次局部替换。包含 0 按 NotApplicable，晚到独立故障按 F05。不得静默扩大范围 |
@@ -225,7 +230,7 @@ make e2e-test-recovery
 | E11 | 现有镜像缺少 TaskD 局部配置，或只支持 Job。检查训练身份和实际资源 | Job 准入不查镜像、ClusterD 或 DNS。用实际启动和通信结果判定该部署能否支持局部恢复。纯 Job 不依赖局部通知。不新增协调对象或训练侧写权限 |
 | E12 | A3、A5 各自先在最小集群验证原版组合，再扩到 8 个 worker，同一镜像分别执行 J01、P01、P06、F01、T01、T07、T08、E15、E16，附加 I06 的普通重启竞争 | 逐平台、逐路径归档四个制品摘要、部署差异、完整时间线及缺失证据。任何一个必测路径仅有模拟结果或依赖额外昇腾服务，均不能宣称本组合已支持 |
 | E13 | 使用未改动的镜像跑 J01、P01，分别正常续训、编排后静默和在出现独立新信号后恢复 | 编排不等待步数，静默不自动触发。只读原有证据判定实际进度，无法验证时单列 |
-| E14 | 对 A12 四种有效配置分别执行初建、局部替换和整组换代。交换三个插件调用次序，模拟创建失败后从模板重试。注入错 RANK、预置冲突注解、缺失 task index | 每次构造 Pod 各插件执行一次，hostname、subdomain、卷、挂载、环境变量无重复。前后 `NODE_RANK == hccl/rankIndex == task index` 且 UID 正确换代。冲突不提交。只有 Job worker 能写恢复对象和删除 Pod |
+| E14 | 对 A12 的四种局部恢复插件写法分别执行初建、局部替换和回退到 Job。交换三个插件调用次序，模拟创建失败后从模板重试。注入错 RANK、预置冲突注解、缺失 task index | 每次构造 Pod 各插件执行一次，hostname、subdomain、卷、挂载、环境变量无重复。前后 `NODE_RANK == hccl/rankIndex == task index` 且 UID 正确换代。冲突不提交。只有 Job worker 能写恢复对象和删除 Pod |
 | E15 | A3、A5 上分别使一个或两个非零 Agent 来不及报告，仍有可信的设备故障 | 实测原生文件通知能否使全组正确重启，健康容器保留，日志和产物证明续训。失败或整组替代不能算局部通过 |
 | E16 | 保持 Pod、分配和原生通知不变，仅重放 Manager 重新读取文件或部分 Agent 已自主处理的场景。对照随后产生有效 PodFailed 的场景 | 仅有 TaskD 内部活动时不新增控制面动作。出现独立的有效故障再按原策略处理。实际续训与同 rank 并发写入风险单独核验 |
 

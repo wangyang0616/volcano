@@ -32,7 +32,7 @@ func (ps *restartingState) restartingUpdateStatus(status *vcbatch.JobStatus) boo
 	// Get the maximum number of retries.
 	maxRetry := ps.job.Job.Spec.MaxRetry
 
-	if status.RetryCount >= maxRetry {
+	if maxRetry != vcbatch.UnlimitedRetries && status.RetryCount >= maxRetry {
 		// Failed is the phase that the job is restarted failed reached the maximum number of retries.
 		status.State.Phase = vcbatch.Failed
 		UpdateJobFailed(fmt.Sprintf("%s/%s", ps.job.Job.Namespace, ps.job.Job.Name), ps.job.Job.Spec.Queue)

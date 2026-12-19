@@ -322,7 +322,7 @@ spec:
               maxRetry:
                 default: 3
                 format: int32
-                minimum: 0
+                minimum: -1
                 type: integer
               minAvailable:
                 format: int32
@@ -4718,7 +4718,7 @@ spec:
                       maxRetry:
                         default: 3
                         format: int32
-                        minimum: 0
+                        minimum: -1
                         type: integer
                       minAvailable:
                         format: int32
@@ -11335,10 +11335,10 @@ spec:
         !has(object.spec) || !has(object.spec.minAvailable) || object.spec.minAvailable >= 0
       message: "job 'minAvailable' must be >= 0"
       reason: Invalid
-    # Validate maxRetry >= 0
+    # Allow -1 for unlimited Job retries
     - expression: |
-        !has(object.spec) || !has(object.spec.maxRetry) || object.spec.maxRetry >= 0
-      message: "'maxRetry' cannot be less than zero"
+        !has(object.spec) || !has(object.spec.maxRetry) || object.spec.maxRetry >= -1
+      message: "'maxRetry' must be -1 or greater"
       reason: Invalid
     # Validate TTLSecondsAfterFinished >= 0
     - expression: |
@@ -11998,7 +11998,7 @@ spec:
               maxRetry:
                 default: 3
                 format: int32
-                minimum: 0
+                minimum: -1
                 type: integer
               minAvailable:
                 format: int32
@@ -16247,7 +16247,7 @@ spec:
                             maxRetry:
                               default: 3
                               format: int32
-                              minimum: 0
+                              minimum: -1
                               type: integer
                             minAvailable:
                               format: int32

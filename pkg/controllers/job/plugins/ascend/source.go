@@ -87,8 +87,12 @@ type Source struct {
 	wake         func(string)
 }
 
+func configuredA3Alias() v1.ResourceName {
+	return v1.ResourceName(os.Getenv("ASCEND_910_RESOURCE_NAME"))
+}
+
 func NewSource(client kubernetes.Interface, wake func(string)) (*Source, error) {
-	alias := v1.ResourceName(os.Getenv("ASCEND_910_RESOURCE_NAME"))
+	alias := configuredA3Alias()
 	if alias != "" && (alias == a5 || !helper.IsExtendedResourceName(alias)) {
 		return nil, fmt.Errorf("ASCEND_910_RESOURCE_NAME must be an extended resource name other than %s, got %q", a5, alias)
 	}
@@ -317,15 +321,13 @@ func (p *Provider) Fault(pod *v1.Pod, now time.Time) (time.Time, error) {
 		return time.Time{}, fmt.Errorf("unknown allocation start")
 	}
 	var finished time.Time
-	if pod.Status.Phase == v1.PodFailed {
-		for _, status := range pod.Status.ContainerStatuses {
-			if t := status.State.Terminated; t != nil && status.Name == pod.Spec.Containers[0].Name {
-				finished = t.FinishedAt.Time
-			}
+	for _, status := range pod.Status.ContainerStatuses {
+		if t := status.State.Terminated; t != nil && status.Name == a.trainer {
+			finished = t.FinishedAt.Time
 		}
-		if finished.IsZero() {
-			return time.Time{}, fmt.Errorf("unknown container finish time")
-		}
+	}
+	if pod.Status.Phase == v1.PodFailed && finished.IsZero() {
+		return time.Time{}, fmt.Errorf("unknown container finish time")
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()

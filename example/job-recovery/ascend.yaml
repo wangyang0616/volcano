@@ -32,15 +32,6 @@ spec:
       template:
         spec:
           restartPolicy: Never
-          # This is a user-declared layout constraint for TaskD's reset directory.
-          affinity:
-            podAntiAffinity:
-              requiredDuringSchedulingIgnoredDuringExecution:
-                - topologyKey: kubernetes.io/hostname
-                  labelSelector:
-                    matchLabels:
-                      volcano.sh/job-name: demo
-                      volcano.sh/task-spec: worker
           containers:
             - name: trainer
               image: example.invalid/trainer:taskd

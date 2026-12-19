@@ -36,7 +36,11 @@ type Provider interface {
 	Validate(*batch.Job, Plan) error
 	// VerifyPod checks the final plugin output and the identity of live members.
 	VerifyPod(*batch.Job, *v1.Pod) error
-	CanReplace(*v1.Pod) bool
+	// TrainingContainer identifies the trainer in a multi-container Pod.
+	// An empty name uses Pod-level failure and running signals.
+	TrainingContainer(*v1.Pod) string
+	// CanReplace checks the entire replacement against the current group.
+	CanReplace(members map[string]*v1.Pod, targets []*v1.Pod) bool
 	// Fault returns the occurrence time, zero for no match, or an error
 	// for inconclusive evidence. Never infer a fault from an error.
 	Fault(*v1.Pod, time.Time) (time.Time, error)

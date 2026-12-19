@@ -129,7 +129,7 @@ func validateJobCreate(job *v1alpha1.Job, reviewResponse *admissionv1.AdmissionR
 	taskNames := map[string]struct{}{}
 	var totalReplicas int32
 
-	// Note: Basic validations like minAvailable >= 0, maxRetry >= 0, TTLSecondsAfterFinished >= 0,
+	// Note: Basic validations like minAvailable >= 0, maxRetry >= -1, TTLSecondsAfterFinished >= 0,
 	// task.Replicas >= 0, task.MinAvailable >= 0, task.MinAvailable <= task.Replicas,
 	// job.MinAvailable <= totalReplicas, duplicate task name, task name DNS1123 format,
 	// These validations have been removed from webhook to avoid duplication.

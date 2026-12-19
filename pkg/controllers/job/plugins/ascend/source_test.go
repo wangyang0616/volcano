@@ -17,6 +17,7 @@ limitations under the License.
 package ascend
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -161,6 +162,39 @@ func TestRecoveryRestartWithCurrentFault(t *testing.T) {
 	at, err = p.Fault(replacement, now.Add(time.Hour))
 	require.NoError(t, err)
 	require.True(t, at.IsZero())
+}
+
+func TestRecoveryTrainerAllocation(t *testing.T) {
+	now := time.Unix(1800000000, 0)
+	for _, name := range []v1.ResourceName{a3, a5} {
+		pod := allocated(name, now)
+		trainer := pod.Spec.Containers[0]
+		trainer.Name = "trainer"
+		pod.Spec.Containers = []v1.Container{{Name: "log"}, trainer, {Name: "metrics"}}
+		pod.Status.Phase = v1.PodRunning
+		pod.Status.ContainerStatuses = []v1.ContainerStatus{
+			{Name: "metrics", State: v1.ContainerState{Terminated: &v1.ContainerStateTerminated{FinishedAt: metav1.NewTime(now.Add(-time.Minute))}}},
+			{Name: "trainer", State: v1.ContainerState{Running: &v1.ContainerStateRunning{}}},
+		}
+		cm := summary(name, now, now.Unix(), "RestartBusiness")
+		s, err := NewSource(fake.NewSimpleClientset(cm), func(string) {})
+		require.NoError(t, err)
+		ctx, cancel := context.WithCancel(context.Background())
+		t.Cleanup(cancel)
+		go s.Run(ctx.Done())
+		require.True(t, cache.WaitForCacheSync(ctx.Done(), s.registration.HasSynced))
+		p := &Provider{Source: s}
+		at, err := p.Fault(pod, now)
+		require.NoError(t, err)
+		require.Equal(t, now, at)
+		pod.Status.ContainerStatuses[1].State = pod.Status.ContainerStatuses[0].State
+		at, err = p.Fault(pod, now)
+		require.NoError(t, err)
+		require.True(t, at.IsZero(), "fault after trainer exit")
+		pod.Spec.Containers[0].Resources = trainer.Resources
+		require.Empty(t, p.TrainingContainer(pod))
+		require.Error(t, p.VerifyAllocation(pod))
+	}
 }
 
 func TestRecoveryResourceAliasValidation(t *testing.T) {

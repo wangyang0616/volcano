@@ -30,10 +30,12 @@ import (
 
 	"volcano.sh/apis/pkg/apis/batch/v1alpha1"
 	"volcano.sh/volcano/pkg/controllers/job/plugins/ascend"
+	"volcano.sh/volcano/pkg/controllers/job/plugins/distributed-framework/hcclrank"
 	"volcano.sh/volcano/pkg/controllers/job/plugins/distributed-framework/mpi"
 	"volcano.sh/volcano/pkg/controllers/job/plugins/distributed-framework/pytorch"
 	"volcano.sh/volcano/pkg/controllers/job/plugins/distributed-framework/ray"
 	"volcano.sh/volcano/pkg/controllers/job/plugins/distributed-framework/tensorflow"
+	"volcano.sh/volcano/pkg/controllers/job/recovery"
 	commonutil "volcano.sh/volcano/pkg/util"
 	"volcano.sh/volcano/pkg/webhooks/router"
 	"volcano.sh/volcano/pkg/webhooks/schema"
@@ -262,9 +264,16 @@ func patchDefaultPlugins(job *v1alpha1.Job) *patchOperation {
 		}
 	}
 
-	if _, ok := plugins[ascend.Name]; ok {
-		if _, found := plugins["hcclrank"]; !found {
-			plugins["hcclrank"] = []string{}
+	if _, ok := plugins[ascend.Name]; ok && !recovery.JobOnly(job) {
+		if len(plugins[hcclrank.HCCLRankPluginName]) == 0 {
+			args := []string{}
+			if len(job.Spec.Tasks) == 1 {
+				task := job.Spec.Tasks[0].Name
+				if task != hcclrank.DefaultWorker && task != hcclrank.DefaultMaster {
+					args = []string{"--worker=" + task}
+				}
+			}
+			plugins[hcclrank.HCCLRankPluginName] = args
 		}
 		if !slices.ContainsFunc(plugins["svc"], func(arg string) bool {
 			name, _, _ := strings.Cut(arg, "=")

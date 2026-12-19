@@ -89,18 +89,18 @@ var _ = ginkgo.Describe("Job Validating E2E Test", func() {
 		gomega.Expect(err.Error()).To(gomega.ContainSubstring("should be greater than or equal to 0"))
 	})
 
-	ginkgo.It("Should reject job creation with invalid maxRetry less than zero", func() {
+	ginkgo.It("Should reject job creation with maxRetry below -1", func() {
 		testCtx := util.InitTestContext(util.Options{})
 		defer util.CleanupTestContext(testCtx)
 
 		job := createBaseJob("invalid-max-retry-job", testCtx.Namespace)
-		job.Spec.MaxRetry = -1
+		job.Spec.MaxRetry = -2
 
 		_, err := testCtx.Vcclient.BatchV1alpha1().Jobs(testCtx.Namespace).Create(context.TODO(), job, metav1.CreateOptions{})
 		gomega.Expect(err).To(gomega.HaveOccurred())
 		// Note: maxRetry validation is now enforced by CRD schema validation
 		gomega.Expect(err.Error()).To(gomega.ContainSubstring("spec.maxRetry"))
-		gomega.Expect(err.Error()).To(gomega.ContainSubstring("should be greater than or equal to 0"))
+		gomega.Expect(err.Error()).To(gomega.ContainSubstring("should be greater than or equal to -1"))
 	})
 
 	ginkgo.It("Should reject job creation with invalid TTLSecondsAfterFinished less than zero", func() {

@@ -27,6 +27,7 @@ import (
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/client-go/tools/cache"
 	"k8s.io/klog/v2"
+	podutil "k8s.io/kubernetes/pkg/api/v1/pod"
 
 	batch "volcano.sh/apis/pkg/apis/batch/v1alpha1"
 	bus "volcano.sh/apis/pkg/apis/bus/v1alpha1"
@@ -227,7 +228,7 @@ func (cc *jobcontroller) reconcileRecovery(ctx context.Context, cached *batch.Jo
 	// Normal RestartJob can enter sync with only part of the old group gone.
 	// Don't let syncJob fill vacant slots before the last old Manager exits.
 	if plan.Local() && (len(group.pods) == 0 || job.Status.State.Phase == batch.Restarting) {
-		if job.Status.RetryCount >= job.Spec.MaxRetry {
+		if job.Spec.MaxRetry != batch.UnlimitedRetries && job.Status.RetryCount >= job.Spec.MaxRetry {
 			return normal, nil
 		}
 		for _, p := range group.pods {
@@ -269,17 +270,50 @@ func (g *recoveryGroup) matches(req apis.Request) bool {
 
 const correlationWindow = 10 * time.Second
 
-func (cc *jobcontroller) failure(pod *v1.Pod, now time.Time) (int32, time.Time) {
-	var code int32
-	for _, c := range pod.Status.ContainerStatuses {
-		if c.Name != pod.Spec.Containers[0].Name {
-			continue
+// Match exit-code policies against the same container used for recovery.
+// Preserve the first-status convention for Jobs without a designated trainer.
+func (cc *jobcontroller) podExitCode(jobName string, pod *v1.Pod) int32 {
+	var provider recovery.Provider
+	if len(pod.Spec.Containers) > 1 && len(cc.recoveryProviders) > 0 && cc.jobLister != nil {
+		job, err := cc.jobLister.Jobs(pod.Namespace).Get(jobName)
+		if err == nil && metav1.IsControlledBy(pod, job) && recovery.Enabled(job) {
+			provider, _ = cc.providerFor(job)
 		}
-		if t := c.State.Terminated; t != nil {
-			code = t.ExitCode
-			if !t.FinishedAt.IsZero() {
-				return code, t.FinishedAt.Time
+	}
+	_, _, t := memberState(pod, provider)
+	if t != nil {
+		return t.ExitCode
+	}
+	return 0
+}
+
+// A running sidecar can keep the Pod Running after the trainer has exited.
+// Use only its current state, never a previous attempt from LastTerminationState.
+func memberState(pod *v1.Pod, provider recovery.Provider) (failed, running bool, terminated *v1.ContainerStateTerminated) {
+	failed, running = pod.Status.Phase == v1.PodFailed, pod.Status.Phase == v1.PodRunning
+	if len(pod.Spec.Containers) > 1 && provider != nil {
+		if name := provider.TrainingContainer(pod); name != "" {
+			status, _ := podutil.GetContainerStatus(pod.Status.ContainerStatuses, name)
+			t := status.State.Terminated
+			if t != nil && (failed || running && pod.Spec.RestartPolicy == v1.RestartPolicyNever) {
+				failed = t.ExitCode != 0
 			}
+			return failed, running && status.State.Running != nil, t
+		}
+	}
+	// No designated trainer. Preserve the ordinary PodFailed exit-code convention.
+	if len(pod.Status.ContainerStatuses) > 0 {
+		terminated = pod.Status.ContainerStatuses[0].State.Terminated
+	}
+	return failed, running, terminated
+}
+
+func (cc *jobcontroller) failure(pod *v1.Pod, t *v1.ContainerStateTerminated, now time.Time) (int32, time.Time) {
+	var code int32
+	if t != nil {
+		code = t.ExitCode
+		if !t.FinishedAt.IsZero() {
+			return code, t.FinishedAt.Time
 		}
 	}
 	first, _ := cc.failedSince.LoadOrStore(pod.UID, now)
@@ -320,16 +354,20 @@ func (cc *jobcontroller) selectRecovery(ctx context.Context, g *recoveryGroup) (
 		}
 		var rule *batch.LifecyclePolicy
 		var at time.Time
-		if pod.Status.Phase == v1.PodFailed {
-			if len(pod.Spec.Containers) != 1 || len(pod.Status.InitContainerStatuses) > 0 && len(pod.Status.ContainerStatuses) == 0 {
+		if failed, _, terminated := memberState(pod, g.provider); failed {
+			if len(pod.Status.InitContainerStatuses) > 0 && len(pod.Status.ContainerStatuses) == 0 {
 				continue
 			}
-			code, failed := cc.failure(pod, g.now)
+			code, finished := cc.failure(pod, terminated, g.now)
 			rule = recovery.Match(job, task, bus.PodFailedEvent, code)
-			if rule != nil && (rule.ExitCode != nil || rule.Action != bus.RestartJobAction && rule.Action != bus.RecoverAction) {
+			// A trainer exit in a Running Pod only applies to explicit Recover
+			// rules. Leave ordinary lifecycle events and hardware detection intact.
+			if pod.Status.Phase != v1.PodFailed && rule != nil && rule.Action != bus.RecoverAction {
+				rule = nil
+			} else if rule != nil && (rule.ExitCode != nil || rule.Action != bus.RestartJobAction && rule.Action != bus.RecoverAction) {
 				continue
 			}
-			at = failed
+			at = finished
 		}
 		if fault := cc.recoveryFault(g, pod); !fault.IsZero() {
 			if err := cc.checkNode(ctx, pod, true); err != nil {

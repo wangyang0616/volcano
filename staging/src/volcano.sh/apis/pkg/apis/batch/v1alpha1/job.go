@@ -23,6 +23,9 @@ import (
 	"volcano.sh/apis/pkg/apis/bus/v1alpha1"
 )
 
+// UnlimitedRetries disables the Job retry limit without disabling retry accounting.
+const UnlimitedRetries int32 = -1
+
 // +genclient
 // +k8s:deepcopy-gen:interfaces=k8s.io/apimachinery/pkg/runtime.Object
 // +kubebuilder:object:root=true
@@ -93,10 +96,10 @@ type JobSpec struct {
 	// +optional
 	Queue string `json:"queue,omitempty" protobuf:"bytes,8,opt,name=queue"`
 
-	// Specifies the maximum number of retries before marking this Job failed.
+	// Specifies the retry count at which this Job fails. Set to -1 for unlimited retries.
 	// Defaults to 3.
 	// +kubebuilder:default:=3
-	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Minimum=-1
 	// +optional
 	MaxRetry int32 `json:"maxRetry,omitempty" protobuf:"bytes,9,opt,name=maxRetry"`
 
